@@ -6808,3 +6808,11 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - 管理画面のテンプレート一覧は Worker の報告どおり。Worker が site_goods_discovery を報告するまで本番では選べない
 - Worker は `siteTarget.goodsDiscovery`（theme='pink'）・締め `discovery`・3区間に対応が必要
 - 確認：tsc 0件。vitest 関連11ファイル199件成功
+
+### Task 207 追記：Worker 側（oshi-video-maker commit 92c2a71・push/本番反映/Worker 再起動なし）
+
+- **入力：** `siteTarget.goodsDiscovery`（A案の goodsPick と同じ形・3件ちょうど・`theme: "pink"` 必須）・締め `discovery`・区間 hook/first/second/third/cta。検証は A案と共通（重複・楽天以外・利用許諾の無い画像・同じ画像の使い回し・価格 OFF なのに価格・小見出し210文字）
+- **描画：** A案の全画面の部品をそのまま使い、配色だけ切り替え（`GoodsPaletteContext`。A案はラベンダー系のまま、B案は淡いピンク系）。上の帯「推しグッズ発見　01/03」。画像なしは種類ごとの図形・冒頭は重ならない並べ方・種類名は1回・長い商品名は `fitGoodsTitle`（A案と同じ）
+- **撮影・QA：** 撮影は A案と同じ流れ。QA `goods-discovery`（3選の一致・3件・区間の数・締めの画面・誘導・PR 表記・配色・重複・画像の使い回し）。動画時間の目安はテンプレート別（B案 18〜20秒・注意のみ。既存の目安は変更なし）
+- **登録：** registry `GOODS_DISCOVERY_TEMPLATE_REGISTRY`（TikTok 版の CTA にも PR 表記）・CapCut 設定・報告フラグ `VIDEO_WORKER_GOODS_DISCOVERY_TEMPLATES=1`（初期無効）
+- **確認：** Worker tsc 0件・関連テスト19ファイル215件成功（新規8件）。サイト側が実データ（Snow Man・SixTONES・M!LK・目黒蓮）から作った入力が Worker の検証・QA を通ることを確認（18.8〜19.0秒）。静止画・動画は未確認
