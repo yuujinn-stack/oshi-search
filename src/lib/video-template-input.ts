@@ -439,6 +439,8 @@ export function parseOshiSiteInput(raw: unknown): OshiSiteTemplateInput {
     workIds: list(sel.workIds, 'おすすめ作品', 3),
     variant: sel.variant === 'cute' ? 'cute' : sel.variant === 'cool' ? 'cool' : null,
     provider: siteName(sel.provider, '配信サービス'),
+    // 推しグッズ5選: 手動で選んだ商品ID（選んだ順。最大5件。候補にあるかはサーバーで確認する）
+    productIds: list(sel.productIds, '商品', 5),
   };
   const ctaRaw = (obj.cta ?? {}) as Record<string, unknown>;
   const ctaKey = isSiteCtaKey(ctaRaw.key) ? ctaRaw.key : 'profile';

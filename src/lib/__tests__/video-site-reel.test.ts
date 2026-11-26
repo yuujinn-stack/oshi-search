@@ -19,8 +19,8 @@ import {
 
 // サイト誘導リール10種類（期間限定セールの3種類は src/lib/__tests__/video-site-sale.test.ts、
 // 歴代ライブ映像紹介は src/lib/__tests__/video-site-live-history.test.ts）
-type BaseSiteTemplateId = Exclude<SiteTemplateId, SaleSiteTemplateId | 'site_live_history'>;
-const BASE_SITE_TEMPLATE_IDS = SITE_TEMPLATE_IDS.filter((id): id is BaseSiteTemplateId => !isSaleSiteTemplateId(id) && !isLiveHistoryTemplateId(id));
+type BaseSiteTemplateId = Exclude<SiteTemplateId, SaleSiteTemplateId | 'site_live_history' | 'site_goods_pick'>;
+const BASE_SITE_TEMPLATE_IDS = SITE_TEMPLATE_IDS.filter((id): id is BaseSiteTemplateId => !isSaleSiteTemplateId(id) && !isLiveHistoryTemplateId(id) && id !== 'site_goods_pick');
 import { OSHI_SITE_INPUT_KIND, TEMPLATE_INPUT_KINDS, parseOshiSiteInput, parseTemplateInput, TemplateInputError } from '@/lib/video-template-input';
 
 const readings = { fixed: { 目黒蓮: 'めぐろれん', 'M!LK': 'みるく', 佐野勇斗: 'さのはやと', 北村匠海: 'きたむらたくみ', 'U-NEXT': 'ゆーねくすと', 北川景子: 'きたがわけいこ' }, registered: {} };

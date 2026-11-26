@@ -29,6 +29,7 @@ import {
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
+  isGoodsPickTemplateId,
   isLiveHistoryTemplateId,
   liveFormatsLabel,
   liveVideoImageUrl,
@@ -196,6 +197,8 @@ export async function resolveSiteTarget(templateId: SiteTemplateId, sel: SiteSel
   if (spec.target === 'person' && sel.kind !== 'person') throw new VideoJobError('このテンプレートは人物を選んでください。', 400);
   if (isSaleSiteTemplateId(templateId)) return resolveSaleSiteTarget(templateId, sel, nowMs);
   if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs);
+  // 推しグッズ5選（A案）: 商品の候補・選定は goods-target.ts（循環の読み込みを避けるため使うときに読む）
+  if (isGoodsPickTemplateId(templateId)) return (await import('./goods-target')).resolveGoodsPickTarget(sel);
   if (spec.target === 'group' && sel.kind !== 'group') throw new VideoJobError('このテンプレートはグループを選んでください。', 400);
   const names = await publicPersonNames();
   const needPerson = (n: string) => {
@@ -394,6 +397,11 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     const picks = target.liveHistory?.picks ?? [];
     const label = `ライブ${liveFormatsLabel(picks).text}${picks.length}選`;
     if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数・形式が変わった場合は台本を作り直してください）。`, 400);
+  }
+  // 推しグッズ5選: 冒頭の「推しグッズN選」の N は実際に紹介する商品の数
+  if (isGoodsPickTemplateId(templateId)) {
+    const label = `推しグッズ${target.goodsPick?.picks.length ?? 0}選`;
+    if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数が変わった場合は台本を作り直してください）。`, 400);
   }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);

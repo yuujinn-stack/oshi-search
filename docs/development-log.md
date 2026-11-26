@@ -6719,3 +6719,29 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - **画像と販売形態の一致：** `imageOf`（代表画像がどの盤の画像か。一覧ページの代表画像と同じ盤の商品）を入力に入れ、紹介する販売形態にある盤だけ受け付ける。画像ありのときは下の帯に「画像：Blu-ray 通常盤」のように小さく表示
 - **利用許諾：** unverified／display／edit の管理は維持。楽天の画像は unverified（`LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS`）・`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false` のまま。許諾が確認できたらこの2つを変えるだけで有効になる
 - **確認：** サイト tsc 0件・関連テスト59件、Worker tsc 0件・関連テスト52件。静止画で画像なし（冒頭・1本目・3本目）と画像あり（テスト用画像）を確認。動画の再生成なし
+
+## Task 206：動画テンプレート「推しグッズ5選」（A案・site_goods_pick）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+推し・グループの関連商品（楽天）を3〜5件、1つずつ大きく紹介する常設の動画（楽天アフィリエイトの収益化）。D案（ライブDVD・Blu-ray紹介）の全画面レイアウト・画像の利用許諾・PR 表記・締めの仕組みを共通で使う前提の入力にする。
+
+### 商品選定（新規 `src/lib/goods-pick/core.ts`・純粋関数）
+- 候補：推しサーチに保存済みの関連商品（verdict=related の新品）。お買い物診断と同じ除外（中古・まとめ買い・「その他」・公式を名乗る商品名・手作り/名入れ品・価格なし・楽天以外のリンク）＋判定が不確かな商品ID・価格の確認待ち・販売終了の確認済み
+- 種類（根拠のあるものだけ。商品名から推測しない）：CD・アルバム／ライブDVD・Blu-ray（過去のライブ映像特集の掲載リストの商品番号だけ。発売日・販売形態つき）／映像作品（DVD・Blu-ray。映画・ドラマかは商品データからは確認できないため分けない）／写真集（保存カテゴリ）／書籍・雑誌（雑誌か書籍かは区別できないため分けない）／関連グッズ
+- 並び順：人物ページと同じ（本人名入り → 期別 → グループ → スコア）。グループが対象のときはグループの作品を先に。重複：同じ商品名・同じ商品ID・同じ商品ページ・同じ公演のライブ映像の別の盤は1つだけ
+- 自動選定：種類ごとの先頭を1件ずつ → 残りを並び順のまま（同じ種類は最大2件）・最大5件。候補が足りなくても埋めない（3件未満は作らない）。既存のお買い物診断（最大4件）の選定は変更なし（`oshi-shopping/data.ts` は2つの関数に export を付けただけ）
+- 手動：管理画面の候補（関連の強い順・最大15件）から3〜5件を選び、並び替え（`manualPickGoods` が候補にあるか・重複・件数を確認）
+- 発売日：保存済みの商品データに無いため、ライブ映像特集で確認できた商品だけ（ほかは出さない）
+
+### 変更ファイル
+- 新規 `src/lib/goods-pick/labels.ts`（種類・読み・件数）・`core.ts`（選定）・`src/server/video-jobs/goods-target.ts`（候補の読み込み・ジョブの対象の確認。グループはメンバーを1人ずつ順に読む・楽天APIは呼ばない）・テスト `src/lib/__tests__/goods-pick.test.ts`（14件）
+- `src/lib/video-site-reel.ts`：`site_goods_pick`（手順 first〜fifth）・説明・締め `goods`（`GOODS_PICK_CTA`）・`SiteTarget.goodsPick`（商品・画像は利用許諾つき・価格は表示設定のときだけ・PR 表記・レイアウト＝D案と同じ設定値）・台本（冒頭「{名前}推し必見！チェックしたい推しグッズN選！」、画面3行目「あなたはいくつ持ってる？」、商品ごと「1つ目は、{種類}」…「最後は、{種類}」）・尺 `GOODS_PICK_TIMING`・投稿文 `buildGoodsPickCaption`・`SiteSelection.productIds`
+- `src/server/video-jobs/site-target.ts`：`site_goods_pick` は goods-target で対象を確認、ジョブ作成時に「推しグッズN選」の N を確認
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：`kind=goodsCandidates`（DB の読み取りのみ）
+- `src/lib/video-template-input.ts`：`productIds`（最大5件）
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：人物／グループの選択、商品の候補・選択・並び替え、締めの固定の文
+- `src/lib/__tests__/video-site-reel.test.ts`：既存10種類の抽出条件に site_goods_pick を除外
+
+### 注意
+- Worker が `site_goods_pick` を報告するまで管理画面には出ない（本番では選べない）。Worker は締めの種類 `goods`・`siteTarget.goodsPick` に対応が必要
+- 確認：tsc 0件。vitest 関連 10ファイル・156件成功（新規14・サイト誘導/セール/ライブ映像特集104・お買い物診断/管理画面/入力検証38）
