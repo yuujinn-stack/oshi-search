@@ -11,7 +11,7 @@
 import { countFollowMora } from './video-follow-reel';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
-import { GOODS_CATEGORY_KANA, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
+import { GOODS_CATEGORY_KANA, GOODS_PICK_MAX, GOODS_PICK_MIN, goodsFeatureNarration, type GoodsCategory } from './goods-pick/labels';
 
 export const SITE_TEMPLATE_CATEGORY = 'site_referral' as const;
 export const SITE_CATEGORY_LABEL = 'サイト誘導';
@@ -287,6 +287,8 @@ export interface GoodsPickItem {
   edition?: string;
   /** 関連の種類（人物ページと同じ並び順の判定で分かる場合だけ） */
   relation?: '本人名入り' | '期別の作品' | 'グループの作品';
+  /** 商品名に明示された特徴（初回盤A・DVD4枚組・フォトブック付き 等。確認できた場合だけ。推測しない） */
+  feature?: string;
   /** 商品画像（利用許諾を確認できた画像だけ。区分と一緒に入れる） */
   imageUrl?: string;
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
@@ -813,12 +815,22 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         undefined,
         `${name}推し必見！\nチェックしたい推しグッズ${n}選\nあなたはいくつ持ってる？`,
       );
+      // 確認できた特徴（初回盤・フォトブック付き等）は読みを用意した語だけ、最大 GOODS_PICK_NARRATED_FEATURES 件まで読む（尺を24秒以内に保つ）
+      let narrated = 0;
       picks.forEach((p, i) => {
         const no = i + 1;
         const last = n > 1 && no === n;
         const head = last ? '最後は、' : `${no}つ目は、`;
         const headKana = last ? 'さいごは、' : `${GOODS_ORDINAL_KANA[no]}は、`;
-        drafts.push({ key: steps[i], label: p.title, text: `${head}${p.category}`, kana: `${headKana}${GOODS_CATEGORY_KANA[p.category]}`, sub: p.category });
+        const feat = narrated < GOODS_PICK_NARRATED_FEATURES ? goodsFeatureNarration(p.feature) : null;
+        if (feat) narrated++;
+        drafts.push({
+          key: steps[i],
+          label: p.title,
+          text: `${head}${feat ? `${feat.text}の` : ''}${p.category}`,
+          kana: `${headKana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`,
+          sub: p.category,
+        });
       });
       break;
     }
@@ -898,6 +910,8 @@ export const SALE_SITE_TIMING: Record<SaleSiteTemplateId, number[]> = {
  */
 export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, ctaMin: 3.0 } as const;
 /** 推しグッズ5選の区間の長さ（音声なし・秒）: 商品は1つ2.8秒以上（5件でも24秒に収める）・冒頭3.2〜5.0秒・締め3.0秒以上 */
+/** 推しグッズ5選で特徴を読み上げる商品の数の上限（5件すべてで読むと24秒を超えるため） */
+export const GOODS_PICK_NARRATED_FEATURES = 2;
 export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
 
 /**

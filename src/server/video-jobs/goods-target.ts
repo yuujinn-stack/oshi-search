@@ -5,7 +5,7 @@ import { getAllStoredProductsOrThrow } from '@/lib/product-store';
 import { getAllVerdictsOrThrow } from '@/lib/judgment-store';
 import { knownUnavailableIds, pendingPriceReviewIds } from '@/lib/oshi-shopping/data';
 import type { PersonDisplayContext } from '@/lib/product-display-score';
-import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
 import {
   LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
@@ -55,7 +55,8 @@ export async function loadGoodsCandidates(kind: 'person' | 'group', name: string
     list = all;
   }
   const ranked = rankGoodsCandidates(list ?? [], kind === 'group');
-  return { candidates: ranked.slice(0, GOODS_PICK_CANDIDATES_MAX), auto: autoPickGoods(ranked) };
+  const auto = autoPickGoods(ranked);
+  return { candidates: goodsCandidateList(ranked, auto, GOODS_PICK_CANDIDATES_MAX), auto };
 }
 
 /**
@@ -96,6 +97,7 @@ export async function resolveGoodsPickTarget(sel: SiteSelection): Promise<SiteTa
         ...(c.releaseDate ? { releaseDate: c.releaseDate } : {}),
         ...(c.edition ? { edition: c.edition } : {}),
         ...(c.relation ? { relation: c.relation } : {}),
+        ...(c.feature ? { feature: c.feature } : {}),
         ...(img ? { imageUrl: img, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS as 'display' | 'edit' } : {}),
         ...(LIVE_HISTORY_SHOW_PRICE && c.price > 0 ? { price: c.price } : {}),
       };

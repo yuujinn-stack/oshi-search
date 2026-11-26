@@ -680,7 +680,7 @@ export default function SiteReelPicker({
   );
 }
 
-type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null };
+type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; variants?: number };
 
 /** 推しグッズ5選の商品の選択（候補から3〜5件。チェックで選び、上下で並び替え。選んだ順に動画で紹介する） */
 function GoodsPickList({ candidates, selected, onChange }: { candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void }) {
@@ -700,7 +700,10 @@ function GoodsPickList({ candidates, selected, onChange }: { candidates: GoodsCa
     if (selected.includes(id)) onChange(selected.filter((x) => x !== id));
     else if (selected.length < GOODS_PICK_MAX) onChange([...selected, id]);
   };
-  const info = (c: GoodsCand) => [c.category, c.relation, c.releaseDate ? `${c.releaseDate}発売` : null, c.edition].filter(Boolean).join('・');
+  const info = (c: GoodsCand) =>
+    [c.category, c.relation, c.releaseDate ? `${c.releaseDate}発売` : null, c.edition, c.feature, c.variants && c.variants > 1 ? `同じ作品${c.variants}点をまとめた代表` : null, c.trust === 'unverified' ? '楽天ブックス以外の店（自動では選ばない）' : null]
+      .filter(Boolean)
+      .join('・');
   return (
     <div className="space-y-2 text-xs">
       <div className="rounded border border-gray-200 bg-gray-50 p-2">

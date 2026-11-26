@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RakutenItem } from '@/types/rakuten';
-import { GOODS_PICK_MAX, autoPickGoods, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
-import { GOODS_CATEGORY_KANA } from '@/lib/goods-pick/labels';
+import { GOODS_PICK_MAX, autoPickGoods, goodsCandidateList, goodsCandidatesOf, goodsFeatureOf, goodsWorkKey, isPastCalendar, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { GOODS_CATEGORY_KANA, GOODS_CATEGORY_PRIORITY, goodsFeatureNarration } from '@/lib/goods-pick/labels';
 import {
   GOODS_PICK_CTA,
   SITE_MAX_SECONDS,
@@ -52,20 +52,22 @@ const LIVE_BD = item({ title: 'M!LK LIVE 2022 NEXT WINNER【Blu-ray】', categor
 const LIVE_DVD_SAME = item({ title: 'M!LK LIVE 2022 NEXT WINNER（通常盤）【DVD】', category: 'Blu-ray・DVD', id: 'dv-17114931', itemUrl: 'https://books.rakuten.co.jp/rb/17114931/' });
 const MOVIE = item({ title: '映画 佐野勇斗 主演【Blu-ray】', category: 'Blu-ray・DVD', id: 'dv-5555' });
 const BOOK = item({ title: '佐野勇斗 表紙 雑誌', category: '本・雑誌' });
-const GOODS = item({ title: '佐野勇斗 アクリルスタンド', category: 'グッズ', id: 'ic-shop:goods1', itemUrl: 'https://item.rakuten.co.jp/shop/goods1/' });
+// 楽天ブックス（正規流通）のグッズ。楽天市場のほかの店のグッズは公式か確認できないため候補に出さない
+const GOODS = item({ title: '佐野勇斗 アクリルスタンド', category: 'グッズ', id: 'bk-goods1' });
+const SHOP_GOODS = item({ title: '佐野勇斗 アクリルスタンド B', category: 'グッズ', id: 'ic-shop:goods1', itemUrl: 'https://item.rakuten.co.jp/shop/goods1/', shopName: 'どこかの店' });
 
 describe('商品の候補（公開条件・除外・種類の分け方）', () => {
-  it('related の新品だけ。中古・公式を名乗る商品名・手作り品・楽天以外・無関係は除く', () => {
+  it('related の新品だけ。中古・公式を名乗る商品名・手作り品・楽天以外・無関係・楽天ブックス以外の店のグッズは除く', () => {
     const used = item({ title: '【中古】佐野勇斗 写真集', category: '写真集' });
     const official = item({ title: '佐野勇斗 公式グッズ タオル', category: 'グッズ', itemUrl: 'https://item.rakuten.co.jp/shop/x/' });
     const fan = item({ title: '佐野勇斗 名入れ うちわ', category: 'グッズ', itemUrl: 'https://item.rakuten.co.jp/shop/y/' });
     const notRakuten = item({ title: '佐野勇斗 写真集 B', category: '写真集', itemUrl: 'https://example.com/a' });
     const unrelated = item({ title: '別の人 写真集', category: '写真集' });
-    const list = goodsCandidatesOf(input({ 写真集: [PHOTO, used, notRakuten, unrelated], グッズ: [official, fan, GOODS] }, [unrelated.id]));
+    const list = goodsCandidatesOf(input({ 写真集: [PHOTO, used, notRakuten, unrelated], グッズ: [official, fan, GOODS, SHOP_GOODS] }, [unrelated.id]));
     const ids = list.map((c) => c.id);
     expect(ids).toContain(PHOTO.id);
     expect(ids).toContain(GOODS.id);
-    for (const x of [used, official, fan, notRakuten, unrelated]) expect(ids).not.toContain(x.id);
+    for (const x of [used, official, fan, notRakuten, unrelated, SHOP_GOODS]) expect(ids).not.toContain(x.id);
   });
   it('ライブDVD・Blu-ray は掲載リストの商品番号だけ（発売日・販売形態つき）。ほかの映像は「映像作品」。本・雑誌は「書籍・雑誌」', () => {
     const list = goodsCandidatesOf(input({ 写真集: [PHOTO], CD: [CD], 'Blu-ray・DVD': [LIVE_BD, MOVIE], '本・雑誌': [BOOK], グッズ: [GOODS] }));
@@ -183,3 +185,140 @@ describe('テンプレート・台本', () => {
 // 型の確認用（自動選定の戻り値は候補と同じ形）
 const _typecheck: GoodsPickCandidate[] = [];
 void _typecheck;
+
+describe('A案の改善（同じ作品のまとめ・信頼性・関連の強さ・優先順位・特徴）', () => {
+  const g = (title: string, over: Partial<RakutenItem> = {}) => item({ title, ...over });
+  it('同じ作品の名前: 盤・形式・特典・セット・販売ページ違いはまとめ、別の作品・別の年・別の巻はまとめない', () => {
+    const k = goodsWorkKey;
+    // Snow Man の Mania（初回盤/通常盤・DVD/Blu-ray・セット・特典）
+    expect(k('【先着特典】Snow Man LIVE TOUR 2021 Mania(初回盤DVD)(スノインザボックスケース)')).toBe(k('Snow Man LIVE TOUR 2021 Mania'));
+    expect(k('【先着特典】Snow Man LIVE TOUR 2021 Mania(通常盤Blu-ray)【Blu-ray】(A5サイズ スノマニアクリアファイル)')).toBe(k('Snow Man LIVE TOUR 2021 Mania'));
+    expect(k('Snow Man LIVE TOUR 2021 Mania(初回盤＋通常盤 Blu-rayセット)【Blu-ray】')).toBe(k('Snow Man LIVE TOUR 2021 Mania'));
+    // M!LK の写真集（特典付き・アクセント記号の違い）
+    expect(k('【楽天ブックス限定特典】M!LK PHOTOBOOK　M!LK à la mode(メンバー集合ポストカード)')).toBe(k('M!LK PHOTOBOOK　M!LK a la mode'));
+    // 盤の後ろの特典の名前・両A面の順番違い
+    expect(k('【先着特典】Snow Mania S1 (初回盤A 2CD＋Blu-ray)(Snow Man CATALOGUE 2020-2025)')).toBe(k('Snow Mania S1 (通常盤)'));
+    expect(k('BREAKOUT / 君は僕のもの (初回盤A CD＋DVD) (特典なし)')).toBe(k('君は僕のもの / BREAKOUT (初回盤B CD＋DVD) (特典なし)'));
+    // まとめない: 別の年・別の巻・続編・別の作品
+    expect(k('佐野勇斗カレンダー（2018．04-2019．03）')).not.toBe(k('佐野勇斗カレンダー（2024）'));
+    expect(k('Snow Man 目黒蓮 Photo Story')).not.toBe(k('Snow Man 目黒蓮 Photo Story 2'));
+    expect(k('Eye-Ai 2023年12月号【表紙:京本大我(SixTONES)】')).not.toBe(k('Eye-Ai 2024年8月号【表紙:田中樹(SixTONES)】'));
+    expect(k('Snow Man LIVE TOUR 2021 Mania')).not.toBe(k('Snow Man LIVE TOUR 2022 Labo.'));
+  });
+  it('同じ作品は1件にまとめ、代表は掲載リストの盤 → 単品（セットでない）。まとめた数を残す', () => {
+    const set = g('M!LK LIVE 2022 NEXT WINNER(初回盤＋通常盤 Blu-rayセット)【Blu-ray】', { category: 'Blu-ray・DVD', id: 'dv-9001' });
+    const ranked = rankGoodsCandidates(goodsCandidatesOf(input({ 'Blu-ray・DVD': [set, LIVE_BD, LIVE_DVD_SAME] })), true);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0]).toMatchObject({ id: LIVE_BD.id, category: 'ライブDVD・Blu-ray', variants: 3 });
+    const a = g('【楽天ブックス限定特典】M!LK PHOTOBOOK　M!LK à la mode(メンバー集合ポストカード)');
+    const b = g('M!LK PHOTOBOOK　M!LK a la mode');
+    expect(rankGoodsCandidates(goodsCandidatesOf(input({ 写真集: [a, b] })), true)).toHaveLength(1);
+    // 公式の複数形態セットしか無い作品は一律に除外しない（セットのまま候補に残る）
+    const onlySet = g('LOVE TRIGGER / We’ll go together (初回盤A＋初回盤B＋通常盤セット)', { category: 'CD', id: 'cd-9002', artistName: 'M!LK' });
+    expect(rankGoodsCandidates(goodsCandidatesOf(input({ CD: [onlySet] })), true).map((c) => c.id)).toEqual(['cd-9002']);
+  });
+  it('信頼性: 楽天ブックス以外の店の CD・映像・本は候補（手動）には残すが自動選定しない', () => {
+    const shopCd = g('M!LK アルバム', { category: 'CD', id: 'ic-shop:cd1', itemUrl: 'https://item.rakuten.co.jp/shop/cd1/', shopName: 'どこかの店' });
+    const ranked = rankGoodsCandidates(goodsCandidatesOf(input({ CD: [shopCd, CD], 写真集: [PHOTO] })), false);
+    expect(ranked.find((c) => c.id === shopCd.id)).toMatchObject({ trust: 'unverified' });
+    expect(autoPickGoods(ranked).map((c) => c.id)).not.toContain(shopCd.id);
+  });
+  it('関連の強さ: グループが対象ならメンバー個人の商品は後ろ・合計2件・1人1件。名前の無い商品は自動選定しない。アーティスト名がグループならグループの作品', () => {
+    const group = (title: string, over: Partial<RakutenItem> = {}) => g(title, over);
+    const groupCd = group('LOVE ENG!NE (通常盤)(＜佐野勇斗デザイン絵柄＞オリジナルステッカー)', { category: 'CD', id: 'cd-9101', artistName: 'M!LK' });
+    const groupPhoto = group('M!LK PHOTOBOOK 2', {});
+    const sanoPhoto = group('佐野勇斗 写真集 X');
+    const sanoCal = group('佐野勇斗カレンダー 2026.4-2027.3', { category: 'グッズ' });
+    const noName = group('ある映画【Blu-ray】', { category: 'Blu-ray・DVD', id: 'dv-9102' });
+    const list = goodsCandidatesOf(input({ CD: [groupCd], 写真集: [groupPhoto, sanoPhoto], グッズ: [sanoCal], 'Blu-ray・DVD': [noName] }));
+    const ranked = rankGoodsCandidates(list, true);
+    expect(ranked.find((c) => c.id === groupCd.id)).toMatchObject({ relation: 'グループの作品', strength: 'strong' });
+    expect(ranked.find((c) => c.id === noName.id)).toMatchObject({ strength: 'weak' });
+    const picks = autoPickGoods(ranked);
+    expect(picks.map((c) => c.id)).not.toContain(noName.id);
+    expect(picks.filter((c) => c.strength === 'member').length).toBeLessThanOrEqual(1); // 同じメンバー（佐野勇斗）は1件
+    // 並びはグループの作品が先
+    expect(ranked.findIndex((c) => c.id === groupPhoto.id)).toBeLessThan(ranked.findIndex((c) => c.id === sanoPhoto.id));
+    // 空白入りの本人名（「目黒 蓮」）も本人名入り
+    const meguro = { name: '目黒蓮', groupName: 'Snow Man', aliases: [], generation: '' };
+    const mag = g('BARFOUT! 2023年3月号 Volume 330　目黒 蓮（Snow Man）');
+    const r2 = rankGoodsCandidates(goodsCandidatesOf({ ...input({ 写真集: [mag] }), ctx: meguro }), true);
+    expect(r2[0]).toMatchObject({ relation: '本人名入り', strength: 'member', category: '書籍・雑誌' });
+  });
+  it('種類: カレンダー・雑誌は商品名の明示的な語のときだけ。過去の年のカレンダーは外す。優先順位は1か所の配列', () => {
+    expect(GOODS_CATEGORY_PRIORITY.slice(0, 3)).toEqual(['ライブDVD・Blu-ray', 'CD・アルバム', '写真集']);
+    const now = new Date('2026-11-26T00:00:00+09:00');
+    expect(isPastCalendar('佐野勇斗カレンダー（2018．04-2019．03）', now)).toBe(true);
+    expect(isPastCalendar('佐野勇斗カレンダー 2025.4-2026.3（通常版）', now)).toBe(false);
+    expect(isPastCalendar('佐野勇斗カレンダー', now)).toBe(false);
+    const cal = g('佐野勇斗カレンダー 2026.4-2027.3', { category: 'グッズ' });
+    const oldCal = g('佐野勇斗カレンダー（2018．04-2019．03）', { category: 'グッズ' });
+    const mag = g('Eye-Ai 2024年8月号【表紙:佐野勇斗】');
+    const photoVol = g('佐野勇斗写真集 Vol.2');
+    const list = goodsCandidatesOf({ ...input({ グッズ: [cal, oldCal], 写真集: [mag, photoVol] }), now });
+    const by = Object.fromEntries(list.map((c) => [c.id, c]));
+    expect(by[cal.id].category).toBe('カレンダー');
+    expect(by[oldCal.id]).toBeUndefined();
+    expect(by[mag.id].category).toBe('書籍・雑誌');
+    expect(by[photoVol.id].category).toBe('写真集');
+  });
+  it('優先順位: 同じ強さなら ライブ → CD → 写真集 の順。種類を散らすために関連の弱い商品を選ばない', () => {
+    const live = LIVE_BD;
+    const cd = g('M!LK シングル2', { category: 'CD', id: 'cd-9201', artistName: 'M!LK' });
+    const photo = g('M!LK 写真集 3');
+    const weakGoods = g('ある雑貨', { category: 'グッズ', id: 'bk-9202' });
+    const ranked = rankGoodsCandidates(goodsCandidatesOf(input({ 'Blu-ray・DVD': [live], CD: [cd], 写真集: [photo], グッズ: [weakGoods] })), true);
+    expect(ranked.slice(0, 3).map((c) => c.category)).toEqual(['ライブDVD・Blu-ray', 'CD・アルバム', '写真集']);
+    const picks = autoPickGoods(ranked);
+    expect(picks.map((c) => c.id)).not.toContain(weakGoods.id);
+    expect(picks).toHaveLength(3); // 3件のまま（埋めない）
+  });
+  it('特徴: 商品名に明示された語だけ（初回盤・枚数・CD＋映像・フォトブック付き）。セットは決めない。読み上げは用意した語だけ', () => {
+    expect(goodsFeatureOf('Snow Man ASIA TOUR 2D.2D.(DVD4枚組 初回盤)')).toBe('初回盤・DVD4枚組');
+    expect(goodsFeatureOf('MILESixTONES -Best Tracks- (初回盤A 2CD＋Blu-ray)')).toBe('初回盤A・2CD＋Blu-ray');
+    expect(goodsFeatureOf('Juvenilizm-青春主義ー (初回限定盤 CD＋フォトブック)')).toBe('初回限定盤・フォトブック付き');
+    expect(goodsFeatureOf('M!LK PHOTOBOOK')).toBeNull();
+    expect(goodsFeatureOf('X (初回盤A＋初回盤B＋通常盤セット)')).toBeNull();
+    expect(goodsFeatureNarration('初回盤A・2CD＋Blu-ray')).toEqual({ text: '初回盤', kana: 'しょかいばん' });
+    expect(goodsFeatureNarration('初回限定盤・フォトブック付き')).toEqual({ text: '初回限定盤', kana: 'しょかいげんていばん' });
+    expect(goodsFeatureNarration('通常盤')).toBeNull();
+    expect(goodsFeatureNarration('DVD4枚組')).toBeNull();
+  });
+  it('販売終了の確認済み（Redis の値から作る unavailableIds）・価格の確認待ちの商品は候補・自動選定に出さない（Redis が無いときは空で従来どおり）', () => {
+    const ended = g('M!LK 写真集 販売終了');
+    const review = g('M!LK 写真集 確認待ち');
+    const base = input({ 写真集: [PHOTO, ended, review] });
+    const ids = goodsCandidatesOf({ ...base, unavailableIds: new Set([ended.id]), priceReviewIds: new Set([review.id]) }).map((c) => c.id);
+    expect(ids).toEqual([PHOTO.id]);
+    expect(goodsCandidatesOf({ ...base, unavailableIds: new Set() }).map((c) => c.id)).toHaveLength(3);
+  });
+  it('管理画面の候補: 自動選定を必ず含み、1つの種類で埋まらない（種類ごとに4件まで）', () => {
+    const cds = Array.from({ length: 12 }, (_, i) => g(`M!LK シングル${i + 10}`, { category: 'CD', id: `cd-93${i}`, artistName: 'M!LK' }));
+    const photos = Array.from({ length: 3 }, (_, i) => g(`M!LK 写真集 ${i + 10}`));
+    const ranked = rankGoodsCandidates(goodsCandidatesOf(input({ CD: cds, 写真集: photos })), true);
+    const auto = autoPickGoods(ranked);
+    const list = goodsCandidateList(ranked, auto, 8);
+    for (const a of auto) expect(list).toContain(a);
+    expect(list.filter((c) => c.category === '写真集')).toHaveLength(3);
+    expect(list).toHaveLength(8);
+  });
+  it('台本: 確認できた特徴は最大2件まで読む（尺を24秒以内に）', () => {
+    const picks: GoodsPickItem[] = (['CD・アルバム', 'CD・アルバム', '写真集', '映像作品（DVD・Blu-ray）', '書籍・雑誌'] as const).map((category, i) => ({
+      id: `f${i}`,
+      title: `商品${i + 1}`,
+      category,
+      url: `https://books.rakuten.co.jp/rb/${i}/`,
+      ...(i !== 2 ? { feature: '初回盤A・2CD＋Blu-ray' } : {}),
+    }));
+    const t: SiteTarget = { kind: 'person', name: '佐野勇斗', pagePath: '/person/x', goodsPick: { picks, showProductImages: false, showPrice: false, prLabel: 'PR｜楽天アフィリエイト広告を含みます', layout: 'fullscreen' } };
+    const plan = buildSitePlan({ templateId: 'site_goods_pick', target: t, cta: 'goods', readings: { fixed: { 佐野勇斗: 'さのはやと' }, registered: {} } });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const steps = plan.lines.slice(1, -1).map((l) => l.text);
+    expect(steps[0]).toBe('1つ目は、初回盤のCD・アルバム');
+    expect(steps[1]).toBe('2つ目は、初回盤のCD・アルバム');
+    expect(steps[3]).toBe('4つ目は、映像作品（DVD・Blu-ray）');
+    expect(plan.lines[1].kana).toBe('ひとつめは、しょかいばんのしーでぃー、あるばむ');
+    expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
+  });
+});
