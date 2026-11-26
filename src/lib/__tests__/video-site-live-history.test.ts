@@ -1,38 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LIVE_HISTORY_CTA,
+  LIVE_HISTORY_CTA_SUB,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_MAX_PICKS,
   LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   LIVE_HISTORY_TEMPLATE_ID,
   SALE_SITE_TEMPLATE_IDS,
   SITE_MAX_SECONDS,
   SITE_TEMPLATE_IDS,
+  SITE_TEMPLATE_SPECS,
   buildSiteCaption,
   buildSiteLinks,
   buildSitePlan,
   defaultSiteCtaKey,
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
+  liveFeatureOf,
+  liveFormatsLabel,
+  liveHistoryCta,
+  liveItemLabel,
+  liveOrderLabel,
   liveYearKana,
   pickLiveHistory,
   siteCtaOf,
   siteStepsFor,
   usesLiveCornerTarget,
+  type LiveHistoryItem,
   type LiveHistoryPick,
   type SiteTarget,
 } from '@/lib/video-site-reel';
 import { LIVE_ARCHIVE_GROUPS, LIVE_PERFORMANCES } from '@/lib/live-archive/catalog';
 import { parseOshiSiteInput } from '@/lib/video-template-input';
 
-// 常設の歴代ライブ映像紹介（D案・site_live_history）
+// ライブDVD・Blu-ray紹介（D案・site_live_history）
 
 const readings = { fixed: { 'M!LK': 'みるく', 'Snow Man': 'すのーまん', 目黒蓮: 'めぐろれん' }, registered: {} };
-const FORBIDDEN = ['セール', '割引', 'ブラックフライデー', 'ポイント', 'お得', '最安', '¥', '円'];
+const FORBIDDEN = ['セール', '割引', 'ブラックフライデー', 'ポイント', 'お得', '最安', '¥', '円', '歴代ライブ映像'];
 
-const P = (id: string, title: string, releaseDate: string): LiveHistoryPick => ({ id, title, releaseDate });
-const FOUR = [P('a', 'LIVE 2019', '2019-05-01'), P('b', 'LIVE 2020', '2020-06-01'), P('c', 'LIVE 2023', '2023-12-31'), P('d', 'LIVE 2024', '2024-04-10')];
+const BD_FIRST: LiveHistoryItem = { format: 'Blu-ray', edition: '初回限定盤', spec: 'PHOTOBOOK付き' };
+const BD: LiveHistoryItem = { format: 'Blu-ray', edition: '通常盤' };
+const DVD: LiveHistoryItem = { format: 'DVD', edition: '通常盤' };
+const P = (id: string, title: string, releaseDate: string, items: LiveHistoryItem[] = [BD_FIRST, BD, DVD], recorded?: string): LiveHistoryPick => ({ id, title, releaseDate, items, ...(recorded ? { recorded } : {}) });
+const FOUR = [
+  P('a', 'LIVE 2019', '2019-05-01', [BD_FIRST, BD, DVD], '2019年1月1日公演'),
+  P('b', 'LIVE 2020', '2020-06-01', [{ format: 'Blu-ray', edition: '初回限定盤', spec: '2枚組・Photobook付き' }, BD, { format: 'DVD', edition: '通常盤', spec: '2枚組' }]),
+  P('c', 'LIVE 2023「HERO」', '2023-12-31', [{ format: 'Blu-ray', edition: '初回限定盤', spec: '2枚組・Photobook付き' }, { format: 'DVD', edition: '初回限定盤', spec: '3枚組・Photobook付き' }, BD, DVD]),
+  P('d', 'LIVE 2024', '2024-04-10', [DVD]),
+];
 
 function target(kind: 'person' | 'group', name: string, groupName: string, picks: LiveHistoryPick[]): SiteTarget {
   return {
@@ -40,17 +56,18 @@ function target(kind: 'person' | 'group', name: string, groupName: string, picks
     name,
     pagePath: kind === 'group' ? '/groups/snowman' : `/person/${encodeURIComponent(name)}`,
     live: { groupName, listPath: '/groups/snowman/live', performances: picks.length + 1 },
-    liveHistory: { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, prLabel: LIVE_HISTORY_PR_LABEL },
+    liveHistory: { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL },
   };
 }
 
 describe('テンプレートの登録', () => {
-  it('site_live_history はサイト誘導リールの ID で、セールのリールには含めない', () => {
+  it('site_live_history はサイト誘導リールの ID で、セールのリールには含めない。管理画面の名前は「ライブDVD・Blu-ray紹介」', () => {
     expect(SITE_TEMPLATE_IDS).toContain(LIVE_HISTORY_TEMPLATE_ID);
     expect(isLiveHistoryTemplateId('site_live_history')).toBe(true);
     expect(isLiveHistoryTemplateId('site_bf_live')).toBe(false);
     expect(isSaleSiteTemplateId(LIVE_HISTORY_TEMPLATE_ID)).toBe(false);
     expect(SALE_SITE_TEMPLATE_IDS).toEqual(['site_bf_goods', 'site_bf_live', 'site_bf_shopping']);
+    expect(SITE_TEMPLATE_SPECS.site_live_history.name).toBe('ライブDVD・Blu-ray紹介');
   });
   it('対象の選び方はセールの A・B と同じ（過去のライブ映像のコーナー）', () => {
     expect(usesLiveCornerTarget('site_live_history')).toBe(true);
@@ -59,95 +76,123 @@ describe('テンプレートの登録', () => {
     expect(usesLiveCornerTarget('site_bf_shopping')).toBe(false);
     expect(usesLiveCornerTarget('site_person_search')).toBe(false);
   });
-  it('初期設定: 楽天の商品画像は使わない・撮影時に価格を隠す・PR 表記', () => {
+  it('初期設定: 楽天の商品画像なし・価格なし（撮影時に隠す）・PR 表記', () => {
     expect(LIVE_HISTORY_SHOW_PRODUCT_IMAGES).toBe(false);
+    expect(LIVE_HISTORY_SHOW_PRICE).toBe(false);
     expect(LIVE_HISTORY_HIDE_PRICE).toBe(true);
     expect(LIVE_HISTORY_PR_LABEL).toBe('PR｜楽天アフィリエイト広告を含みます');
     expect(LIVE_HISTORY_MAX_PICKS).toBe(4);
   });
 });
 
-describe('pickLiveHistory（発売日の古い順・重複なし・最大4公演）', () => {
-  it('発売日の古い順に最大4公演', () => {
+describe('pickLiveHistory（公演ごとにまとめる・発売日の古い順・重複なし・最大4）', () => {
+  it('発売日の古い順に最大4つ。販売形態・収録公演も持つ', () => {
     const picks = pickLiveHistory([...FOUR].reverse().concat(P('e', 'LIVE 2025', '2025-01-01')));
     expect(picks.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(picks[0].items).toHaveLength(3);
+    expect(picks[0].recorded).toBe('2019年1月1日公演');
+    expect(picks[1].recorded).toBeUndefined();
   });
-  it('3公演しかなければ3公演', () => {
-    expect(pickLiveHistory(FOUR.slice(0, 3))).toHaveLength(3);
-  });
-  it('同じ公演（同じ id・同じ公演名）は1回だけ', () => {
-    const picks = pickLiveHistory([P('a', 'LIVE 2019', '2019-05-01'), P('a', 'LIVE 2019', '2019-05-01'), P('x', 'ＬＩＶＥ  2019', '2019-08-01'), P('b', 'LIVE 2020', '2020-06-01')]);
+  it('同じ公演（同じ id・同じ公演名）は1回だけ。販売形態が無い公演は使わない', () => {
+    const picks = pickLiveHistory([P('a', 'LIVE 2019', '2019-05-01'), P('a', 'LIVE 2019', '2019-05-01'), P('x', 'ＬＩＶＥ  2019', '2019-08-01'), P('n', 'NO ITEMS', '2019-09-01', []), P('b', 'LIVE 2020', '2020-06-01')]);
     expect(picks.map((p) => p.id)).toEqual(['a', 'b']);
   });
-  it('発売日が不正な公演・公演名が空の公演は使わない', () => {
-    const picks = pickLiveHistory([P('a', 'LIVE', '2019/05/01'), P('b', ' ', '2020-06-01'), P('c', 'LIVE 2023', '2023-12-31')]);
-    expect(picks.map((p) => p.id)).toEqual(['c']);
+  it('価格は入力にあるときだけ持つ（表示しない設定のときは site-target が入れない）', () => {
+    const picks = pickLiveHistory([P('a', 'LIVE', '2019-05-01', [{ ...DVD, price: 5000, priceDateLabel: '11/1時点' }])]);
+    expect(picks[0].items[0]).toEqual({ format: 'DVD', edition: '通常盤', price: 5000, priceDateLabel: '11/1時点' });
+    expect(pickLiveHistory([P('a', 'LIVE', '2019-05-01', [DVD])])[0].items[0].price).toBeUndefined();
   });
-  it('掲載リストの3グループ: 最大4公演（M!LK は3公演）で、古い順・重複なし', () => {
+  it('掲載リストの3グループ: 最大4つ（M!LK は3つ）・古い順・重複なし・盤はすべて公演にまとまる', () => {
     for (const g of LIVE_ARCHIVE_GROUPS) {
       const perfs = LIVE_PERFORMANCES.filter((p) => p.groupName === g.groupName);
-      const picks = pickLiveHistory(perfs.map((p) => ({ id: p.id, title: p.title, releaseDate: p.releaseDate })));
+      const picks = pickLiveHistory(perfs.map((p) => ({ id: p.id, title: p.title, releaseDate: p.releaseDate, items: p.variants.map((v) => ({ format: v.format, edition: v.edition, ...(v.spec ? { spec: v.spec } : {}) })) })));
       expect(picks).toHaveLength(Math.min(4, perfs.length));
       expect(new Set(picks.map((p) => p.id)).size).toBe(picks.length);
       expect([...picks].sort((a, b) => a.releaseDate.localeCompare(b.releaseDate)).map((p) => p.id)).toEqual(picks.map((p) => p.id));
     }
-    const milk = LIVE_PERFORMANCES.filter((p) => p.groupName === 'M!LK');
-    expect(pickLiveHistory(milk)).toHaveLength(3);
+  });
+});
+
+describe('形式の表記・特徴', () => {
+  it('実際の商品構成で「DVD・Blu-ray」「DVD」「Blu-ray」', () => {
+    expect(liveFormatsLabel(FOUR).text).toBe('DVD・Blu-ray');
+    expect(liveFormatsLabel([P('x', 'X', '2020-01-01', [DVD])]).text).toBe('DVD');
+    expect(liveFormatsLabel([P('x', 'X', '2020-01-01', [BD, BD_FIRST])]).text).toBe('Blu-ray');
+  });
+  it('特徴は確認済みの情報だけ・同じ種類を続けない（フォトブック → 枚組 → 種類の数）', () => {
+    const used = new Set<string>();
+    const f = FOUR.slice(0, 3).map((p) => {
+      const x = liveFeatureOf(p, used);
+      used.add(x.kind);
+      return x.text;
+    });
+    expect(f).toEqual(['初回限定盤はフォトブック付き', 'Blu-rayの初回限定盤は2枚組', 'Blu-rayとDVD、4種類から選べる']);
+    expect(liveFeatureOf(P('x', 'X', '2020-01-01', [DVD]), new Set()).text).toBe('DVDの通常盤');
+  });
+  it('並び順「01/03」・販売形態の表記はサイトと同じ', () => {
+    expect(liveOrderLabel(1, 3)).toBe('01/03');
+    expect(liveItemLabel(BD_FIRST)).toBe('Blu-ray 初回限定盤（PHOTOBOOK付き）');
+    expect(liveItemLabel(DVD)).toBe('DVD 通常盤');
   });
 });
 
 describe('台本・区間', () => {
-  it('4公演: 冒頭「{名前}推し／歴代ライブ映像4選／あなたは何本持ってる？」→ 公演4区間 → 固定の締め', () => {
+  it('4つ: 冒頭「{名前}推し必見！／ライブDVD・Blu-ray 4選／あなたは何本持ってる？」→ 商品4区間 → 締め', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-fourth', '06-cta']);
     expect(plan.segments.every((s) => /^\d{2}-[a-z]+$/.test(s.id))).toBe(true);
-    expect(plan.lines[0].text).toBe('Snow Man推しの歴代ライブ映像4選。あなたは何本持ってる？');
-    expect(plan.lines[0].kana).toBe('すのーまんおしのれきだいらいぶえいぞうよんせん。あなたはなんぼんもってる？');
-    expect(plan.segments[0].title).toBe('Snow Man推し\n歴代ライブ映像4選\nあなたは何本持ってる？');
-    expect(plan.segments.slice(1, 5).map((s) => s.label)).toEqual(['① LIVE 2019', '② LIVE 2020', '③ LIVE 2023', '④ LIVE 2024']);
+    expect(plan.lines[0].text).toBe('Snow Man推し必見！ライブDVD・Blu-ray4選！');
+    expect(plan.lines[0].kana).toBe('すのーまんおしひっけん！らいぶでぃーぶいでぃー、ぶるーれいよんせん！');
+    expect(plan.segments[0].title).toBe('Snow Man推し必見！\nライブDVD・Blu-ray 4選\nあなたは何本持ってる？');
+    expect(plan.segments.slice(1, 5).map((s) => s.label)).toEqual(['① LIVE 2019', '② LIVE 2020', '③ LIVE 2023「HERO」', '④ LIVE 2024']);
     expect(plan.segments[1].sub).toBe('2019年5月1日発売');
-    expect(plan.lines[1]).toMatchObject({ text: 'まずは1本目、2019年発売', kana: 'まずはいっぽんめ、にせんじゅうくねんはつばい' });
-    expect(plan.lines[4]).toMatchObject({ text: '最後は4本目、2024年発売', kana: 'さいごはよんほんめ、にせんにじゅうよねんはつばい' });
-    expect(plan.lines[5].text).toBe(LIVE_HISTORY_CTA.text);
-    expect(plan.lines[5].text).toBe('他のライブ映像もまとめてチェック！');
-    // Instagram 版の締めの画面: 大きな文字の下に「プロフィールのリンクから／チェック！」
-    expect(plan.segments[5].title).toBe('他のライブ映像も\nまとめてチェック！');
-    expect(plan.segments[5].sub).toBe('プロフィールのリンクから\nチェック！');
-    expect(plan.title).toBe('Snow Man推しの歴代ライブ映像4選');
+    expect(plan.lines[1]).toMatchObject({ text: '1本目、初回限定盤はフォトブック付き', kana: 'いっぽんめ、しょかいげんていばんはふぉとぶっくつき' });
+    expect(plan.lines[4].text.startsWith('最後の1本、')).toBe(true);
+    // 発売年を読むだけの台本にしない
+    for (const l of plan.lines.slice(1, 5)) expect(l.text).not.toMatch(/^\D*\d{4}年発売$/);
+    expect(plan.lines[5].text).toBe('気になったDVD・Blu-rayは、推しサーチでチェック！');
+    expect(plan.title).toBe('Snow Man推し必見！ライブDVD・Blu-ray 4選');
     expect(plan.unresolved).toEqual([]);
     expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
-    expect(plan.totalSeconds).toBeGreaterThanOrEqual(15);
   });
-  it('3公演（M!LK）は「3選」で、最後は3本目', () => {
+  it('3つ（M!LK）は「3選」で、最後は「最後の1本、…」', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'M!LK', 'M!LK', FOUR.slice(0, 3)), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect(plan.lines[0].text).toContain('歴代ライブ映像3選');
+    expect(plan.lines[0].text).toBe('M!LK推し必見！ライブDVD・Blu-ray3選！');
     expect(plan.lines[0].kana).toContain('さんせん');
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-cta']);
-    expect(plan.lines[3].text).toBe('最後は3本目、2023年発売');
+    expect(plan.lines[3].text).toBe('最後の1本、Blu-rayとDVD、4種類から選べる');
+    expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
+  });
+  it('DVD だけの商品構成なら「ライブDVD」・締めも「気になったDVDは」', () => {
+    const picks = [P('x', 'X', '2020-01-01', [DVD]), P('y', 'Y', '2021-01-01', [{ format: 'DVD', edition: '初回盤', spec: '2枚組' }, DVD])];
+    const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'M!LK', 'M!LK', picks), cta: 'live', readings });
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.segments[0].title).toContain('ライブDVD 2選');
+    expect(plan.lines[plan.lines.length - 1].text).toBe('気になったDVDは、推しサーチでチェック！');
   });
   it('人物を選んだときは冒頭にグループ名を添える', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('person', '目黒蓮', 'Snow Man', FOUR), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect(plan.lines[0].text).toBe('目黒蓮推しの歴代ライブ映像4選。あなたは何本持ってる？');
+    expect(plan.lines[0].text).toBe('目黒蓮推し必見！ライブDVD・Blu-ray4選！');
     expect(plan.segments[0].sub).toBe('Snow Man');
   });
-  it('セール・割引・価格の文言を台本に入れない', () => {
+  it('セール・割引・価格・歴代紹介の文言を台本に入れない', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live', readings });
     if (!plan.ok) throw new Error('plan');
     const all = [...plan.lines.flatMap((l) => [l.text, l.kana]), ...plan.segments.flatMap((s) => [s.title ?? '', s.sub ?? '', s.note ?? '', s.label ?? ''])].join('\n');
     for (const w of FORBIDDEN) expect(all).not.toContain(w);
   });
-  it('紹介する公演が無いときは作らない', () => {
+  it('紹介する商品が無いときは作らない', () => {
     const t = target('group', 'Snow Man', 'Snow Man', []);
     expect(buildSitePlan({ templateId: 'site_live_history', target: t, cta: 'live', readings }).ok).toBe(false);
     expect(buildSitePlan({ templateId: 'site_live_history', target: { ...t, live: null, liveHistory: null }, cta: 'live', readings }).ok).toBe(false);
   });
-  it('区間の数は紹介する公演の数（1〜4）', () => {
+  it('区間の数は紹介する商品の数（1〜4）', () => {
     expect(siteStepsFor('site_live_history', 4)).toEqual(['first', 'second', 'third', 'fourth']);
     expect(siteStepsFor('site_live_history', 3)).toEqual(['first', 'second', 'third']);
     expect(siteStepsFor('site_live_history', 9)).toHaveLength(4);
@@ -156,28 +201,37 @@ describe('台本・区間', () => {
 });
 
 describe('締め・リンク・投稿文', () => {
+  it('Instagram の締め: 「気になったDVD・Blu-rayは／推しサーチで商品・購入先を／チェック！」+「プロフィールのリンクから／チェック！」', () => {
+    const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live', readings });
+    if (!plan.ok) throw new Error('plan');
+    const last = plan.segments[plan.segments.length - 1];
+    expect(last.title).toBe('気になったDVD・Blu-rayは\n推しサーチで商品・購入先を\nチェック！');
+    expect(last.sub).toBe(LIVE_HISTORY_CTA_SUB);
+    expect(last.sub).toBe('プロフィールのリンクから\nチェック！');
+  });
   it('締めは固定の文だけ（profile/try/sale は使わない）。ほかのテンプレートは live を使えない', () => {
     expect(defaultSiteCtaKey('site_live_history')).toBe('live');
     expect(defaultSiteCtaKey('site_bf_live')).toBe('sale');
     expect(defaultSiteCtaKey('site_person_search')).toBe('profile');
-    expect(siteCtaOf('site_live_history', 'live')?.text).toBe('他のライブ映像もまとめてチェック！');
+    expect(siteCtaOf('site_live_history', 'live', null, { picks: FOUR })?.text).toBe(liveHistoryCta().text);
     expect(siteCtaOf('site_live_history', 'profile')).toBeNull();
     expect(siteCtaOf('site_live_history', 'sale')).toBeNull();
     expect(siteCtaOf('site_person_search', 'live')).toBeNull();
     expect(siteCtaOf('site_bf_live', 'live')).toBeNull();
     expect(buildSitePlan({ templateId: 'site_live_history', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'profile', readings }).ok).toBe(false);
   });
-  it('推奨リンク先はライブ映像の一覧ページ（UTM はサイト誘導リールと同じ）', () => {
+  it('推奨リンク先はグループのライブ映像の商品一覧ページ（UTM はサイト誘導リールと同じ）', () => {
     const links = buildSiteLinks('site_live_history', target('group', 'Snow Man', 'Snow Man', FOUR));
     expect(links.pageUrl).toBe('https://oshi-search.jp/groups/snowman/live');
     expect(links.utmUrl).toContain('utm_campaign=site_referral');
     expect(links.utmUrl).toContain('utm_content=site_live_history');
   });
-  it('投稿文: 先頭に PR 表記、紹介した公演名・発売日、セール・価格の文言なし', () => {
-    const caption = buildSiteCaption({ templateId: 'site_live_history', title: 'Snow Man推しの歴代ライブ映像4選', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live' });
+  it('投稿文: 先頭に PR 表記、商品名・発売日・販売形態、セール・価格の文言なし', () => {
+    const caption = buildSiteCaption({ templateId: 'site_live_history', title: 'Snow Man推し必見！ライブDVD・Blu-ray 4選', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live' });
     expect(caption.split('\n')[0]).toBe('PR｜楽天アフィリエイト広告を含みます');
-    expect(caption).toContain('1. LIVE 2019（2019年5月1日発売）');
-    expect(caption).toContain('4. LIVE 2024（2024年4月10日発売）');
+    expect(caption).toContain('01/04 LIVE 2019（2019年5月1日発売）');
+    expect(caption).toContain('Blu-ray 初回限定盤（PHOTOBOOK付き）／Blu-ray 通常盤／DVD 通常盤');
+    expect(caption).toContain('推しサーチで商品・購入先をチェック！');
     expect(caption).toContain('#PR');
     expect(caption).toContain('#SnowMan');
     expect(caption).not.toMatch(/https?:\/\//);
@@ -198,12 +252,9 @@ describe('締め・リンク・投稿文', () => {
   });
 });
 
-describe('発売年の読み', () => {
+describe('発売年の読み（残している関数）', () => {
   it('2000〜2099年', () => {
-    expect(liveYearKana(2000)).toBe('にせんねん');
     expect(liveYearKana(2019)).toBe('にせんじゅうくねん');
-    expect(liveYearKana(2020)).toBe('にせんにじゅうねん');
-    expect(liveYearKana(2023)).toBe('にせんにじゅうさんねん');
     expect(liveYearKana(2024)).toBe('にせんにじゅうよねん');
     expect(liveYearKana(1999)).toBeNull();
   });

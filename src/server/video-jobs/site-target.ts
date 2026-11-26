@@ -25,8 +25,10 @@ import {
   buildSitePlan,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   isLiveHistoryTemplateId,
+  liveFormatsLabel,
   isSaleSiteTemplateId,
   isSiteTemplateId,
   pickLiveHistory,
@@ -322,7 +324,23 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     target = { kind: 'person', name, pagePath: personPath(name) };
   }
   const corner = await loadLiveCorner(target.kind, name, nowMs);
-  const picks = corner ? pickLiveHistory(corner.entries.map((e) => ({ id: e.id, title: e.title, releaseDate: e.releaseDate }))) : [];
+  // 商品のまとまり＝一覧ページの公演（掲載リスト×商品データ。商品番号で結び付いた盤だけ）。価格は表示する設定のときだけ入れる
+  const picks = corner
+    ? pickLiveHistory(
+        corner.entries.map((e) => ({
+          id: e.id,
+          title: e.title,
+          releaseDate: e.releaseDate,
+          ...(e.recorded ? { recorded: e.recorded } : {}),
+          items: e.items.map((i) => ({
+            format: i.format,
+            edition: i.edition,
+            ...(i.spec ? { spec: i.spec } : {}),
+            ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
+          })),
+        })),
+      )
+    : [];
   if (!corner || picks.length === 0) {
     throw new VideoJobError(
       `${name}のページには過去のライブ映像のコーナーがありません（対象は過去のライブ映像特集のグループ ${LIVE_ARCHIVE_GROUPS.map((g) => g.groupName).join('・')} と、その現在のメンバーで、掲載中のライブ映像があるもの）。`,
@@ -330,7 +348,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     );
   }
   target.live = { groupName: corner.groupName, listPath: corner.listPath, performances: corner.entries.length };
-  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, prLabel: LIVE_HISTORY_PR_LABEL };
+  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL };
   return target;
 }
 
@@ -346,7 +364,7 @@ export async function resolveSiteJobInput(templateId: string, personName: string
   if (lines.length !== plan.segments.length || lines.some((l, i) => l.id !== plan.segments[i].id)) {
     throw new VideoJobError('台本が区間の構成と合いません（対象を変えたあとは「台本を生成」で作り直してください）。', 400);
   }
-  const cta = siteCtaOf(templateId, input.cta.key, target.sale);
+  const cta = siteCtaOf(templateId, input.cta.key, target.sale, target.liveHistory);
   if (!cta) throw new VideoJobError('締めの言葉の指定がテンプレートと合いません（台本を作り直してください）。', 400);
   if (lines[lines.length - 1].text !== cta.text) throw new VideoJobError(`締めの台本は「${cta.text}」のままにしてください（締めの言葉は1つ）。`, 400);
   // セールのリール: 冒頭の文はいまの開催状態の文（開催前に作った「始まります」の台本を開催中に使わない）
@@ -356,10 +374,11 @@ export async function resolveSiteJobInput(templateId: string, personName: string
       if (lines[i].text !== plan.lines[i].text) throw new VideoJobError(`冒頭の台本は「${plan.lines[i].text}」にしてください（セールの設定・開催状態に合わせた文。台本を作り直してください）。`, 400);
     }
   }
-  // 歴代ライブ映像紹介: 冒頭の「歴代ライブ映像N選」の N は実際に紹介する公演の数（掲載が変わったら台本を作り直す）
+  // ライブDVD・Blu-ray紹介: 冒頭の「ライブ{形式}N選」の N・形式は実際に紹介する商品に合わせる（掲載が変わったら台本を作り直す）
   if (isLiveHistoryTemplateId(templateId)) {
-    const n = target.liveHistory?.picks.length ?? 0;
-    if (!lines[0].text.includes(`歴代ライブ映像${n}選`)) throw new VideoJobError(`冒頭の台本に「歴代ライブ映像${n}選」を入れてください（紹介する公演の数が変わった場合は台本を作り直してください）。`, 400);
+    const picks = target.liveHistory?.picks ?? [];
+    const label = `ライブ${liveFormatsLabel(picks).text}${picks.length}選`;
+    if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数・形式が変わった場合は台本を作り直してください）。`, 400);
   }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);

@@ -19,6 +19,7 @@ import {
   formatLiveReleaseDate,
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
+  liveItemLabel,
   siteCtaOf,
   usesLiveCornerTarget,
   type SiteCtaKey,
@@ -217,7 +218,7 @@ export default function SiteReelPicker({
   const speechScript = lines ? lines.map((l) => l.kana).join('\n') : '';
   const editLine = (id: string, key: 'text' | 'kana', v: string) => onChange({ ...value, lines: (value.lines ?? []).map((l) => (l.id === id ? { ...l, [key]: v } : l)) });
   const caption = value.title && value.target ? buildSiteCaption({ templateId, title: value.title, target: value.target, cta: value.cta }) : null;
-  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null, value.target?.liveHistory ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
   const livePicks = isLiveHistory ? value.target?.liveHistory?.picks ?? null : null;
   const personList = (names: string[] | null) => (names ? persons.filter((p) => names.includes(p.name)) : persons);
   const selectedWork = castWorks?.find((w) => w.workId === sel.workId) ?? null;
@@ -497,15 +498,16 @@ export default function SiteReelPicker({
         {isLiveHistory && <p>{ctaText}（固定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
         {livePicks && (
           <div className="mt-2 rounded border border-gray-200 bg-gray-50 p-2">
-            <p className="font-bold text-slate-700">紹介する公演（発売日の古い順・{livePicks.length}選）</p>
+            <p className="font-bold text-slate-700">紹介する商品（公演ごと・発売日の古い順・{livePicks.length}選）</p>
             <ol className="list-decimal ml-5">
               {livePicks.map((p) => (
                 <li key={p.id}>
                   {p.title}（{formatLiveReleaseDate(p.releaseDate)}発売）
+                  <span className="block text-gray-500">{p.items.map(liveItemLabel).join('／')}</span>
                 </li>
               ))}
             </ol>
-            <p className="text-gray-500 mt-1">価格は撮影時に隠します。楽天の商品画像は使いません（作品名・発売日で表示）。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。</p>
+            <p className="text-gray-500 mt-1">価格は表示しません（撮影時に隠します）。楽天の商品画像は使いません（商品名・形式・発売日のカードで表示）。特典映像の内容は書きません。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。</p>
           </div>
         )}
         {!fixedCta && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
