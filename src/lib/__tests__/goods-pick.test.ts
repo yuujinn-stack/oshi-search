@@ -250,7 +250,12 @@ describe('A案の改善（同じ作品のまとめ・信頼性・関連の強さ
     expect(GOODS_CATEGORY_PRIORITY.slice(0, 3)).toEqual(['ライブDVD・Blu-ray', 'CD・アルバム', '写真集']);
     const now = new Date('2026-11-26T00:00:00+09:00');
     expect(isPastCalendar('佐野勇斗カレンダー（2018．04-2019．03）', now)).toBe(true);
-    expect(isPastCalendar('佐野勇斗カレンダー 2025.4-2026.3（通常版）', now)).toBe(false);
+    // 期間が明記されたものは終わりの年月で判定（2026.3 終わり → 2026年11月には期限切れ）
+    expect(isPastCalendar('佐野勇斗カレンダー 2025.4-2026.3（通常版）', now)).toBe(true);
+    expect(isPastCalendar('【楽天ブックス限定特典】佐野勇斗カレンダー2026.4-2027.3（通常版）', now)).toBe(false);
+    expect(isPastCalendar('佐野勇斗カレンダー 2026.4-2026.11', now)).toBe(false);
+    expect(isPastCalendar('佐野勇斗カレンダー 2023.04-2024.03', now)).toBe(true);
+    expect(isPastCalendar('佐野勇斗カレンダー（2026）', now)).toBe(false);
     expect(isPastCalendar('佐野勇斗カレンダー', now)).toBe(false);
     const cal = g('佐野勇斗カレンダー 2026.4-2027.3', { category: 'グッズ' });
     const oldCal = g('佐野勇斗カレンダー（2018．04-2019．03）', { category: 'グッズ' });

@@ -95,9 +95,17 @@ export interface GoodsSelectInput {
   now?: Date;
 }
 
-/** 商品名に明記された年（2018・2018.04-2019.03 等）がすべて今年より前のカレンダー（過去のカレンダー。推測はせず、年が書かれていなければ外さない） */
+/** 商品名に明記された期間（2025.4-2026.3 等は終わりの年月、年だけなら年）が今より前のカレンダー（期限切れ。推測はせず、年が書かれていなければ外さない） */
 export function isPastCalendar(title: string, now: Date): boolean {
-  const years = [...title.normalize('NFKC').matchAll(/(?<!\d)(20\d{2})(?!\d)/g)].map((m) => Number(m[1]));
+  const t = title.normalize('NFKC');
+  // 期間が「年.月-年.月」で明記されている（例 2025.4-2026.3・2023.04-2024.03）ときは、終わりの月が今月より前なら過去（期限切れ）
+  const range = t.match(/(?<!\d)(20\d{2})[.．年/](\d{1,2})月?\s*[-－〜~]\s*(20\d{2})[.．年/](\d{1,2})(?!\d)/);
+  if (range) {
+    const endY = Number(range[3]);
+    const endM = Number(range[4]);
+    if (endM >= 1 && endM <= 12) return endY * 12 + endM < now.getFullYear() * 12 + (now.getMonth() + 1);
+  }
+  const years = [...t.matchAll(/(?<!\d)(20\d{2})(?!\d)/g)].map((m) => Number(m[1]));
   return years.length > 0 && Math.max(...years) < now.getFullYear();
 }
 
