@@ -6643,3 +6643,24 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - tsc 0件、vitest 211ファイル/3,284件成功、next build 成功。既存5テンプレートの描画・記録の処理は origin/main と完全一致
 - テスト（Redis はメモリ上の代わり）：Preview では楽天BFの記録の保存を拒否し Redis の読み書き0回、API直接呼び出しも400、承認・確認APIは使える、既存テンプレートは Preview 用キーに保存。Production では楽天BFの記録を本番のキーに保存できる
 - VERCEL_ENV=preview でローカル起動した画面：楽天BF（通常投稿・ストーリーズ）で表示とボタンの無効化、承認欄・PNG保存ボタンは表示、B（既存）は従来どおり
+
+---
+
+## Task 205：動画テンプレート「歴代ライブ映像紹介」（D案・site_live_history）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+グッズ紹介動画（D案→A案→B案）の第1弾。楽天ブラックフライデー版の `site_bf_live` を土台に、セール期間に縛られない常設のリールを作る。推しサーチに掲載中の過去のライブ映像（DVD・Blu-ray）を、発売日の古い順に最大4公演紹介する。
+
+### 変更したファイル（oshi-search のみ）
+- `src/lib/video-site-reel.ts`：テンプレートID `site_live_history`（セールの一覧 `SALE_SITE_TEMPLATE_IDS` には入れない）、`isLiveHistoryTemplateId`・`usesLiveCornerTarget`（対象の選び方がセールの A・B と同じテンプレート）、設定 `LIVE_HISTORY_MAX_PICKS=4`・`LIVE_HISTORY_PR_LABEL`（PR｜楽天アフィリエイト広告を含みます）・`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false`・`LIVE_HISTORY_HIDE_PRICE=true`、手順 `first/second/third/fourth`（`siteStepsFor` で公演数だけ）、締めの種類 `live`（固定文「他のライブ映像もまとめてチェック！」・`defaultSiteCtaKey`）、`SiteTarget.liveHistory`（紹介する公演・画像/価格/PR の設定）、`pickLiveHistory`（古い順・同じ id/公演名は1回・最大4）、`liveYearKana`（2000〜2099年の読み）、`formatLiveReleaseDate`、台本（冒頭「{名前}推しの歴代ライブ映像N選。あなたは何本持ってる？」・画面は3行、公演ごとに「まずは1本目、2019年発売」…「最後はN本目、…」、作品名は画面だけで読まない）、尺 `LIVE_HISTORY_TIMING`、推奨リンク先＝ライブ映像の一覧ページ、投稿文 `buildLiveHistoryCaption`（先頭に PR 表記・公演名と発売日・セール/価格の文言なし）
+- `src/server/video-jobs/site-target.ts`：`resolveLiveHistoryTarget`（セール判定なし。対象確認は `site_bf_live` と同じ）。ライブ映像のコーナーの読み込みを `loadGroupLiveEntries`・`loadLiveCorner` に切り出し、既存の `loadGroupLiveArchive`・`loadSaleLiveTarget` はそれを使う形に（戻り値は従来と同じ）。ジョブ作成時に冒頭の「歴代ライブ映像N選」の N が実際の公演数と合うかを確認
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：対象の選択はセールの A・B と同じ（`kind=saleLive` の候補を再利用。この API にセール判定はない）、締めは固定文の表示、台本生成後に紹介する公演の一覧を表示
+- `src/app/admin/video-maker/VideoMakerClient.tsx`：CapCut 音声の手動取り込みの締めの種類を `defaultSiteCtaKey` に
+- テスト：新規 `src/lib/__tests__/video-site-live-history.test.ts`（19件）、`video-site-reel.test.ts` は既存10種類だけを対象にするよう除外条件を追加
+
+### 設計上の判断・注意点
+- ブラックフライデー版（`site_bf_*`）の判定・台本・尺・締め・投稿文は変更なし（`isSaleSiteTemplateId` の対象も同じ3種類のまま）
+- 公演は一覧ページと同じデータ（`loadLiveArchive`＝掲載リスト×商品データ。商品がある公演だけ）から選ぶ。1公演=1件のため DVD・Blu-ray・盤違いは重複しない。M!LK は3公演のため「3選」
+- 価格は撮影時だけ隠す・商品画像は使わない（作品名・発売日・オリジナル背景）・PR 表記は、`siteTarget.liveHistory` の設定として Worker に渡す（Worker 側は未実装）
+- 管理画面のテンプレート一覧は Worker の報告どおりのため、Worker が `site_live_history` を報告するまで本番では選べない（Worker 側は新しい報告フラグで分離する予定）
+- 確認：tsc 0件。vitest は関連の7ファイル・127件成功（新規19・サイト誘導/セール31・ライブ映像特集/投稿文58・管理画面と入力検証19）。全体ビルドは未実施

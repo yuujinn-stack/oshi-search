@@ -13,10 +13,14 @@ import {
   buildSiteCaption,
   buildSitePlan,
   checkSiteLines,
+  defaultSiteCtaKey,
   estimateSiteSeconds,
   formatJstRange,
+  formatLiveReleaseDate,
+  isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   siteCtaOf,
+  usesLiveCornerTarget,
   type SiteCtaKey,
   type SiteLine,
   type SiteLinks,
@@ -99,6 +103,9 @@ export default function SiteReelPicker({
   const [cardWorks, setCardWorks] = useState<Array<{ id: string; title: string; year: number | null }> | null>(null);
   // 期間限定セールのリール: いまのセール（開催前・開催中。null=無い）と、過去のライブ映像のコーナーがある人物・グループ
   const isSale = isSaleSiteTemplateId(templateId);
+  // 歴代ライブ映像紹介（常設）: 対象の選び方はセールの A・B と同じ。締めは固定の文（選べない）。セール期間の制限なし
+  const isLiveHistory = isLiveHistoryTemplateId(templateId);
+  const fixedCta = isSale || isLiveHistory;
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
   const [saleLive, setSaleLive] = useState<SaleLive | null>(null);
 
@@ -122,7 +129,7 @@ export default function SiteReelPicker({
     if (templateId === 'site_shopping_diagnosis' || templateId === 'site_bf_shopping') void getJson<NonNullable<typeof shopping>>('/api/admin/video-jobs/site-candidates?kind=shoppingOptions').then(setShopping, fail);
     setSale(undefined);
     if (isSaleSiteTemplateId(templateId)) void getJson<{ sale: SaleStatus | null }>('/api/admin/video-jobs/site-candidates?kind=saleStatus').then((d) => setSale(d.sale), fail);
-    if (templateId === 'site_bf_goods' || templateId === 'site_bf_live') void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
+    if (usesLiveCornerTarget(templateId)) void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
   }, [templateId]);
   useEffect(() => {
     setGroupMembers(null);
@@ -153,8 +160,8 @@ export default function SiteReelPicker({
   const generate = useCallback(
     async (picked: SitePick) => {
       if (!readings) return;
-      // セールのリールの締めはセールの設定の文だけ（選べない）
-      const base: SitePick = isSaleSiteTemplateId(templateId) ? { ...picked, cta: 'sale' } : picked;
+      // セールのリールの締めはセールの設定の文だけ、歴代ライブ映像紹介は固定の文だけ（選べない）
+      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : picked;
       setNote(null);
       setBusy('generate');
       try {
@@ -210,7 +217,8 @@ export default function SiteReelPicker({
   const speechScript = lines ? lines.map((l) => l.kana).join('\n') : '';
   const editLine = (id: string, key: 'text' | 'kana', v: string) => onChange({ ...value, lines: (value.lines ?? []).map((l) => (l.id === id ? { ...l, [key]: v } : l)) });
   const caption = value.title && value.target ? buildSiteCaption({ templateId, title: value.title, target: value.target, cta: value.cta }) : null;
-  const ctaText = siteCtaOf(templateId, isSale ? 'sale' : value.cta, value.target?.sale ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const livePicks = isLiveHistory ? value.target?.liveHistory?.picks ?? null : null;
   const personList = (names: string[] | null) => (names ? persons.filter((p) => names.includes(p.name)) : persons);
   const selectedWork = castWorks?.find((w) => w.workId === sel.workId) ?? null;
 
@@ -244,7 +252,7 @@ export default function SiteReelPicker({
 
       {/* 1. 対象 */}
       <div className="space-y-2">
-        {(templateId === 'site_bf_goods' || templateId === 'site_bf_live') && (
+        {usesLiveCornerTarget(templateId) && (
           <div className="space-y-2">
             <div className="flex gap-4 text-xs">
               {(['group', 'person'] as const).map((k) => (
@@ -298,7 +306,7 @@ export default function SiteReelPicker({
             </div>
           </div>
         )}
-        {isSale ? null : templateId === 'site_subscription_diagnosis' && (
+        {fixedCta ? null : templateId === 'site_subscription_diagnosis' && (
           <div className="flex gap-4 text-xs">
             {(['person', 'group'] as const).map((k) => (
               <label key={k} className="cursor-pointer">
@@ -308,7 +316,7 @@ export default function SiteReelPicker({
             ))}
           </div>
         )}
-        {isSale ? null : (templateId === 'site_group_member_search' || (templateId === 'site_subscription_diagnosis' && sel.kind === 'group')) ? (
+        {fixedCta ? null : (templateId === 'site_group_member_search' || (templateId === 'site_subscription_diagnosis' && sel.kind === 'group')) ? (
           <label className="text-xs text-gray-600 block">
             グループ
             <select value={sel.name} onChange={(e) => setSelection({ kind: 'group', name: e.target.value, member: null })} className="ml-2 border border-gray-300 rounded px-2 py-1 text-sm">
@@ -486,7 +494,21 @@ export default function SiteReelPicker({
       <div className="space-y-1 text-xs">
         <p className="font-bold text-slate-700">締めの言葉（動画ごとに1つ）</p>
         {isSale && <p>{ctaText}（セールの設定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
-        {!isSale && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
+        {isLiveHistory && <p>{ctaText}（固定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
+        {livePicks && (
+          <div className="mt-2 rounded border border-gray-200 bg-gray-50 p-2">
+            <p className="font-bold text-slate-700">紹介する公演（発売日の古い順・{livePicks.length}選）</p>
+            <ol className="list-decimal ml-5">
+              {livePicks.map((p) => (
+                <li key={p.id}>
+                  {p.title}（{formatLiveReleaseDate(p.releaseDate)}発売）
+                </li>
+              ))}
+            </ol>
+            <p className="text-gray-500 mt-1">価格は撮影時に隠します。楽天の商品画像は使いません（作品名・発売日で表示）。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。</p>
+          </div>
+        )}
+        {!fixedCta && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
           <label key={k} className="block cursor-pointer">
             <input type="radio" className="mr-1" checked={value.cta === k} onChange={() => onChange({ ...value, cta: k })} />
             {SITE_CTA_OPTIONS[k].text}

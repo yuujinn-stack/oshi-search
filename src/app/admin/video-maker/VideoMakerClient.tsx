@@ -19,7 +19,7 @@ import { OSHI_CARD_SELECTION_INPUT_KIND, OSHI_FOLLOW_INPUT_KIND, OSHI_MEDIA_INPU
 import SiteReelPicker, { EMPTY_SITE_PICK, sitePickReady, siteTemplateInput, type SitePick } from './SiteReelPicker';
 import MediaReelPicker, { EMPTY_MEDIA_PICK, effectiveMediaGroup, mediaPickReady, mediaTemplateInput, type MediaPick } from './MediaReelPicker';
 import { MEDIA_JOB_NAME, MEDIA_SECTION_TITLE, MEDIA_TEMPLATE_CATEGORY, isMediaGroupTemplateId, isMediaTemplateId, parseMediaScriptReport } from '@/lib/video-media-reel';
-import { SALE_SITE_SECTION_TITLE, SITE_CTA_OPTIONS, SITE_TEMPLATE_CATEGORY, isSaleSiteTemplateId, isSiteTemplateId, type SiteLinks, type SiteTarget } from '@/lib/video-site-reel';
+import { SALE_SITE_SECTION_TITLE, SITE_CTA_OPTIONS, SITE_TEMPLATE_CATEGORY, defaultSiteCtaKey, isSaleSiteTemplateId, isSiteTemplateId, type SiteLinks, type SiteTarget } from '@/lib/video-site-reel';
 import RegisteredGroupsPicker, { EMPTY_REGISTERED_PICK, registeredPickReady, registeredTemplateInput, type RegisteredPick } from './RegisteredGroupsPicker';
 import { REGISTERED_TEMPLATE_CATEGORY, REGISTERED_TEMPLATE_SPECS, isRegisteredTemplateId, type RegisteredCounts, type RegisteredSegment } from '@/lib/video-registered-groups';
 import FollowReelPicker, { EMPTY_FOLLOW_PICK, followPickReady, followTemplateInput, type FollowPick } from './FollowReelPicker';
@@ -2262,7 +2262,7 @@ export function CompletedDetail({
             voicedJobs={allJobs.filter((j) => j.templateInput?.audio?.sourceJobId === job.id)}
             onCreated={onReelChanged}
             endingNote="最後の読み上げの約1秒後に終わります。24秒まで"
-            buildTemplateInput={(audio) => ({ version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection: { kind: 'person', name: job.personName }, cta: { key: isSaleSiteTemplateId(job.templateId) ? 'sale' : 'profile' }, lines: [], audio })}
+            buildTemplateInput={(audio) => ({ version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection: { kind: 'person', name: job.personName }, cta: { key: defaultSiteCtaKey(job.templateId) }, lines: [], audio })}
           />
         </details>
       </>

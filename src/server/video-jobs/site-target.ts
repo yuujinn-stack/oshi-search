@@ -7,7 +7,7 @@ import { getAllPersonMetas } from '@/lib/person-meta';
 import { getAllMembershipRecords } from '@/lib/group-membership-store';
 import { buildGroupRoster, currentMemberships, groupMembershipRecords, listGroupNames, personsInGroup, resolvePersonMemberships } from '@/lib/group-membership';
 import { LIVE_ARCHIVE_GROUPS } from '@/lib/live-archive/catalog';
-import { liveArchiveGroupOf, liveArchiveGroupsForPerson } from '@/lib/live-archive/core';
+import { liveArchiveGroupOf, liveArchiveGroupsForPerson, type LiveArchiveEntry } from '@/lib/live-archive/core';
 import { loadLiveArchive } from '@/lib/live-archive/data';
 import { checkSaleVideoState, pickSaleVideo } from '@/lib/sale-video/core';
 import { getAllGroupMetas } from '@/lib/group-meta';
@@ -23,8 +23,13 @@ import {
   SITE_TEMPLATE_SPECS,
   allocateSiteSlots,
   buildSitePlan,
+  LIVE_HISTORY_HIDE_PRICE,
+  LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
+  isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   isSiteTemplateId,
+  pickLiveHistory,
   siteCtaOf,
   type SiteSelection,
   type SiteTarget,
@@ -110,14 +115,40 @@ export async function loadSiteProviderPersons(slug: string): Promise<Array<{ nam
 
 // ─── 期間限定セールのリール（A・B: 過去のライブ映像のコーナー / C: お買い物診断の予算はセールの設定の値） ───
 
-/** グループの過去のライブ映像（グループページ・一覧ページと同じメンバーの商品データ）。対象外・掲載0件は null */
-async function loadGroupLiveArchive(groupName: string, nowMs: number): Promise<{ groupName: string; listPath: string; performances: number } | null> {
+type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[] };
+
+/** グループの過去のライブ映像の公演（グループページ・一覧ページと同じメンバーの商品データ。発売日の古い順）。対象外・掲載0件は null */
+async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<LiveCorner | null> {
   if (!liveArchiveGroupOf(groupName)) return null;
   const [persons, records, metas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllGroupMetas()]);
   const memberNames = personsInGroup(groupName, persons, groupMembershipRecords(records)).map((p) => p.name);
   const entries = await loadLiveArchive(groupName, memberNames, nowMs);
   if (entries.length === 0) return null;
-  return { groupName, listPath: `${groupHrefByName(groupName, metas)}/live`, performances: entries.length };
+  return { groupName, listPath: `${groupHrefByName(groupName, metas)}/live`, entries };
+}
+
+/** グループの過去のライブ映像（グループページ・一覧ページと同じメンバーの商品データ）。対象外・掲載0件は null */
+async function loadGroupLiveArchive(groupName: string, nowMs: number): Promise<{ groupName: string; listPath: string; performances: number } | null> {
+  const c = await loadGroupLiveEntries(groupName, nowMs);
+  return c ? { groupName: c.groupName, listPath: c.listPath, performances: c.entries.length } : null;
+}
+
+/**
+ * 人物・グループのページに出る過去のライブ映像のコーナー（#live-archive）の公演。
+ * 人物は人物ページと同じ判定（現在の所属グループのうち特集の対象で、掲載がある最初のグループ）。無ければ null
+ */
+async function loadLiveCorner(kind: 'person' | 'group', name: string, nowMs: number): Promise<LiveCorner | null> {
+  if (kind === 'group') return loadGroupLiveEntries(name, nowMs);
+  const [persons, records, personMetas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllPersonMetas()]);
+  const person = persons.find((p) => p.name === name);
+  if (!person) return null;
+  const recordsByPerson = groupMembershipRecords(records);
+  const current = currentMemberships(resolvePersonMemberships(person, personMetas[name] ?? undefined, recordsByPerson.get(name) ?? []));
+  for (const g of liveArchiveGroupsForPerson(current.map((m) => m.groupName))) {
+    const live = await loadGroupLiveEntries(g, nowMs);
+    if (live) return live;
+  }
+  return null;
 }
 
 /**
@@ -125,17 +156,8 @@ async function loadGroupLiveArchive(groupName: string, nowMs: number): Promise<{
  * 人物は人物ページと同じ判定（現在の所属グループのうち特集の対象で、掲載がある最初のグループ）。無ければ null
  */
 export async function loadSaleLiveTarget(kind: 'person' | 'group', name: string, nowMs = Date.now()): Promise<{ groupName: string; listPath: string; performances: number } | null> {
-  if (kind === 'group') return loadGroupLiveArchive(name, nowMs);
-  const [persons, records, personMetas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllPersonMetas()]);
-  const person = persons.find((p) => p.name === name);
-  if (!person) return null;
-  const recordsByPerson = groupMembershipRecords(records);
-  const current = currentMemberships(resolvePersonMemberships(person, personMetas[name] ?? undefined, recordsByPerson.get(name) ?? []));
-  for (const g of liveArchiveGroupsForPerson(current.map((m) => m.groupName))) {
-    const live = await loadGroupLiveArchive(g, nowMs);
-    if (live) return live;
-  }
-  return null;
+  const c = await loadLiveCorner(kind, name, nowMs);
+  return c ? { groupName: c.groupName, listPath: c.listPath, performances: c.entries.length } : null;
 }
 
 /** 管理画面の選択肢: 過去のライブ映像のコーナーがあるグループと、その現在のメンバー（実際に使えるかは台本の生成時に確かめる） */
@@ -168,6 +190,7 @@ export async function resolveSiteTarget(templateId: SiteTemplateId, sel: SiteSel
   if (!name || !isVideoTargetName(name)) throw new VideoJobError(`動画生成で扱えない名前です（/ や \\ を含む名前は未対応）: ${name}`, 400);
   if (spec.target === 'person' && sel.kind !== 'person') throw new VideoJobError('このテンプレートは人物を選んでください。', 400);
   if (isSaleSiteTemplateId(templateId)) return resolveSaleSiteTarget(templateId, sel, nowMs);
+  if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs);
   if (spec.target === 'group' && sel.kind !== 'group') throw new VideoJobError('このテンプレートはグループを選んでください。', 400);
   const names = await publicPersonNames();
   const needPerson = (n: string) => {
@@ -283,6 +306,34 @@ async function resolveSaleSiteTarget(templateId: SiteTemplateId, sel: SiteSelect
   return target;
 }
 
+/**
+ * 常設の歴代ライブ映像紹介（D案）: site_bf_live と同じ対象の確認（過去のライブ映像のコーナーがある人物・グループ）。セール期間の制限なし。
+ * 紹介する公演は推しサーチに掲載中の公演（一覧ページと同じ）から、発売日の古い順・重複なしで最大4公演
+ */
+async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Promise<SiteTarget> {
+  const name = sel.name;
+  let target: SiteTarget;
+  if (sel.kind === 'group') {
+    const g = await loadGroupShownMembers(name);
+    if (!g) throw new VideoJobError(`公開中のグループではありません: ${name}`, 400);
+    target = { kind: 'group', name, pagePath: g.pagePath };
+  } else {
+    if (!(await publicPersonNames()).has(name)) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
+    target = { kind: 'person', name, pagePath: personPath(name) };
+  }
+  const corner = await loadLiveCorner(target.kind, name, nowMs);
+  const picks = corner ? pickLiveHistory(corner.entries.map((e) => ({ id: e.id, title: e.title, releaseDate: e.releaseDate }))) : [];
+  if (!corner || picks.length === 0) {
+    throw new VideoJobError(
+      `${name}のページには過去のライブ映像のコーナーがありません（対象は過去のライブ映像特集のグループ ${LIVE_ARCHIVE_GROUPS.map((g) => g.groupName).join('・')} と、その現在のメンバーで、掲載中のライブ映像があるもの）。`,
+      400,
+    );
+  }
+  target.live = { groupName: corner.groupName, listPath: corner.listPath, performances: corner.entries.length };
+  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, prLabel: LIVE_HISTORY_PR_LABEL };
+  return target;
+}
+
 /** ジョブ作成: 対象をDBで確かめて区間・リンクを作り直し、画面で確認した台本が区間と合うかを確かめる */
 export async function resolveSiteJobInput(templateId: string, personName: string, input: OshiSiteTemplateInput, nowMs = Date.now()): Promise<OshiSiteTemplateInput> {
   if (!isSiteTemplateId(templateId)) throw new VideoJobError(`サイト誘導リールのテンプレートではありません: ${templateId}`, 400);
@@ -304,6 +355,11 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     for (const i of [0, 1]) {
       if (lines[i].text !== plan.lines[i].text) throw new VideoJobError(`冒頭の台本は「${plan.lines[i].text}」にしてください（セールの設定・開催状態に合わせた文。台本を作り直してください）。`, 400);
     }
+  }
+  // 歴代ライブ映像紹介: 冒頭の「歴代ライブ映像N選」の N は実際に紹介する公演の数（掲載が変わったら台本を作り直す）
+  if (isLiveHistoryTemplateId(templateId)) {
+    const n = target.liveHistory?.picks.length ?? 0;
+    if (!lines[0].text.includes(`歴代ライブ映像${n}選`)) throw new VideoJobError(`冒頭の台本に「歴代ライブ映像${n}選」を入れてください（紹介する公演の数が変わった場合は台本を作り直してください）。`, 400);
   }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);

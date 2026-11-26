@@ -31,9 +31,31 @@ export const SITE_TEMPLATE_IDS = [
   'site_bf_goods',
   'site_bf_live',
   'site_bf_shopping',
+  // 常設の「歴代ライブ映像紹介」（D案）。セール期間の制限なし（セールのリールには含めない）
+  'site_live_history',
 ] as const;
 export type SiteTemplateId = (typeof SITE_TEMPLATE_IDS)[number];
 export const isSiteTemplateId = (id: unknown): id is SiteTemplateId => typeof id === 'string' && (SITE_TEMPLATE_IDS as readonly string[]).includes(id);
+
+/**
+ * 常設の「歴代ライブ映像紹介」（D案）。site_bf_live と同じ対象（過去のライブ映像特集のグループと、その現在のメンバー）で、
+ * 掲載中の公演を発売日の古い順に最大4公演紹介する。セール・割引の文言は使わない
+ */
+export const LIVE_HISTORY_TEMPLATE_ID = 'site_live_history' as const;
+export const isLiveHistoryTemplateId = (id: unknown): id is typeof LIVE_HISTORY_TEMPLATE_ID => id === LIVE_HISTORY_TEMPLATE_ID;
+/** 過去のライブ映像のコーナー（#live-archive）がある人物・グループを対象にするテンプレート（対象の選び方・確認が同じ） */
+export const usesLiveCornerTarget = (id: unknown): boolean => id === 'site_bf_goods' || id === 'site_bf_live' || id === LIVE_HISTORY_TEMPLATE_ID;
+/** 紹介する公演の最大数（掲載が少ないグループは実際の数。「歴代ライブ映像N選」の N） */
+export const LIVE_HISTORY_MAX_PICKS = 4;
+/** 動画（全編）と投稿文の先頭に入れる PR 表記 */
+export const LIVE_HISTORY_PR_LABEL = 'PR｜楽天アフィリエイト広告を含みます';
+/**
+ * 楽天の商品画像（ジャケット画像）を動画に使うか。動画への利用許諾を確認できるまでは false
+ * （false の間、Worker は商品画像を出さず、作品名・発売日・オリジナル背景で描画する）
+ */
+export const LIVE_HISTORY_SHOW_PRODUCT_IMAGES = false;
+/** 撮影時に価格を隠す（Worker の撮影時だけ。推しサーチの通常の表示は変えない） */
+export const LIVE_HISTORY_HIDE_PRICE = true;
 
 /** 期間限定セールのリール（A 推しグッズ紹介・B 過去ライブ映像・C 予算5,000円×お買い物診断）。セールの開催前・開催中だけ作れる */
 export const SALE_SITE_TEMPLATE_IDS = ['site_bf_goods', 'site_bf_live', 'site_bf_shopping'] as const;
@@ -57,11 +79,15 @@ export const SITE_TEMPLATE_STEPS = {
   site_bf_goods: ['intro', 'search', 'goods', 'live'],
   site_bf_live: ['intro', 'corner', 'list', 'discs'],
   site_bf_shopping: ['intro', 'entry', 'pick', 'answers', 'result'],
+  // 歴代ライブ映像紹介: 紹介する公演1つ=1区間（発売日の古い順。公演が4つ未満なら先頭からその数だけ）
+  site_live_history: ['first', 'second', 'third', 'fourth'],
 } as const satisfies Record<SiteTemplateId, readonly string[]>;
 export type SiteStep = (typeof SITE_TEMPLATE_STEPS)[SiteTemplateId][number];
 
-export function siteStepsFor(templateId: SiteTemplateId, personCount = 3): readonly SiteStep[] {
-  if (templateId === 'site_three_person_search' && personCount === 2) return ['first', 'last'];
+/** count: B4 は人数、歴代ライブ映像紹介は紹介する公演の数（1〜4） */
+export function siteStepsFor(templateId: SiteTemplateId, count = 3): readonly SiteStep[] {
+  if (templateId === 'site_three_person_search' && count === 2) return ['first', 'last'];
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_live_history.slice(0, Math.min(LIVE_HISTORY_MAX_PICKS, Math.max(1, Math.floor(count))));
   return SITE_TEMPLATE_STEPS[templateId];
 }
 
@@ -98,15 +124,27 @@ export const SITE_TEMPLATE_SPECS: Record<SiteTemplateId, SiteTemplateSpec> = {
   site_bf_goods: { name: 'A ブラックフライデー × 推しグッズ紹介', hook: '楽天ブラックフライデーセールが始まります！', target: 'personOrGroup', feature: null, guide: 'トップページで名前を検索 → 人物・グループのページ → 関連商品 → 過去のライブ映像（DVD・Blu-ray）。過去のライブ映像のコーナーがある人物・グループ（過去のライブ映像特集の対象グループと、その現在のメンバー）だけ選べます。セール価格・割引率・ポイント還元率は台本に入れません。' },
   site_bf_live: { name: 'B 過去ライブ映像 × ブラックフライデー', hook: '推しを好きになる前のライブ、見たことある？', target: 'personOrGroup', feature: null, guide: '人物・グループのページの過去のライブ映像のコーナー → ライブ映像の一覧（スクロール）→ 公演のDVD・Blu-ray。推しサーチに掲載中のライブ映像・商品だけを撮影します（過去のライブ映像特集の対象グループと、その現在のメンバー）。' },
   site_bf_shopping: { name: 'C 予算5,000円 × 推し活お買い物診断', hook: 'ブラックフライデー、予算5,000円なら何を探す？', target: 'person', feature: '推し活お買い物診断', guide: '実際の推し活お買い物診断で、推し（人物1人）→ 用途 → 予算「5,000円まで」→ 診断結果。診断は人物を1人選ぶ方式のため、グループは選べません（グループ名を入れるとメンバーを選ぶ画面になります）。価格は楽天から取得した時点の表示で、購入は楽天の商品ページ（外部サイト）です。' },
+  site_live_history: { name: 'D 歴代ライブ映像紹介', hook: '{name}推しの歴代ライブ映像{n}選。あなたは何本持ってる？', target: 'personOrGroup', feature: null, guide: '推しサーチの過去のライブ映像特集に掲載中の公演を、発売日の古い順に最大4公演紹介します（同じ公演のDVD・Blu-ray・別の盤は1公演として1回だけ）。対象は特集のグループ（M!LK・Snow Man・SixTONES）と、その現在のメンバー。「歴代ライブ映像N選」の N は実際に紹介する公演の数です。価格は表示しません（撮影時だけ隠します）。楽天の商品画像は利用許諾を確認できるまで使わず、作品名・発売日で見せます。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
 };
 
 export const SITE_CTA_OPTIONS = {
   profile: { text: 'あなたの推しも、プロフィールのリンクから検索してみてね！', kana: 'あなたのおしも、ぷろふぃーるのりんくからけんさくしてみてね！', title: 'あなたの推しも、\nプロフィールのリンクから\n検索してみてね！' },
   try: { text: '自分の推しでも試してみてね。推しサーチはプロフィールから！', kana: 'じぶんのおしでもためしてみてね。おしさーちはぷろふぃーるから！', title: '自分の推しでも\n試してみてね。\n推しサーチはプロフィールから！' },
 } as const;
-/** profile / try = サイト誘導リールの締め（選べる）。sale = 期間限定セールのリールの締め（セールの設定の文。選べない） */
-export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale';
-export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale';
+/** 歴代ライブ映像紹介の締め（固定の文。選べない） */
+export const LIVE_HISTORY_CTA = { text: '他のライブ映像もまとめてチェック！', kana: 'ほかのらいぶえいぞうもまとめてちぇっく！', title: '他のライブ映像も\nまとめてチェック！' } as const;
+/**
+ * profile / try = サイト誘導リールの締め（選べる）。sale = 期間限定セールのリールの締め（セールの設定の文。選べない）。
+ * live = 歴代ライブ映像紹介の締め（LIVE_HISTORY_CTA。選べない）
+ */
+export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale' | 'live';
+export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale' || v === 'live';
+/** テンプレートの既定の締めの種類（セール・歴代ライブ映像紹介は固定。それ以外は基本の profile） */
+export function defaultSiteCtaKey(templateId: string): SiteCtaKey {
+  if (isSaleSiteTemplateId(templateId)) return 'sale';
+  if (isLiveHistoryTemplateId(templateId)) return 'live';
+  return 'profile';
+}
 
 export interface SiteCtaText {
   text: string;
@@ -125,7 +163,8 @@ export function siteCtaOf(templateId: SiteTemplateId, key: SiteCtaKey, sale?: Pi
     const c = saleVideoConfigOf(sale.id);
     return c ? c.cta[SALE_CTA_KIND[templateId]] : null;
   }
-  return key === 'sale' ? null : SITE_CTA_OPTIONS[key];
+  if (isLiveHistoryTemplateId(templateId)) return key === 'live' ? LIVE_HISTORY_CTA : null;
+  return key === 'sale' || key === 'live' ? null : SITE_CTA_OPTIONS[key];
 }
 
 /** 推し活お買い物診断の選択肢（サイトの表示文言。src/lib/oshi-shopping/params.ts と同じ値。読みはここで決める） */
@@ -163,6 +202,76 @@ export interface SiteTarget {
   sale?: SaleVideoState | null;
   /** 期間限定セールのリール A・B: 過去のライブ映像のコーナー（対象のページの #live-archive）と一覧ページ */
   live?: { groupName: string; listPath: string; performances: number } | null;
+  /** 歴代ライブ映像紹介: 紹介する公演（発売日の古い順・重複なし・最大4）と見せ方の設定（サーバーがジョブ作成時に決める） */
+  liveHistory?: SiteLiveHistory | null;
+}
+
+/** 紹介する公演（過去のライブ映像特集の掲載リストの公演。作品名・発売日は公式サイトで確認済みの値） */
+export interface LiveHistoryPick {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  releaseDate: string;
+}
+
+export interface SiteLiveHistory {
+  picks: LiveHistoryPick[];
+  /** 楽天の商品画像を使うか（LIVE_HISTORY_SHOW_PRODUCT_IMAGES） */
+  showProductImages: boolean;
+  /** 撮影時に価格を隠すか（LIVE_HISTORY_HIDE_PRICE） */
+  hidePrice: boolean;
+  /** 動画の全編に出す PR 表記 */
+  prLabel: string;
+}
+
+const liveTitleKey = (title: string) => title.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * 紹介する公演を選ぶ: 発売日の古い順（同じ日は id 順）に、同じ公演（同じ id・同じ公演名）を1回だけ、最大 max 公演。
+ * 入力は過去のライブ映像特集の公演（1公演=1件。DVD・Blu-ray・盤違いは公演の中の商品）。発売日が不正なものは使わない
+ */
+export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_HISTORY_MAX_PICKS): LiveHistoryPick[] {
+  const sorted = entries
+    .filter((e) => typeof e.id === 'string' && e.id && typeof e.title === 'string' && e.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(e.releaseDate))
+    .slice()
+    .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.id.localeCompare(b.id));
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  const picks: LiveHistoryPick[] = [];
+  for (const e of sorted) {
+    if (picks.length >= max) break;
+    const tk = liveTitleKey(e.title);
+    if (ids.has(e.id) || titles.has(tk)) continue;
+    ids.add(e.id);
+    titles.add(tk);
+    picks.push({ id: e.id, title: e.title.trim(), releaseDate: e.releaseDate });
+  }
+  return picks;
+}
+
+const KANA_DIGITS = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+/** 「〇年」の一の位（4年=よねん・9年=くねん） */
+const KANA_NEN_ONES = ['', 'いち', 'に', 'さん', 'よ', 'ご', 'ろく', 'なな', 'はち', 'く'];
+
+/** 発売年の読み（2000〜2099年のみ。例 2023 → にせんにじゅうさんねん）。範囲外は null（読みを推測しない） */
+export function liveYearKana(year: number): string | null {
+  if (!Number.isInteger(year) || year < 2000 || year > 2099) return null;
+  const r = year - 2000;
+  const t = Math.floor(r / 10);
+  const o = r % 10;
+  const tens = t === 0 ? '' : t === 1 ? 'じゅう' : `${KANA_DIGITS[t]}じゅう`;
+  return `にせん${tens}${KANA_NEN_ONES[o]}ねん`;
+}
+
+/** 「N本目」の読み（1〜4） */
+const LIVE_ORDINAL_KANA = ['', 'いっぽんめ', 'にほんめ', 'さんぼんめ', 'よんほんめ'];
+/** 「N選」の読み（1〜4） */
+const LIVE_SEN_KANA = ['', 'いっせん', 'にせん', 'さんせん', 'よんせん'];
+
+/** "2023-12-31" → "2023年12月31日" */
+export function formatLiveReleaseDate(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : date;
 }
 
 /** 管理画面で選んだもの（名前・ID・選択肢の値だけ。パス・人数はサーバーが付ける） */
@@ -261,6 +370,8 @@ export function siteLinkPath(templateId: SiteTemplateId, target: SiteTarget): st
       return target.live?.listPath ?? target.pagePath;
     case 'site_bf_shopping':
       return '/oshi-shopping';
+    case 'site_live_history':
+      return target.live?.listPath ?? target.pagePath;
     default:
       return target.pagePath;
   }
@@ -306,7 +417,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     return r;
   };
   const missing: string[] = [];
-  const steps = siteStepsFor(templateId, target.persons?.length ?? 3);
+  const steps = siteStepsFor(templateId, isLiveHistoryTemplateId(templateId) ? target.liveHistory?.picks.length ?? 0 : target.persons?.length ?? 3);
   const name = target.name;
   const drafts: Draft[] = [];
   const hook = (text: string, kana: string, sub?: string, title?: string, note?: string) => drafts.push({ key: 'hook', text, kana, title: title ?? text.replace(/、/, '、\n'), sub, ...(note ? { note } : {}) });
@@ -463,6 +574,42 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       step('result', '実際の診断結果', '条件に合う商品が見つかります', 'じょうけんにあうしょうひんがみつかります', '価格は楽天から取得した時点の表示／購入は楽天の商品ページ（外部サイト）');
       break;
     }
+    case 'site_live_history': {
+      // 冒頭「{名前}推し／歴代ライブ映像N選／あなたは何本持ってる？」→ 公演ごとに1区間（作品名は画面に出すだけで読まない）→ 締め
+      const live = target.live;
+      const picks = target.liveHistory?.picks ?? [];
+      if (!live || picks.length === 0) {
+        missing.push('過去のライブ映像のコーナーがあり、掲載中の公演がある人物・グループを選んでください');
+        break;
+      }
+      if (picks.length > LIVE_HISTORY_MAX_PICKS) {
+        missing.push(`紹介する公演は${LIVE_HISTORY_MAX_PICKS}公演までです`);
+        break;
+      }
+      const n = picks.length;
+      hook(
+        `${name}推しの歴代ライブ映像${n}選。あなたは何本持ってる？`,
+        `${k(name)}おしのれきだいらいぶえいぞう${LIVE_SEN_KANA[n]}。あなたはなんぼんもってる？`,
+        target.kind === 'person' ? live.groupName : undefined,
+        `${name}推し\n歴代ライブ映像${n}選\nあなたは何本持ってる？`,
+      );
+      picks.forEach((p, i) => {
+        const no = i + 1;
+        const last = n > 1 && no === n;
+        const head = no === 1 ? 'まずは1本目' : last ? `最後は${no}本目` : `${no}本目`;
+        const headKana = no === 1 ? `まずは${LIVE_ORDINAL_KANA[1]}` : last ? `さいごは${LIVE_ORDINAL_KANA[no]}` : LIVE_ORDINAL_KANA[no];
+        const year = Number(p.releaseDate.slice(0, 4));
+        const yearKana = liveYearKana(year);
+        drafts.push({
+          key: steps[i],
+          label: p.title,
+          text: yearKana ? `${head}、${year}年発売` : head,
+          kana: yearKana ? `${headKana}、${yearKana}はつばい` : headKana,
+          sub: `${formatLiveReleaseDate(p.releaseDate)}発売`,
+        });
+      });
+      break;
+    }
   }
   if (missing.length > 0) return { ok: false, missing };
 
@@ -500,7 +647,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const titleName = isSaleSiteTemplateId(templateId)
     ? name
     : templateId === 'site_vod_service_search' ? `${target.provider!.name}・${name}` : templateId === 'site_work_cast_search' ? target.work!.title : templateId === 'site_three_person_search' ? (target.persons ?? []).map((p) => p.name).join('・') : name;
-  const title = `${drafts[0].text}｜${titleName}`.slice(0, 80);
+  // 歴代ライブ映像紹介の冒頭の文には名前が入っているため、動画タイトルは「{名前}推しの歴代ライブ映像N選」
+  const title = (isLiveHistoryTemplateId(templateId) ? `${name}推しの歴代ライブ映像${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
   return { ok: true, segments, lines, title, unresolved: [...unresolved], links: buildSiteLinks(templateId, target), totalSeconds };
 }
 
@@ -533,6 +681,12 @@ export const SALE_SITE_TIMING: Record<SaleSiteTemplateId, number[]> = {
 };
 
 /**
+ * 歴代ライブ映像紹介の区間の長さ（音声なし・秒）: 読みの見積もり + 余白。冒頭は3行を読める3.2〜5.5秒、
+ * 公演の区間は作品名・発売日を読める3.0秒以上、締めは3.0秒以上（4公演で約20秒・24秒まで）
+ */
+export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, ctaMin: 3.0 } as const;
+
+/**
  * 区間の長さ（音声なし）: 読みの見積もり + 余白0.6秒。冒頭は2.6〜3.4秒、操作は2.6秒以上（画面を見せる）、締めは2.8秒以上。
  * 合計が15秒に満たないときだけ、操作の区間を順に3秒まで延ばす（読み終わったあとの無駄な待ち時間を作らない）
  */
@@ -547,6 +701,15 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
       // 冒頭の2区間は構成どおりの長さ（音声なしの見積もりでは延ばさない）
       if (s.kind === 'hook' || s.step === 'intro') return base;
       return r(Math.min(6, Math.max(base, est + 0.6)));
+    });
+  }
+  if (templateId && isLiveHistoryTemplateId(templateId)) {
+    const t = LIVE_HISTORY_TIMING;
+    return segments.map((s, i) => {
+      const est = estimateSiteSeconds(lines[i]?.kana ?? '');
+      if (s.kind === 'hook') return r(Math.min(t.hookMax, Math.max(t.hookMin, est + 0.4)));
+      if (s.kind === 'cta') return r(Math.max(t.ctaMin, est + 0.6));
+      return r(Math.min(6, Math.max(t.stepMin, est + 0.6)));
     });
   }
   const slots = segments.map((s, i) => {
@@ -577,6 +740,7 @@ export function checkSiteLines(segments: SiteSegment[], lines: SiteLine[], templ
 export function buildSiteCaption(opts: { templateId: SiteTemplateId; title: string; target: SiteTarget; cta: SiteCtaKey }): string {
   const spec = SITE_TEMPLATE_SPECS[opts.templateId];
   if (isSaleSiteTemplateId(opts.templateId)) return buildSaleCaption(opts.templateId, opts.title, opts.target);
+  if (isLiveHistoryTemplateId(opts.templateId)) return buildLiveHistoryCaption(opts.title, opts.target);
   const what = spec.feature ? `推しサーチの「${spec.feature}」を実際に使ってみました。` : '推しサーチで実際に検索してみました。';
   const tags = ['#推しサーチ', '#推し活', ...(opts.target.kind === 'group' || opts.templateId === 'site_group_member_search' ? [`#${opts.target.name.replace(/[\s!！&＆・/]/g, '')}`] : [])].join(' ');
   return `${opts.title}\n\n${what}\n${siteCtaOf(opts.templateId, opts.cta)?.text ?? ''}\n\n${tags}`;
@@ -608,6 +772,34 @@ export function buildSaleCaption(templateId: SaleSiteTemplateId, title: string, 
     '',
     period,
     '価格・在庫・特典・参加条件は楽天の商品ページ・公式ページでご確認ください。',
+    '推しサーチはプロフィールのリンクから。',
+    '',
+    tags,
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * 歴代ライブ映像紹介の Instagram 投稿文案（先頭に PR 表記。URLは本文に入れない）。
+ * 紹介した公演名・発売日（掲載リストの値）だけを書く。価格・セール・割引・ポイントは書かない
+ */
+export function buildLiveHistoryCaption(title: string, target: SiteTarget): string {
+  const lh = target.liveHistory;
+  const groupName = target.live?.groupName ?? target.name;
+  const picks = lh?.picks ?? [];
+  const tagName = target.kind === 'group' ? target.name : target.live?.groupName ?? null;
+  const tags = ['#PR', '#推しサーチ', '#推し活', '#ライブDVD', '#ライブBlu-ray', ...(tagName ? [`#${tagName.replace(/[\s!！&＆・/]/g, '')}`] : [])].join(' ');
+  return [
+    lh?.prLabel ?? LIVE_HISTORY_PR_LABEL,
+    '',
+    title,
+    '',
+    `推しサーチの過去のライブ映像特集から、${groupName}のライブ映像を発売日の古い順に${picks.length}作品紹介しました。`,
+    ...picks.map((p, i) => `${i + 1}. ${p.title}（${formatLiveReleaseDate(p.releaseDate)}発売）`),
+    '',
+    LIVE_HISTORY_CTA.text,
+    '価格・在庫は楽天の商品ページでご確認ください。',
     '推しサーチはプロフィールのリンクから。',
     '',
     tags,
