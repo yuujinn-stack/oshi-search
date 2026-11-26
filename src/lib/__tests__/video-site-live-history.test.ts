@@ -4,6 +4,7 @@ import {
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_MAX_PICKS,
   LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   LIVE_HISTORY_TEMPLATE_ID,
@@ -268,8 +269,18 @@ describe('商品画像（使う設定のときだけ）', () => {
     expect(liveVideoImageUrl('https://example.com/a.jpg')).toBeNull();
     expect(liveVideoImageUrl('')).toBeNull();
   });
-  it('初期設定では画像を使わない', () => {
+  it('初期設定では画像を使わない（楽天の画像の利用許諾は未確認）', () => {
     expect(LIVE_HISTORY_SHOW_PRODUCT_IMAGES).toBe(false);
+    expect(LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS).toBe('unverified');
     expect(pickLiveHistory([P('a', 'LIVE', '2019-05-01')])[0].imageUrl).toBeUndefined();
+  });
+});
+
+describe('画像の利用許諾の区分', () => {
+  it('許諾のある画像だけ URL と区分を一緒に持つ（区分の無い画像は使わない）', () => {
+    const withRights = pickLiveHistory([{ ...P('a', 'LIVE', '2019-05-01'), imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg', imageRights: 'display' }]);
+    expect(withRights[0]).toMatchObject({ imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg', imageRights: 'display' });
+    const noRights = pickLiveHistory([{ ...P('a', 'LIVE', '2019-05-01'), imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg' }]);
+    expect(noRights[0].imageUrl).toBeUndefined();
   });
 });

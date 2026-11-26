@@ -55,6 +55,16 @@ export const LIVE_HISTORY_PR_LABEL = 'PR｜楽天アフィリエイト広告を�
  */
 export const LIVE_HISTORY_SHOW_PRODUCT_IMAGES = false;
 /**
+ * 画像の利用許諾の区分。unverified = 未確認（動画に使わない）／display = そのまま表示してよい（加工しない）／
+ * edit = 表示と加工（拡大・ぼかしの背景）をしてよい。利用許諾のある画像と未確認の画像をこの値で区別する
+ */
+export type LiveImageRights = 'unverified' | 'display' | 'edit';
+/**
+ * 楽天の商品画像（ジャケット画像）の利用許諾。動画での利用・加工の許諾が未確認のため unverified（動画に使わない）。
+ * 許諾を確認できたら display（表示のみ）または edit（表示と背景のぼかし）にする。LIVE_HISTORY_SHOW_PRODUCT_IMAGES も true が必要
+ */
+export const LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS: LiveImageRights = 'unverified';
+/**
  * 動画のカードに価格を出すか（初期値 false。将来 true にすると、取得日時が分かり古くない価格だけをカードに出す）。
  * false の間は入力に価格を入れず、Worker は撮影時に価格を隠す
  */
@@ -261,6 +271,8 @@ export interface LiveHistoryPick {
    * 一覧ページと同じ代表画像（通常盤を優先。初回盤の画像は特典の写り込みが多いため）
    */
   imageUrl?: string;
+  /** 商品画像の利用許諾（display = 表示のみ・edit = 表示と加工。imageUrl があるときは必ず入れる。unverified の画像は入れない） */
+  imageRights?: Exclude<LiveImageRights, 'unverified'>;
 }
 
 export interface SiteLiveHistory {
@@ -301,7 +313,7 @@ export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_
       releaseDate: e.releaseDate,
       ...(e.recorded ? { recorded: e.recorded } : {}),
       items: e.items.map((i) => ({ format: i.format, edition: i.edition, ...(i.spec ? { spec: i.spec } : {}), ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}) })),
-      ...(e.imageUrl ? { imageUrl: e.imageUrl } : {}),
+      ...(e.imageUrl && e.imageRights ? { imageUrl: e.imageUrl, imageRights: e.imageRights } : {}),
     });
   }
   return picks;

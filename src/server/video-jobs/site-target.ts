@@ -25,6 +25,7 @@ import {
   buildSitePlan,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   isLiveHistoryTemplateId,
@@ -339,8 +340,10 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
             ...(i.spec ? { spec: i.spec } : {}),
             ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
           })),
-          // 商品画像は使う設定のときだけ（一覧ページの代表画像を元のサイズで）
-          ...(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && liveVideoImageUrl(e.imageUrl) ? { imageUrl: liveVideoImageUrl(e.imageUrl)! } : {}),
+          // 商品画像は使う設定で、楽天の画像の利用許諾を確認済み（unverified 以外）のときだけ（一覧ページの代表画像を元のサイズで）
+          ...(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl)
+            ? { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS }
+            : {}),
         })),
       )
     : [];
