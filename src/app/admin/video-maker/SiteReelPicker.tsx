@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import PersonCombobox, { type PersonOption } from '@/components/admin/PersonCombobox';
 import CopyButton from './CopyButton';
-import { GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
+import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
 import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
 import {
@@ -19,6 +19,8 @@ import {
   formatJstRange,
   formatLiveReleaseDate,
   isGoodsPickTemplateId,
+  isGoodsDiscoveryTemplateId,
+  isGoodsTemplateId,
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   liveItemLabel,
@@ -109,7 +111,9 @@ export default function SiteReelPicker({
   // 歴代ライブ映像紹介（常設）: 対象の選び方はセールの A・B と同じ。締めは固定の文（選べない）。セール期間の制限なし
   const isLiveHistory = isLiveHistoryTemplateId(templateId);
   // 推しグッズ5選（常設）: 対象は登録済みの人物・グループ。商品は候補から自動選定（手動で選び直し・並び替え可）。締めは固定の文
-  const isGoods = isGoodsPickTemplateId(templateId);
+  // 推しグッズ発見3選（常設・B案）: 対象・候補の読み込み・選択は推しグッズ5選と同じ（選ぶ基準と件数=3件だけ違う）
+  const isGoods = isGoodsTemplateId(templateId);
+  const goodsRange = isGoodsDiscoveryTemplateId(templateId) ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
   const fixedCta = isSale || isLiveHistory || isGoods;
   const [goodsCands, setGoodsCands] = useState<GoodsCand[] | null>(null);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
@@ -151,8 +155,8 @@ export default function SiteReelPicker({
   // 推しグッズ5選: 対象を選んだら候補を読み込み、手動の選択が無ければ自動選定を選択にする
   useEffect(() => {
     setGoodsCands(null);
-    if (!isGoodsPickTemplateId(templateId) || !sel.name) return;
-    const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}`;
+    if (!isGoodsTemplateId(templateId) || !sel.name) return;
+    const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}${isGoodsDiscoveryTemplateId(templateId) ? '&mode=discovery' : ''}`;
     void getJson<{ candidates: GoodsCand[]; autoIds: string[] }>(`/api/admin/video-jobs/site-candidates?kind=goodsCandidates&${q}`).then(
       (d) => {
         setGoodsCands(d.candidates);
@@ -182,7 +186,7 @@ export default function SiteReelPicker({
     async (picked: SitePick) => {
       if (!readings) return;
       // セールのリールの締めはセールの設定の文だけ、歴代ライブ映像紹介は固定の文だけ（選べない）
-      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) || isGoodsPickTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : picked;
+      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : picked;
       setNote(null);
       setBusy('generate');
       try {
@@ -338,6 +342,7 @@ export default function SiteReelPicker({
             )}
             {sel.name && (
               <GoodsPickList
+                range={goodsRange}
                 candidates={goodsCands}
                 selected={sel.productIds ?? []}
                 onChange={(ids) => setSelection({ productIds: ids })}
@@ -680,10 +685,12 @@ export default function SiteReelPicker({
   );
 }
 
-type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; variants?: number };
+type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; official?: string; variants?: number };
 
 /** 推しグッズ5選の商品の選択（候補から3〜5件。チェックで選び、上下で並び替え。選んだ順に動画で紹介する） */
-function GoodsPickList({ candidates, selected, onChange }: { candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void }) {
+function GoodsPickList({ range, candidates, selected, onChange }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void }) {
+  const GOODS_PICK_MIN = range.min;
+  const GOODS_PICK_MAX = range.max;
   if (!candidates) return <p className="text-xs text-gray-500">商品の候補を読み込んでいます…</p>;
   if (candidates.length < GOODS_PICK_MIN) {
     return <p className="text-xs text-red-700">推しサーチに掲載中の関連商品が{candidates.length}件のため作れません（{GOODS_PICK_MIN}件以上必要。関係の無い商品では埋めません）。</p>;
@@ -701,14 +708,14 @@ function GoodsPickList({ candidates, selected, onChange }: { candidates: GoodsCa
     else if (selected.length < GOODS_PICK_MAX) onChange([...selected, id]);
   };
   const info = (c: GoodsCand) =>
-    [c.category, c.relation, c.releaseDate ? `${c.releaseDate}発売` : null, c.edition, c.feature, c.variants && c.variants > 1 ? `同じ作品${c.variants}点をまとめた代表` : null, c.trust === 'unverified' ? '楽天ブックス以外の店（自動では選ばない）' : null]
+    [c.category, c.relation, c.releaseDate ? `${c.releaseDate}発売` : null, c.edition, c.feature, c.variants && c.variants > 1 ? `同じ作品${c.variants}点をまとめた代表` : null, c.trust === 'unverified' ? '楽天ブックス以外の店（自動では選ばない）' : null, c.official === 'unknown' ? '公式性を確認できない（自動では選ばない）' : null]
       .filter(Boolean)
       .join('・');
   return (
     <div className="space-y-2 text-xs">
       <div className="rounded border border-gray-200 bg-gray-50 p-2">
         <p className="font-bold text-slate-700">
-          紹介する商品（{selected.length}件・{GOODS_PICK_MIN}〜{GOODS_PICK_MAX}件。この順に紹介）
+          紹介する商品（{selected.length}件・{GOODS_PICK_MIN === GOODS_PICK_MAX ? `${GOODS_PICK_MIN}件` : `${GOODS_PICK_MIN}〜${GOODS_PICK_MAX}件`}。この順に紹介）
           {selected.length < GOODS_PICK_MIN && <span className="ml-2 text-red-700">あと{GOODS_PICK_MIN - selected.length}件選んでください</span>}
         </p>
         <ol className="list-decimal ml-5 space-y-1 mt-1">

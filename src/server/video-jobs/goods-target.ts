@@ -5,7 +5,9 @@ import { getAllStoredProductsOrThrow } from '@/lib/product-store';
 import { getAllVerdictsOrThrow } from '@/lib/judgment-store';
 import { knownUnavailableIds, pendingPriceReviewIds } from '@/lib/oshi-shopping/data';
 import type { PersonDisplayContext } from '@/lib/product-display-score';
-import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/discovery';
+import { GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
 import {
   LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
@@ -13,13 +15,14 @@ import {
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   liveVideoImageUrl,
+  isGoodsDiscoveryTemplateId,
   type SiteSelection,
   type SiteTarget,
 } from '@/lib/video-site-reel';
 import { VideoJobError } from './job-store';
 import { loadGroupShownMembers } from './site-target';
 
-// 動画「推しグッズ5選」（A案）の候補の読み込み（サーバー専用。DB は読み取りのみ。楽天APIは呼ばない）。
+// 動画「推しグッズ5選」（A案）・「推しグッズ発見3選」（B案。mode='discovery'）の候補の読み込み（サーバー専用。DB は読み取りのみ。楽天APIは呼ばない）。
 // 人物: その人物の保存済みの関連商品。グループ: グループページに表示されるメンバー（現役）それぞれの関連商品をまとめる
 // （グループの作品を先に並べる）。選定は src/lib/goods-pick/core.ts の純粋関数。
 
@@ -42,7 +45,9 @@ async function personCandidates(name: string) {
  * 候補（関連の強い順・重複なし。最大 GOODS_PICK_CANDIDATES_MAX 件）と自動選定（最大5件）。
  * 対象が登録されていなければ null。人数の多いグループでもメンバーを1人ずつ順に読む（並列で大量に読まない）
  */
-export async function loadGoodsCandidates(kind: 'person' | 'group', name: string): Promise<{ candidates: GoodsPickCandidate[]; auto: GoodsPickCandidate[] } | null> {
+export type GoodsMode = 'pick' | 'discovery';
+
+export async function loadGoodsCandidates(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick'): Promise<{ candidates: GoodsPickCandidate[]; auto: GoodsPickCandidate[] } | null> {
   let list: Awaited<ReturnType<typeof personCandidates>> = [];
   if (kind === 'person') {
     list = await personCandidates(name);
@@ -55,6 +60,12 @@ export async function loadGoodsCandidates(kind: 'person' | 'group', name: string
     list = all;
   }
   const ranked = rankGoodsCandidates(list ?? [], kind === 'group');
+  if (mode === 'discovery') {
+    // B案: 候補は B案の並び（見落としやすい種類・A案で選ばれない商品が先）。自動選定は3件
+    const order = rankDiscoveryCandidates(ranked);
+    const auto = autoPickDiscovery(ranked);
+    return { candidates: goodsCandidateList(order, auto, GOODS_PICK_CANDIDATES_MAX), auto };
+  }
   const auto = autoPickGoods(ranked);
   return { candidates: goodsCandidateList(ranked, auto, GOODS_PICK_CANDIDATES_MAX), auto };
 }
@@ -63,8 +74,10 @@ export async function loadGoodsCandidates(kind: 'person' | 'group', name: string
  * ジョブ作成・台本の生成: 対象（登録済みの人物・公開中のグループ）を確かめ、紹介する商品（手動の選択があればその順、無ければ自動選定）を決める。
  * 3件に満たなければ作らない（関係の無い商品で埋めない）。画像・価格は D案と同じ設定（利用許諾を確認できた画像だけ・価格は初期 OFF）
  */
-export async function resolveGoodsPickTarget(sel: SiteSelection): Promise<SiteTarget> {
+export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: string = 'site_goods_pick'): Promise<SiteTarget> {
   const name = sel.name;
+  const discovery = isGoodsDiscoveryTemplateId(templateId);
+  const range = discovery ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
   let target: SiteTarget;
   if (sel.kind === 'group') {
     const g = await loadGroupShownMembers(name);
@@ -74,19 +87,19 @@ export async function resolveGoodsPickTarget(sel: SiteSelection): Promise<SiteTa
     if (!(await getPersonWithConfigMerged(name))) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
     target = { kind: 'person', name, pagePath: `/person/${encodeURIComponent(name)}` };
   }
-  const loaded = await loadGoodsCandidates(sel.kind, name);
+  const loaded = await loadGoodsCandidates(sel.kind, name, discovery ? 'discovery' : 'pick');
   if (!loaded) throw new VideoJobError(`登録されていない人物・グループです: ${name}`, 400);
   let picks: GoodsPickCandidate[];
   if (sel.productIds && sel.productIds.length > 0) {
-    const m = manualPickGoods(loaded.candidates, sel.productIds);
+    const m = manualPickGoods(loaded.candidates, sel.productIds, range);
     if (!m.ok) throw new VideoJobError(`選んだ商品を使えません: ${m.reason}（候補を読み込み直してください）`, 400);
     picks = m.picks;
   } else picks = loaded.auto;
-  if (picks.length < GOODS_PICK_MIN) {
-    throw new VideoJobError(`${name}の推しサーチに掲載中の関連商品が${picks.length}件のため作れません（${GOODS_PICK_MIN}件以上必要。関係の無い商品で埋めません）。`, 400);
+  if (picks.length < range.min) {
+    throw new VideoJobError(`${name}の推しサーチに掲載中で自動選定できる関連商品が${picks.length}件のため作れません（${range.min}件${discovery ? '' : '以上'}必要。関係の無い商品・公式性を確認できない商品で埋めません）。`, 400);
   }
   const useImages = LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified';
-  target.goodsPick = {
+  const goods = {
     picks: picks.map((c) => {
       const img = useImages ? liveVideoImageUrl(c.imageUrl) : null;
       return {
@@ -107,5 +120,8 @@ export async function resolveGoodsPickTarget(sel: SiteSelection): Promise<SiteTa
     prLabel: LIVE_HISTORY_PR_LABEL,
     layout: LIVE_HISTORY_LAYOUT,
   };
+  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記・レイアウトの設定は A案・D案と共通
+  if (discovery) target.goodsDiscovery = { ...goods, theme: 'pink' };
+  else target.goodsPick = goods;
   return target;
 }

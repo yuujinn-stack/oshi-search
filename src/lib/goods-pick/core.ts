@@ -4,6 +4,7 @@
 //   - 除外 … お買い物診断の personItemExcludeReason（中古・まとめ買い・「その他」・公式を名乗る商品名・手作り/名入れ品・価格なし・楽天以外のリンク）
 //            ＋ 判定が不確かな商品ID（旧IDの重複）・価格の確認待ち・販売終了の確認済み
 //            ＋ 正規流通を確認できない（楽天ブックス以外の店の）関連グッズ・カレンダー（候補にも出さない＝手動でも選べない）
+//   - 公式性 … 写真集・カレンダー・グッズは著者名/アーティスト名が本人かグループのときだけ確認済み。確認できないものは自動選定しない（手動では選べる）
 //   - 分類 … classifyProductForDisplay（取得元API＋商品名の明示的な語）。ライブDVD・Blu-ray は過去のライブ映像特集の掲載リスト
 //            （公式で確認済みの楽天ブックスの商品番号）にあるものだけ。カレンダー・雑誌は商品名の明示的な語があるときだけ
 //   - 信頼性 … 楽天ブックス（正規流通）の商品＝verified。ほかの店＝unverified（自動選定しない。CD・映像・本は手動では選べる）
@@ -36,6 +37,15 @@ export type GoodsRelation = '本人名入り' | '期別の作品' | 'グルー�
 export type GoodsTrust = 'verified' | 'unverified';
 /** 対象との関連の強さ（自動選定は strong と member だけ。member はグループが対象のときのメンバー個人の商品） */
 export type GoodsStrength = 'strong' | 'member' | 'weak';
+/**
+ * 公式性（本人・所属事務所の公認か）。楽天ブックスで売られていること（trust）とは別。
+ * confirmed = 商品データの著者名・アーティスト名が本人またはグループ（公式の写真集・カレンダーは本人/グループが著者）。
+ * unknown = 確認できない（非公式と断定はしない。例: 著者が編集プロダクションの人物写真集）。
+ * not_needed = 種類として不要（CD・映像・雑誌・書籍は出版社/レーベルの商品。ライブ映像は掲載リストで確認済み）
+ */
+export type GoodsOfficial = 'confirmed' | 'unknown' | 'not_needed';
+/** 公式性の確認が必要な種類（人物写真集・カレンダー・グッズ）。確認できないものは A案・B案とも自動選定しない */
+const OFFICIAL_REQUIRED: ReadonlySet<GoodsCategory> = new Set(['写真集', 'カレンダー', '関連グッズ']);
 
 /** ライブ映像特集の掲載リスト: 楽天ブックスの商品番号 → 公演・盤（公式で確認済み） */
 const LIVE_BY_NUMBER: Map<string, { performanceId: string; groupName: string; title: string; releaseDate: string; format: LiveFormat; edition: LiveEdition; spec?: string }> = new Map(
@@ -61,8 +71,10 @@ export interface GoodsPickCandidate {
   feature: string | null;
   /** 関連の種類（人物ページと同じ並び順の判定、または掲載リストの公演で分かる場合だけ） */
   relation: GoodsRelation | null;
-  /** 正規流通を確認できるか */
+  /** 正規流通を確認できるか（楽天ブックスの商品か） */
   trust: GoodsTrust;
+  /** 公式性（本人・グループが著者/アーティストか）。trust とは別 */
+  official: GoodsOfficial;
   /** 対象との関連の強さ（並べ替えたあとに決まる） */
   strength: GoodsStrength;
   /** 同じ作品としてまとめた商品の数（盤・特典・販売ページ違い。1なら単独） */
@@ -91,11 +103,18 @@ export function isPastCalendar(title: string, now: Date): boolean {
 
 const squash = (s: string) => s.normalize('NFKC').replace(/[\s\u3000]+/g, '').toLowerCase();
 
-/** 商品データのアーティスト名・著者名（楽天ブックス）がグループ名と一致するか（区切り「/」「、」の1つずつで比べる） */
-function isGroupCredit(p: Pick<RakutenItem, 'artistName' | 'author'>, groupName: string): boolean {
-  if (!groupName) return false;
-  const g = squash(groupName);
+/** 商品データのアーティスト名・著者名（楽天ブックス）が name と一致するか（区切り「/」「、」の1つずつで比べる） */
+function isCredited(p: Pick<RakutenItem, 'artistName' | 'author'>, name: string): boolean {
+  if (!name) return false;
+  const g = squash(name);
   return [p.artistName, p.author].some((v) => !!v && v.split(/[\/／、,，]/).some((x) => squash(x) === g));
+}
+const isGroupCredit = (p: Pick<RakutenItem, 'artistName' | 'author'>, groupName: string) => isCredited(p, groupName);
+
+/** 公式性: 写真集・カレンダー・グッズは著者名/アーティスト名が本人かグループのときだけ confirmed（A案・B案で共通） */
+export function goodsOfficialOf(p: Pick<RakutenItem, 'artistName' | 'author'>, category: GoodsCategory, ctx: Pick<PersonDisplayContext, 'name' | 'groupName'>): GoodsOfficial {
+  if (!OFFICIAL_REQUIRED.has(category)) return 'not_needed';
+  return isCredited(p, ctx.name) || isCredited(p, ctx.groupName) ? 'confirmed' : 'unknown';
 }
 
 function relationOf(tier: number): GoodsRelation | null {
@@ -257,6 +276,7 @@ export function goodsCandidatesOf(input: GoodsSelectInput): Ranked[] {
       feature: live ? null : goodsFeatureOf(p.title),
       relation,
       trust,
+      official: goodsOfficialOf(p, category, ctx),
       price: Number(p.price) || 0,
       tier: relation === 'グループの作品' ? 2 : relation === '本人名入り' ? 0 : tier,
       score: calcDisplayScore(p, ctx),
@@ -288,10 +308,14 @@ const categoryRank = (c: GoodsCategory) => {
   return i < 0 ? GOODS_CATEGORY_PRIORITY.length : i;
 };
 
-/** 同じ作品の中で代表にする商品: 掲載リストの盤 → 楽天ブックス → 単品（セットでない）→ 表示スコア */
+/** 同じ作品の中で代表にする商品: 掲載リストの盤 → 楽天ブックス → 公式性を確認できる → 受注販売・予約でない → 単品（セットでない）→ 表示スコア */
 function betterRepresentative(a: Ranked, b: Ranked): boolean {
   if (!!a.liveKey !== !!b.liveKey) return !!a.liveKey;
   if (a.trust !== b.trust) return a.trust === 'verified';
+  if ((a.official === 'unknown') !== (b.official === 'unknown')) return b.official === 'unknown';
+  // 受注販売・予約の版（期間限定の受付）は通常の版より後
+  const limited = (t: string) => /受注|予約/.test(t);
+  if (limited(a.title) !== limited(b.title)) return !limited(a.title);
   if (a.set !== b.set) return !a.set;
   if (a.tier !== b.tier) return a.tier < b.tier;
   return a.score > b.score || (a.score === b.score && a.id < b.id);
@@ -369,8 +393,8 @@ export function goodsCandidateList(ranked: readonly GoodsPickCandidate[], auto: 
   return ranked.filter((c) => chosen.has(c));
 }
 
-/** 自動選定に使える商品か（正規流通を確認でき、対象との関連が弱くない） */
-export const isAutoPickable = (c: Pick<GoodsPickCandidate, 'trust' | 'strength'>) => c.trust === 'verified' && c.strength !== 'weak';
+/** 自動選定に使える商品か（正規流通を確認でき、公式性が不明でなく、対象との関連が弱くない。A案・B案で共通） */
+export const isAutoPickable = (c: Pick<GoodsPickCandidate, 'trust' | 'strength' | 'official'>) => c.trust === 'verified' && c.official !== 'unknown' && c.strength !== 'weak';
 
 /**
  * 自動選定: 関連の強い商品から種類の優先順位で1件ずつ → 残りを並び順のまま（同じ種類は最大2件、メンバー個人の商品は合計2件まで）。
@@ -409,9 +433,13 @@ export function autoPickGoods(ranked: readonly GoodsPickCandidate[], max = GOODS
  * 手動選択: 候補の ID を選んだ順で。候補に無い ID・重複・数の範囲外は理由を返す（推測で補わない）。
  * 候補には正規流通を確認できないグッズ・除外条件に当たる商品が入らないため、手動でも選べない
  */
-export function manualPickGoods(ranked: readonly GoodsPickCandidate[], ids: readonly string[]): { ok: true; picks: GoodsPickCandidate[] } | { ok: false; reason: string } {
+export function manualPickGoods(
+  ranked: readonly GoodsPickCandidate[],
+  ids: readonly string[],
+  range: { min: number; max: number } = { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX },
+): { ok: true; picks: GoodsPickCandidate[] } | { ok: false; reason: string } {
   if (new Set(ids).size !== ids.length) return { ok: false, reason: '同じ商品が重複しています' };
-  if (ids.length < GOODS_PICK_MIN || ids.length > GOODS_PICK_MAX) return { ok: false, reason: `商品は${GOODS_PICK_MIN}〜${GOODS_PICK_MAX}件選んでください` };
+  if (ids.length < range.min || ids.length > range.max) return { ok: false, reason: range.min === range.max ? `商品は${range.min}件選んでください` : `商品は${range.min}〜${range.max}件選んでください` };
   const byId = new Map(ranked.map((c) => [c.id, c]));
   const picks: GoodsPickCandidate[] = [];
   for (const id of ids) {

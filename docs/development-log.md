@@ -6781,3 +6781,30 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - **変更（Worker 65d5519）：** 種類「カレンダー」を受け付け・カレンダーの図形。図形の中の種類名を外す（商品の区間で種類名が2回出ていた）。画像の無い商品がある冒頭は、図形を重ねず3＋2で並べて各図形の下に種類名
 - **注意：** 既存のお買い物診断・ライブ映像特集・D案・セール版の選定は変更なし。販売終了の除外（Redis）はローカルに接続情報が無く、本番での確認が必要
 - **確認：** サイト tsc 0件・vitest 関連10ファイル190件（新規10件）、Worker tsc 0件・関連テスト41件（新規1件）
+
+## Task 207：動画テンプレート「推しグッズ発見3選」（B案・site_goods_discovery）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+- A案（定番・関連・需要）と分けて、見落としていた／知らなかった推しグッズの発見を重視する常設の商品紹介（3件）。あわせて A案の残課題（公式性を確認できない人物写真集）を A案・B案共通の除外で直す
+
+### 変更ファイル
+- `src/lib/goods-pick/core.ts`：公式性 `official`（confirmed／unknown／not_needed）と `goodsOfficialOf`。写真集・カレンダー・グッズは著者名/アーティスト名が本人かグループのときだけ confirmed（楽天ブックスで売られていること＝trust とは別）。`isAutoPickable` に「公式性が unknown でない」を追加（A案・B案共通）。同じ作品の代表は受注販売・予約の版を後に。`manualPickGoods` に件数の範囲
+- 新規 `src/lib/goods-pick/discovery.ts`：`rankDiscoveryCandidates`（関連の強さ → A案の自動選定に入っていない → B案の種類の優先順位 → 確認できた特徴 → A案の並び）・`autoPickDiscovery`（3件・違う種類から1件ずつ→足りなければ同じ種類も2件まで・メンバー個人は1件まで・足りなければ埋めない）
+- `src/lib/goods-pick/labels.ts`：`GOODS_DISCOVERY_COUNT = 3`・`GOODS_DISCOVERY_CATEGORY_PRIORITY`（写真集 → 書籍・雑誌 → 映像作品 → CD → カレンダー → 関連グッズ → ライブDVD・Blu-ray）
+- `src/lib/video-site-reel.ts`：ID `site_goods_discovery`・`isGoodsDiscoveryTemplateId`・`isGoodsTemplateId`、手順3区間、仕様、締め `discovery`（`GOODS_DISCOVERY_CTA`）、`SiteTarget.goodsDiscovery`（形は goodsPick と同じ＋`theme: 'pink'`）、台本、区間の長さ `GOODS_DISCOVERY_TIMING`、動画タイトル、投稿文 `buildGoodsDiscoveryCaption`
+- `src/server/video-jobs/goods-target.ts`：`loadGoodsCandidates(kind, name, mode)`（mode='discovery'）・`resolveGoodsPickTarget(sel, templateId)`（B案は3件ちょうど・`goodsDiscovery`）
+- `src/server/video-jobs/site-target.ts`：推しグッズの2テンプレートを goods-target へ。冒頭に「推しグッズ発見3選」の確認
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：`kind=goodsCandidates&mode=discovery`
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：推しグッズの2テンプレートで共通の選択（B案は3件ちょうど）。候補に「公式性を確認できない（自動では選ばない）」を表示
+- テスト：新規 `goods-discovery.test.ts`（9件）、`goods-pick.test.ts`（写真集・グッズの例に著者名）、`video-site-reel.test.ts`（基本10種類の抽出に site_goods_discovery を除外）
+
+### 台本・締め
+- 冒頭（画面）「{名前}推し／これ全部知ってる？／推しグッズ発見3選」、読み上げ「{名前}推し、これ全部知ってる？推しグッズ発見3選！」
+- 商品「まずは、{特徴の}種類」「次は、…」「最後は、…」（特徴は読みを用意した語だけ。商品名は画面だけ）
+- 締め（Instagram）「知らなかった推しグッズは／あった？／他のグッズもまとめてチェック！」＋「プロフィールのリンクから／チェック！」。読み上げ「知らなかった推しグッズはあった？他のグッズもまとめてチェック！」。TikTok は既存の検索窓CTA
+- 約19秒（冒頭3.4〜4.6・商品3.6以上・締め3.6以上）。「激レア」「入手困難」などは書かない
+
+### 注意
+- 管理画面のテンプレート一覧は Worker の報告どおり。Worker が site_goods_discovery を報告するまで本番では選べない
+- Worker は `siteTarget.goodsDiscovery`（theme='pink'）・締め `discovery`・3区間に対応が必要
+- 確認：tsc 0件。vitest 関連11ファイル199件成功

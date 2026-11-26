@@ -46,14 +46,15 @@ function input(products: Partial<Record<RakutenItem['category'], RakutenItem[]>>
   return { storedData, verdicts, ctx };
 }
 
-const PHOTO = item({ title: '佐野勇斗 1st写真集', category: '写真集' });
+// 本人が著者の写真集（公式性を確認できる）
+const PHOTO = item({ title: '佐野勇斗 1st写真集', category: '写真集', author: '佐野勇斗' });
 const CD = item({ title: 'M!LK シングル', category: 'CD', id: 'cd-1' });
 const LIVE_BD = item({ title: 'M!LK LIVE 2022 NEXT WINNER【Blu-ray】', category: 'Blu-ray・DVD', id: 'dv-17114929', itemUrl: 'https://books.rakuten.co.jp/rb/17114929/' });
 const LIVE_DVD_SAME = item({ title: 'M!LK LIVE 2022 NEXT WINNER（通常盤）【DVD】', category: 'Blu-ray・DVD', id: 'dv-17114931', itemUrl: 'https://books.rakuten.co.jp/rb/17114931/' });
 const MOVIE = item({ title: '映画 佐野勇斗 主演【Blu-ray】', category: 'Blu-ray・DVD', id: 'dv-5555' });
 const BOOK = item({ title: '佐野勇斗 表紙 雑誌', category: '本・雑誌' });
 // 楽天ブックス（正規流通）のグッズ。楽天市場のほかの店のグッズは公式か確認できないため候補に出さない
-const GOODS = item({ title: '佐野勇斗 アクリルスタンド', category: 'グッズ', id: 'bk-goods1' });
+const GOODS = item({ title: '佐野勇斗 アクリルスタンド', category: 'グッズ', id: 'bk-goods1', author: '佐野勇斗' });
 const SHOP_GOODS = item({ title: '佐野勇斗 アクリルスタンド B', category: 'グッズ', id: 'ic-shop:goods1', itemUrl: 'https://item.rakuten.co.jp/shop/goods1/', shopName: 'どこかの店' });
 
 describe('商品の候補（公開条件・除外・種類の分け方）', () => {
@@ -265,7 +266,7 @@ describe('A案の改善（同じ作品のまとめ・信頼性・関連の強さ
   it('優先順位: 同じ強さなら ライブ → CD → 写真集 の順。種類を散らすために関連の弱い商品を選ばない', () => {
     const live = LIVE_BD;
     const cd = g('M!LK シングル2', { category: 'CD', id: 'cd-9201', artistName: 'M!LK' });
-    const photo = g('M!LK 写真集 3');
+    const photo = g('M!LK 写真集 3', { author: 'M!LK' });
     const weakGoods = g('ある雑貨', { category: 'グッズ', id: 'bk-9202' });
     const ranked = rankGoodsCandidates(goodsCandidatesOf(input({ 'Blu-ray・DVD': [live], CD: [cd], 写真集: [photo], グッズ: [weakGoods] })), true);
     expect(ranked.slice(0, 3).map((c) => c.category)).toEqual(['ライブDVD・Blu-ray', 'CD・アルバム', '写真集']);

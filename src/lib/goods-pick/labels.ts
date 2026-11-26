@@ -47,3 +47,20 @@ export function goodsFeatureNarration(feature: string | null | undefined): { tex
   const head = feature.split('・')[0];
   return FEATURE_NARRATION.find((f) => head === f.text || (head.startsWith(f.text) && /^[A-Z]?$/.test(head.slice(f.text.length)))) ?? null;
 }
+
+/** 推しグッズ発見3選（B案）で紹介する商品の数（3件ちょうど。足りなければ作らない） */
+export const GOODS_DISCOVERY_COUNT = 3;
+
+/**
+ * 推しグッズ発見3選（B案）の種類の優先順位（上ほど先。並べ替えるだけで調整できる）。
+ * A案（ライブ映像・CD が先）と分け、写真集・書籍・出演作品の映像など見落としやすい種類を先にする。関連の強さ・信頼性・公式性はこの順より先
+ */
+export const GOODS_DISCOVERY_CATEGORY_PRIORITY: readonly GoodsCategory[] = [
+  '写真集',
+  '書籍・雑誌',
+  '映像作品（DVD・Blu-ray）',
+  'CD・アルバム',
+  'カレンダー',
+  '関連グッズ',
+  'ライブDVD・Blu-ray',
+];
