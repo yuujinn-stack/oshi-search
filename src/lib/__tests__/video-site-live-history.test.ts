@@ -112,6 +112,9 @@ describe('台本・区間', () => {
     expect(plan.lines[4]).toMatchObject({ text: '最後は4本目、2024年発売', kana: 'さいごはよんほんめ、にせんにじゅうよねんはつばい' });
     expect(plan.lines[5].text).toBe(LIVE_HISTORY_CTA.text);
     expect(plan.lines[5].text).toBe('他のライブ映像もまとめてチェック！');
+    // Instagram 版の締めの画面: 大きな文字の下に「プロフィールのリンクから／チェック！」
+    expect(plan.segments[5].title).toBe('他のライブ映像も\nまとめてチェック！');
+    expect(plan.segments[5].sub).toBe('プロフィールのリンクから\nチェック！');
     expect(plan.title).toBe('Snow Man推しの歴代ライブ映像4選');
     expect(plan.unresolved).toEqual([]);
     expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);

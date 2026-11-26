@@ -6675,3 +6675,9 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - **テスト：** 新規 `src/lib/__tests__/siteLiveHistory.test.ts`（9件）、`site.test.ts`（既存10種類の抽出条件）・`aruaruNarration.test.ts`（登録順の一覧）を更新
 - **確認：** Worker tsc 0件。テスト（tsx --test）関連9ファイル・90件成功（新規9・サイト誘導/セール16・登録順/CapCut 取り込み19・SNS CTA/メディア26・登録グループ/フォロー20）。サイト側（cdd3bec）の台本生成で本物の掲載リストから作った入力（M!LK・Snow Man・SixTONES・佐野勇斗）を Worker の入力検証・QA に通し、4件とも受け付け・QA 合格（3選17.1〜17.4秒・4選20.4秒）。動画の生成・撮影は未実施
 - **worktree の準備：** 読み仮名データ `assets/pronunciation/registered-readings.json` を本体から複製（Git 管理外のまま・原本は変更なし）。node_modules は本体の各パッケージへのシンボリックリンク（package.json・package-lock.json は本体と同一。キャッシュ用フォルダは除外）
+
+### Task 205 追記2：歴代ライブ映像紹介のデザイン微調整と Instagram の締め（2026-11-26・push/本番反映なし）
+
+- **サイト側（oshi-search）：** `LIVE_HISTORY_CTA` に誘導 `sub`「プロフィールのリンクから／チェック！」を追加（締めの画面で大きな文字「他のライブ映像も／まとめてチェック！」の下に出す。字幕・読みは変更なし。TikTok 版は既存の SNS 後処理で締めの区間ごと検索窓CTAに差し替わるため影響なし）。テストに締めの title・sub の確認を追加
+- **Worker 側（oshi-video-maker commit 下記）：** 新規 `src/compositions/site/liveHistoryTitle.ts`（公演名の折り返し。「…」の中で切らない・西暦の直後で切る案を優先・公式の表記のまま・4行と高さ360pxに収まる最大の大きさ 76〜50px）、カードの公演名の枠を固定して発売日の帯の場所を確保、ディスクの飾りを右上の角へ（公演名と重ねない）、冒頭→1本目・公演→次の公演はフェードせずに切り替え（カードは最初のコマから60%で見せる。空白・黒画面なし・尺は同じ）、最後の公演→締めは従来どおりフェード。QA `live-history` に Instagram の締めの確認を追加
+- **確認：** サイト tsc 0件・関連テスト50件、Worker tsc 0件・関連テスト47件。静止画（冒頭・各公演・締め・切り替えの瞬間）で確認後、M!LK のサンプル（540×960・音声なし）を1本生成：17.1秒・QA は解像度（プレビューのため）以外すべて OK
