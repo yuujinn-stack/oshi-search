@@ -314,6 +314,8 @@ export interface GoodsPickItem {
   relation?: '本人名入り' | '期別の作品' | 'グループの作品';
   /** 商品名に明示された特徴（初回盤A・DVD4枚組・フォトブック付き 等。確認できた場合だけ。推測しない） */
   feature?: string;
+  /** グループが対象のときのメンバー個人の商品の、そのメンバー（推しグッズ発見3選の読み上げで使う。Worker は使わない） */
+  member?: string;
   /** 商品画像（利用許諾を確認できた画像だけ。区分と一緒に入れる） */
   imageUrl?: string;
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
@@ -891,13 +893,20 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       ];
       picks.forEach((p, i) => {
         const feat = goodsFeatureNarration(p.feature);
-        drafts.push({
-          key: steps[i],
-          label: p.title,
-          text: `${heads[i].text}${feat ? `${feat.text}の` : ''}${p.category}`,
-          kana: `${heads[i].kana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`,
-          sub: p.category,
-        });
+        const text = `${heads[i].text}${feat ? `${feat.text}の` : ''}${p.category}`;
+        const kana = `${heads[i].kana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`;
+        // 読み上げが短すぎると商品の画面の後半が無音になる（1.2倍で「最後は、カレンダー」は約1.2秒）。
+        // そのときだけ、確認できた名前（グループの作品はグループ名・メンバー個人の商品はそのメンバー・人物が対象の本人名入りは本人）を「〇〇の」で、
+        // まだ短ければメンバー個人の商品は「メンバー〇〇の」で補う。目安（GOODS_DISCOVERY_SPEECH）に入った最初の文、
+        // 入らなければ長すぎない（余白0.5秒以上）中で一番長い文を使う。推測の情報は足さない
+        const who = goodsDiscoveryWhoOf(p, target);
+        const rest = { text: text.slice(heads[i].text.length), kana: kana.slice(heads[i].kana.length) };
+        const options = [{ text, kana }];
+        if (who) options.push({ text: `${heads[i].text}${who}の${rest.text}`, kana: `${heads[i].kana}${k(who)}の${rest.kana}` });
+        if (who && p.member) options.push({ text: `${heads[i].text}メンバー${who}の${rest.text}`, kana: `${heads[i].kana}めんばー${k(who)}の${rest.kana}` });
+        const fits = options.filter((o) => estimateSiteSeconds(o.kana) <= GOODS_DISCOVERY_SPEECH.max);
+        const use = fits.find((o) => estimateSiteSeconds(o.kana) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[fits.length - 1] ?? options[0];
+        drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
       });
       break;
     }
@@ -980,6 +989,17 @@ export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, c
 /** 推しグッズ5選で特徴を読み上げる商品の数の上限（5件すべてで読むと24秒を超えるため） */
 export const GOODS_PICK_NARRATED_FEATURES = 2;
 export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
+/**
+ * 推しグッズ発見3選の商品の読み上げの長さの目安（秒・1.2倍の見積もり）。商品の画面 3.6秒・声は0.15秒後から → 読み終わり後の余白 0.5〜1.0秒
+ */
+export const GOODS_DISCOVERY_SPEECH = { min: 2.45, max: 2.95 } as const;
+/** 推しグッズ発見3選の読み上げで補う名前（確認できる関連だけ。無ければ null） */
+export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member'>, target: Pick<SiteTarget, 'kind' | 'name'>): string | null {
+  if (p.member) return p.member;
+  if (p.relation === 'グループの作品' && target.kind === 'group') return target.name;
+  if (p.relation === '本人名入り' && target.kind === 'person') return target.name;
+  return null;
+}
 /** 推しグッズ発見3選の区間の長さ（音声なし・秒）: 商品は3件なので1つ3.6秒以上（画像・商品名を読める長さ）、冒頭3.4〜4.6秒、締め3.6秒以上（約18〜20秒） */
 export const GOODS_DISCOVERY_TIMING = { hookMin: 3.4, hookMax: 4.6, stepMin: 3.6, ctaMin: 3.6 } as const;
 

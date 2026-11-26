@@ -5,7 +5,10 @@ import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/dis
 import { GOODS_DISCOVERY_CATEGORY_PRIORITY, GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
 import {
   GOODS_DISCOVERY_CTA,
+  GOODS_DISCOVERY_SPEECH,
   SITE_TEMPLATE_IDS,
+  estimateSiteSeconds,
+  goodsDiscoveryWhoOf,
   buildSiteCaption,
   buildSitePlan,
   defaultSiteCtaKey,
@@ -154,6 +157,26 @@ describe('推しグッズ発見3選のテンプレート・台本・投稿文', 
     expect(plan.totalSeconds).toBeLessThanOrEqual(20.5);
     // 商品名は画面だけ（小見出し）
     expect(plan.segments[1].label).toBe('① M!LK PHOTOBOOK');
+  });
+  it('読み上げが短すぎる商品だけ確認できた名前を補う（「〇〇の」→ メンバー個人は「メンバー〇〇の」）。長い文はそのまま。画面の長さは同じ', () => {
+    const picks: GoodsPickItem[] = [
+      { ...PICKS[0], relation: 'グループの作品' },
+      { ...PICKS[1], relation: 'グループの作品' },
+      { ...PICKS[2], relation: '本人名入り', member: '山中柔太朗' },
+    ];
+    const r = { fixed: { 'M!LK': 'みるく', 山中柔太朗: 'やまなかじゅうたろう' }, registered: {} };
+    const plan = buildSitePlan({ templateId: 'site_goods_discovery', target: target(picks), cta: 'discovery', readings: r });
+    const base = buildSitePlan({ templateId: 'site_goods_discovery', target: target(), cta: 'discovery', readings: r });
+    if (!plan.ok || !base.ok) throw new Error('plan');
+    expect(plan.lines.slice(1, 4).map((l) => l.text)).toEqual(['まずは、M!LKの限定カバーの写真集', '次は、初回限定盤のCD・アルバム', '最後は、メンバー山中柔太朗のカレンダー']);
+    expect(plan.lines[3].kana).toBe('さいごは、めんばーやまなかじゅうたろうのかれんだー');
+    for (const l of plan.lines.slice(1, 4)) expect(estimateSiteSeconds(l.kana)).toBeLessThanOrEqual(GOODS_DISCOVERY_SPEECH.max);
+    // 画面の長さ（区間）は補う前と同じ
+    expect(plan.segments.map((s) => s.slotSeconds)).toEqual(base.segments.map((s) => s.slotSeconds));
+    // 関連が分からない商品は補わない（推測しない）
+    expect(base.lines[3].text).toBe('最後は、カレンダー');
+    expect(goodsDiscoveryWhoOf({ relation: '期別の作品' }, { kind: 'group', name: 'M!LK' })).toBeNull();
+    expect(goodsDiscoveryWhoOf({ relation: '本人名入り' }, { kind: 'person', name: '目黒蓮' })).toBe('目黒蓮');
   });
   it('3件でなければ作らない（候補不足）', () => {
     const plan = buildSitePlan({ templateId: 'site_goods_discovery', target: target(PICKS.slice(0, 2)), cta: 'discovery', readings });

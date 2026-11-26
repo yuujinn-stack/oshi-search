@@ -120,8 +120,12 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
     prLabel: LIVE_HISTORY_PR_LABEL,
     layout: LIVE_HISTORY_LAYOUT,
   };
-  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記・レイアウトの設定は A案・D案と共通
-  if (discovery) target.goodsDiscovery = { ...goods, theme: 'pink' };
+  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記・レイアウトの設定は A案・D案と共通。
+  // メンバー個人の商品はメンバー名を付ける（台本の読み上げで使う。Worker は読まない）
+  if (discovery) {
+    goods.picks = goods.picks.map((p, i) => (picks[i].member ? { ...p, member: picks[i].member! } : p));
+    target.goodsDiscovery = { ...goods, theme: 'pink' };
+  }
   else target.goodsPick = goods;
   return target;
 }
