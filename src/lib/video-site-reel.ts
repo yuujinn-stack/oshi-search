@@ -65,6 +65,12 @@ export type LiveImageRights = 'unverified' | 'display' | 'edit';
  */
 export const LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS: LiveImageRights = 'unverified';
 /**
+ * 動画のレイアウト（商品画像の有無とは別の設定）。fullscreen = 全画面型（標準。画像が無い・許諾が未確認の商品は全画面型の代替デザイン）／
+ * card = 旧中央カード型（互換のため残す。通常は使わない）
+ */
+export type LiveHistoryLayout = 'fullscreen' | 'card';
+export const LIVE_HISTORY_LAYOUT: LiveHistoryLayout = 'fullscreen';
+/**
  * 動画のカードに価格を出すか（初期値 false。将来 true にすると、取得日時が分かり古くない価格だけをカードに出す）。
  * false の間は入力に価格を入れず、Worker は撮影時に価格を隠す
  */
@@ -273,6 +279,8 @@ export interface LiveHistoryPick {
   imageUrl?: string;
   /** 商品画像の利用許諾（display = 表示のみ・edit = 表示と加工。imageUrl があるときは必ず入れる。unverified の画像は入れない） */
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
+  /** 商品画像がどの販売形態の画像か（items のどれか。画像と紹介する販売形態を一致させるため。imageUrl があるときだけ） */
+  imageOf?: Pick<LiveHistoryItem, 'format' | 'edition'>;
 }
 
 export interface SiteLiveHistory {
@@ -285,6 +293,8 @@ export interface SiteLiveHistory {
   showPrice: boolean;
   /** 動画の全編に出す PR 表記 */
   prLabel: string;
+  /** レイアウト（LIVE_HISTORY_LAYOUT。画像の有無とは別） */
+  layout: LiveHistoryLayout;
 }
 
 const liveTitleKey = (title: string) => title.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -313,7 +323,9 @@ export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_
       releaseDate: e.releaseDate,
       ...(e.recorded ? { recorded: e.recorded } : {}),
       items: e.items.map((i) => ({ format: i.format, edition: i.edition, ...(i.spec ? { spec: i.spec } : {}), ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}) })),
-      ...(e.imageUrl && e.imageRights ? { imageUrl: e.imageUrl, imageRights: e.imageRights } : {}),
+      ...(e.imageUrl && e.imageRights
+        ? { imageUrl: e.imageUrl, imageRights: e.imageRights, ...(e.imageOf && e.items.some((i) => i.format === e.imageOf!.format && i.edition === e.imageOf!.edition) ? { imageOf: { format: e.imageOf.format, edition: e.imageOf.edition } } : {}) }
+        : {}),
     });
   }
   return picks;

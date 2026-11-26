@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LIVE_HISTORY_CTA_SUB,
   LIVE_HISTORY_HIDE_PRICE,
+  LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_MAX_PICKS,
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
@@ -58,7 +59,7 @@ function target(kind: 'person' | 'group', name: string, groupName: string, picks
     name,
     pagePath: kind === 'group' ? '/groups/snowman' : `/person/${encodeURIComponent(name)}`,
     live: { groupName, listPath: '/groups/snowman/live', performances: picks.length + 1 },
-    liveHistory: { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL },
+    liveHistory: { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT },
   };
 }
 
@@ -282,5 +283,16 @@ describe('画像の利用許諾の区分', () => {
     expect(withRights[0]).toMatchObject({ imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg', imageRights: 'display' });
     const noRights = pickLiveHistory([{ ...P('a', 'LIVE', '2019-05-01'), imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg' }]);
     expect(noRights[0].imageUrl).toBeUndefined();
+  });
+});
+
+describe('レイアウトの設定（画像の有無とは別）・画像と販売形態の一致', () => {
+  it('標準は全画面型', () => {
+    expect(LIVE_HISTORY_LAYOUT).toBe('fullscreen');
+  });
+  it('imageOf は紹介する販売形態にある盤だけ持つ', () => {
+    const base = { ...P('a', 'LIVE', '2019-05-01'), imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg', imageRights: 'display' as const };
+    expect(pickLiveHistory([{ ...base, imageOf: { format: 'Blu-ray', edition: '通常盤' } }])[0].imageOf).toEqual({ format: 'Blu-ray', edition: '通常盤' });
+    expect(pickLiveHistory([{ ...base, imageOf: { format: 'DVD', edition: '初回限定盤' } }])[0].imageOf).toBeUndefined();
   });
 });

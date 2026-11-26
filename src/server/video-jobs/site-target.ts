@@ -24,6 +24,7 @@ import {
   allocateSiteSlots,
   buildSitePlan,
   LIVE_HISTORY_HIDE_PRICE,
+  LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
@@ -341,8 +342,16 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
             ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
           })),
           // 商品画像は使う設定で、楽天の画像の利用許諾を確認済み（unverified 以外）のときだけ（一覧ページの代表画像を元のサイズで）
+          // imageOf: 代表画像がどの販売形態の画像か（一覧ページと同じ代表画像＝その盤の商品画像。画像と紹介する販売形態を一致させる）
           ...(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl)
-            ? { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS }
+            ? {
+                imageUrl: liveVideoImageUrl(e.imageUrl)!,
+                imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
+                ...(() => {
+                  const it = e.items.find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
+                  return it ? { imageOf: { format: it.format, edition: it.edition } } : {};
+                })(),
+              }
             : {}),
         })),
       )
@@ -354,7 +363,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     );
   }
   target.live = { groupName: corner.groupName, listPath: corner.listPath, performances: corner.entries.length };
-  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL };
+  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT };
   return target;
 }
 
