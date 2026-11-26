@@ -6664,3 +6664,14 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - 価格は撮影時だけ隠す・商品画像は使わない（作品名・発売日・オリジナル背景）・PR 表記は、`siteTarget.liveHistory` の設定として Worker に渡す（Worker 側は未実装）
 - 管理画面のテンプレート一覧は Worker の報告どおりのため、Worker が `site_live_history` を報告するまで本番では選べない（Worker 側は新しい報告フラグで分離する予定）
 - 確認：tsc 0件。vitest は関連の7ファイル・127件成功（新規19・サイト誘導/セール31・ライブ映像特集/投稿文58・管理画面と入力検証19）。全体ビルドは未実施
+
+### Task 205 追記：Worker 側（oshi-video-maker）の実装（2026-11-26・worktree `~/dev/oshi-video-maker-live-video`・ブランチ feat/live-history-video・commit 37c8fee・push/本番反映/Worker 再起動なし）
+
+- **入力（`src/compositions/site/siteInput.ts`）：** `site_live_history`（セールの一覧には入れない）、`isLiveHistoryTemplateId`・`isPacedSiteTemplateId`（CapCut 音声を文ごとに配置するテンプレート＝セール3種類＋歴代ライブ映像紹介。セール期間の判定とは別）、手順 `first〜fourth`（`siteStepsFor` は公演数）、`liveHistory` の検証（1〜4公演・重複なし・古い順・掲載数以下・showProductImages/hidePrice は真偽値・PR 表記）、締めの種類 `live`、小見出しの上限はこのテンプレートだけ80文字（M!LK の公演名は「①」付きで53文字。従来の40文字では拒否される）、投稿文（先頭に PR 表記・公演名と発売日）、QA 用の `checkLiveHistoryCapture`
+- **撮影（`scripts/site/captureSiteFlow.ts` `flowLiveHistory`）：** ライブ映像の一覧ページを開き、見出しのグループ名と、先頭の公演が紹介する公演と同じ順であることを確認（違えば中止）。撮影前に、このブラウザの中だけで価格（「¥…」「…円」「価格は楽天で確認」）と main の画像・背景画像を隠し、公演ごとの撮影の前後で「見えている価格・画像」が0件でなければ中止。楽天へは移動しない。推しサーチの表示・データは変えない
+- **描画（`OshiSiteReel.tsx`）：** showProductImages=false の間は冒頭・公演の区間を独自カードで描く（作品名・発売日・グループ名・CSS だけのディスクの形の背景。撮影画面・商品画像を使わないため、切り替えのフェード中も映り込まない）。PR 表記は全編の上端（セール版と同じ部品）。締めは既存の黄色の締め（Instagram 版）。TikTok 版は既存の SNS 後処理で検索窓CTAに差し替え（pipeline site 単位・変更なし）
+- **生成（`scripts/siteProduce.ts`）：** CapCut 音声の配置を `isPacedSiteTemplateId` に（セール判定 `saleCheck` はセール3種類だけのまま）。冒頭の長さの目安は5.6秒（3行の見出し）。QA `live-history`・`pr-label`・`no-product-images` を追加
+- **登録：** registry `LIVE_HISTORY_TEMPLATE_REGISTRY`（Composition `SiteLiveHistory`）、CapCut 設定、`videoWorker.ts` は新フラグ `VIDEO_WORKER_LIVE_HISTORY_TEMPLATES=1` のときだけ報告（未設定＝報告しない。`VIDEO_WORKER_SITE_TEMPLATES=1` も必要）
+- **テスト：** 新規 `src/lib/__tests__/siteLiveHistory.test.ts`（9件）、`site.test.ts`（既存10種類の抽出条件）・`aruaruNarration.test.ts`（登録順の一覧）を更新
+- **確認：** Worker tsc 0件。テスト（tsx --test）関連9ファイル・90件成功（新規9・サイト誘導/セール16・登録順/CapCut 取り込み19・SNS CTA/メディア26・登録グループ/フォロー20）。サイト側（cdd3bec）の台本生成で本物の掲載リストから作った入力（M!LK・Snow Man・SixTONES・佐野勇斗）を Worker の入力検証・QA に通し、4件とも受け付け・QA 合格（3選17.1〜17.4秒・4選20.4秒）。動画の生成・撮影は未実施
+- **worktree の準備：** 読み仮名データ `assets/pronunciation/registered-readings.json` を本体から複製（Git 管理外のまま・原本は変更なし）。node_modules は本体の各パッケージへのシンボリックリンク（package.json・package-lock.json は本体と同一。キャッシュ用フォルダは除外）
