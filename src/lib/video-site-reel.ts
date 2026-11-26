@@ -256,6 +256,11 @@ export interface LiveHistoryPick {
   recorded?: string;
   /** 販売形態（盤ごと。推しサーチに掲載中の商品だけ） */
   items: LiveHistoryItem[];
+  /**
+   * 商品画像（楽天ブックスのジャケット画像の元のサイズの URL）。LIVE_HISTORY_SHOW_PRODUCT_IMAGES が true のときだけ入れる。
+   * 一覧ページと同じ代表画像（通常盤を優先。初回盤の画像は特典の写り込みが多いため）
+   */
+  imageUrl?: string;
 }
 
 export interface SiteLiveHistory {
@@ -296,6 +301,7 @@ export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_
       releaseDate: e.releaseDate,
       ...(e.recorded ? { recorded: e.recorded } : {}),
       items: e.items.map((i) => ({ format: i.format, edition: i.edition, ...(i.spec ? { spec: i.spec } : {}), ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}) })),
+      ...(e.imageUrl ? { imageUrl: e.imageUrl } : {}),
     });
   }
   return picks;
@@ -324,6 +330,23 @@ export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items'>, usedKinds: R
   const single = items[0];
   cands.push({ kind: 'single', text: `${single.format}の${single.edition}`, kana: `${single.format === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい'}の${EDITION_KANA[single.edition]}` });
   return cands.find((c) => !usedKinds.has(c.kind)) ?? cands[0];
+}
+
+/**
+ * 動画に使う商品画像の URL（楽天の画像サーバーの https の URL だけ。?_ex=200x200 等のサイズ指定を外して元のサイズにする）。
+ * 使えない URL は null（推測で別の画像にしない）
+ */
+export function liveVideoImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !/^(thumbnail\.image|image)\.rakuten\.co\.jp$/.test(u.hostname)) return null;
+  u.search = '';
+  return u.toString();
 }
 
 /** カードの「01/03」 */

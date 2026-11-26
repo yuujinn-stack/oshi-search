@@ -29,6 +29,7 @@ import {
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   isLiveHistoryTemplateId,
   liveFormatsLabel,
+  liveVideoImageUrl,
   isSaleSiteTemplateId,
   isSiteTemplateId,
   pickLiveHistory,
@@ -338,6 +339,8 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
             ...(i.spec ? { spec: i.spec } : {}),
             ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
           })),
+          // 商品画像は使う設定のときだけ（一覧ページの代表画像を元のサイズで）
+          ...(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && liveVideoImageUrl(e.imageUrl) ? { imageUrl: liveVideoImageUrl(e.imageUrl)! } : {}),
         })),
       )
     : [];

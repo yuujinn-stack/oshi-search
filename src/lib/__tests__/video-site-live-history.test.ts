@@ -22,6 +22,7 @@ import {
   liveHistoryCta,
   liveItemLabel,
   liveOrderLabel,
+  liveVideoImageUrl,
   liveYearKana,
   pickLiveHistory,
   siteCtaOf,
@@ -257,5 +258,18 @@ describe('発売年の読み（残している関数）', () => {
     expect(liveYearKana(2019)).toBe('にせんじゅうくねん');
     expect(liveYearKana(2024)).toBe('にせんにじゅうよねん');
     expect(liveYearKana(1999)).toBeNull();
+  });
+});
+
+describe('商品画像（使う設定のときだけ）', () => {
+  it('楽天の画像サーバーの https の URL だけ・サイズ指定を外す', () => {
+    expect(liveVideoImageUrl('https://thumbnail.image.rakuten.co.jp/@0_mall/book/cabinet/1843/4988002921843_1_2.jpg?_ex=200x200')).toBe('https://thumbnail.image.rakuten.co.jp/@0_mall/book/cabinet/1843/4988002921843_1_2.jpg');
+    expect(liveVideoImageUrl('http://thumbnail.image.rakuten.co.jp/a.jpg')).toBeNull();
+    expect(liveVideoImageUrl('https://example.com/a.jpg')).toBeNull();
+    expect(liveVideoImageUrl('')).toBeNull();
+  });
+  it('初期設定では画像を使わない', () => {
+    expect(LIVE_HISTORY_SHOW_PRODUCT_IMAGES).toBe(false);
+    expect(pickLiveHistory([P('a', 'LIVE', '2019-05-01')])[0].imageUrl).toBeUndefined();
   });
 });
