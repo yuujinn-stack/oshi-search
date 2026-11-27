@@ -16,6 +16,10 @@ describe('保存済みの販売状況 → 購入できるか（楽天APIなし�
     expect(purchaseCheckOfStock({ status: 'unavailable', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('sold_out');
     expect(purchaseCheckOfStock({ status: 'not_found', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('not_found');
     expect(purchaseCheckOfStock({ status: 'mismatched', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('mismatched');
+    // 予約受付中・メーカー取り寄せは在庫ありではないため紹介しない。販売状況を確認できなかった（unknown）は不明
+    expect(purchaseCheckOfStock({ status: 'preorder', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('preorder');
+    expect(purchaseCheckOfStock({ status: 'backorder', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('backorder');
+    expect(purchaseCheckOfStock({ status: 'unknown', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('unconfirmed');
   });
   it('販売状況の記録が無い・未来の日時は unconfirmed（不明。推測しない）', () => {
     expect(purchaseCheckOfStock(undefined, NOW, 7)).toEqual({ status: 'unconfirmed', checkedAt: '' });

@@ -5,7 +5,7 @@
 // サイト・既存の自動更新・管理画面（neondb_owner）では従来どおり冒頭で抜ける（影響なし）。
 // price_refresher に許す変更：
 //   - price（正の数値）・priceFetchedAt（数値）… 従来どおり
-//   - stockStatus（'available'・'unavailable'・'not_found'・'mismatched' のどれか）・stockCheckedAt（正の数値） … 追加
+//   - stockStatus（'available'・'backorder'・'preorder'・'unavailable'・'unknown'・'not_found'・'mismatched' のどれか）・stockCheckedAt（正の数値） … 追加
 //   - 販売状況の2項目を消すことはできない（一度記録した結果は新しい結果で上書きするだけ）
 // 商品の件数・並び・他の項目（商品名・URL・アフィリエイトURL・ID・レビュー数 等）の変更は従来どおり拒否する。
 
@@ -43,13 +43,13 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'price_refresher: 価格は正の数値、取得日時は数値でのみ更新できます';
   END IF;
-  -- 販売状況：stockStatus は決まった4つの値だけ、stockCheckedAt は正の数値だけ（消す・文字列・0以下にはできない）
+  -- 販売状況：stockStatus は決まった7つの値だけ、stockCheckedAt は正の数値だけ（消す・文字列・0以下にはできない）
   IF EXISTS (
     SELECT 1
     FROM jsonb_array_elements(OLD.items) WITH ORDINALITY AS o(e, i)
     JOIN jsonb_array_elements(NEW.items) WITH ORDINALITY AS n(e, i) ON o.i = n.i
     WHERE ((n.e -> 'stockStatus') IS DISTINCT FROM (o.e -> 'stockStatus')
-           AND NOT COALESCE((n.e ->> 'stockStatus') IN ('available', 'unavailable', 'not_found', 'mismatched')
+           AND NOT COALESCE((n.e ->> 'stockStatus') IN ('available', 'backorder', 'preorder', 'unavailable', 'unknown', 'not_found', 'mismatched')
                             AND jsonb_typeof(n.e -> 'stockStatus') = 'string', false))
        OR ((n.e -> 'stockCheckedAt') IS DISTINCT FROM (o.e -> 'stockCheckedAt')
            AND NOT COALESCE(CASE WHEN jsonb_typeof(n.e -> 'stockCheckedAt') = 'number' THEN (n.e ->> 'stockCheckedAt')::numeric > 0 END, false))

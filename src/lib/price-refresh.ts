@@ -20,7 +20,7 @@
 // どちらも、楽天の店舗コード・商品コード（楽天ブックスは商品番号）が既存と異なる場合は更新しない。
 // 楽天APIのエラー・429・タイムアウト・0件・在庫切れで取得できない商品は変更しない（価格・取得日時とも）。
 import { getProductsByCategory } from '@/lib/rakuten';
-import { ichibaStockOf, searchStockOf } from '@/lib/rakuten-search-stock';
+import { booksStockOf, ichibaStockOf, searchStockOf } from '@/lib/rakuten-search-stock';
 import {
   CATEGORIES,
   applyPriceUpdates,
@@ -45,7 +45,7 @@ import {
 } from '@/lib/rakuten-api-gate';
 import { countDbRead } from '@/lib/price-refresh-io';
 import { retryOnProductWriteConflict } from '@/lib/product-write-guard';
-import type { RakutenItem } from '@/types/rakuten';
+import type { RakutenItem, StockStatus } from '@/types/rakuten';
 import type { PersonWithConfig, ProductCategory } from '@/types/person';
 
 export type PriceRefreshStatus =
@@ -274,6 +274,18 @@ export function matchBooksResult(items: readonly BooksApiItem[], stored: Pick<Ra
   return { kind: 'found', price };
 }
 
+/**
+ * 楽天ブックス総合検索APIの結果から、保存中の商品の販売状況を決める（純粋関数。価格の判定 matchBooksResult とは別）。
+ * 0件 → not_found、同じ商品番号が無い → mismatched、一致した商品 → 在庫状況で区別（src/lib/rakuten-search-stock.ts。項目が無ければ unknown）
+ */
+export function booksStockFromResult(items: readonly BooksApiItem[], stored: Pick<RakutenItem, 'itemUrl' | 'affiliateUrl' | 'itemCode'>): StockStatus {
+  const key = productIdentityKey(stored);
+  if (items.length === 0) return 'not_found';
+  const hit = items.find((x) => productIdentityKey({ itemUrl: String(x.itemUrl ?? ''), affiliateUrl: '' }) === key);
+  if (!hit) return 'mismatched';
+  return booksStockOf(hit.availability, hit.itemPrice) ?? 'unknown';
+}
+
 export interface LookupCandidate {
   category: ProductCategory;
   item: RakutenItem;
@@ -318,6 +330,8 @@ export interface CachedLookup {
   fetchedAt: number;
   /** 楽天ブックスで取得できなかった結果（見つからない・同じ商品番号が無い・購入できない）。price は 0。期限内は同じ商品の API を呼ばない */
   status?: 'not_found' | 'mismatched' | 'unavailable';
+  /** 取得時に決めた販売状況（記録の無い古いキャッシュは販売状況を記録しない＝推測しない） */
+  stock?: StockStatus;
 }
 export interface LookupCache {
   getMany(codes: readonly string[]): Promise<Map<string, CachedLookup>>;
@@ -382,7 +396,7 @@ export async function lookupPricesByCode(
   };
   /** 価格を取得できた（購入できると確認できた）結果 */
   const addUpdate = (c: LookupCandidate, v: CachedLookup) =>
-    setUpdate(c, { price: v.price, priceFetchedAt: v.fetchedAt, ...(withStock ? { stock: { stockStatus: 'available', stockCheckedAt: v.fetchedAt } } : {}) });
+    setUpdate(c, { price: v.price, priceFetchedAt: v.fetchedAt, ...(withStock && v.stock ? { stock: { stockStatus: v.stock, stockCheckedAt: v.fetchedAt } } : {}) });
   /** 購入できると確認できなかった結果（価格は変えず、販売状況だけ記録する） */
   const addStockOnly = (c: LookupCandidate, stock: StockFields) => { if (withStock) setUpdate(c, { stock }); };
 
@@ -397,13 +411,15 @@ export async function lookupPricesByCode(
         if (!v || v.itemCode !== c.code || now() - v.fetchedAt > maxAge) return true;
         // 楽天ブックスで取得できなかった結果（期限内）：API を呼ばず、価格も変えない（販売状況はその結果を記録する）
         if (v.status && c.code.startsWith('book:')) {
-          if (!(c.item.stockCheckedAt && c.item.stockCheckedAt >= v.fetchedAt)) addStockOnly(c, { stockStatus: v.status, stockCheckedAt: v.fetchedAt });
+          // 販売状況は取得時に決めたもの（古いキャッシュで「購入できない」の内訳が分からなければ記録しない）
+          const st = v.stock ?? (v.status === 'unavailable' ? undefined : v.status);
+          if (st && !(c.item.stockCheckedAt && c.item.stockCheckedAt >= v.fetchedAt)) addStockOnly(c, { stockStatus: st, stockCheckedAt: v.fetchedAt });
           result.fromCache++;
           return false;
         }
         if (!(v.price > 0)) return true;
         if (c.item.priceFetchedAt && c.item.priceFetchedAt >= v.fetchedAt) {
-          if (!(c.item.stockCheckedAt && c.item.stockCheckedAt >= v.fetchedAt)) addStockOnly(c, { stockStatus: 'available', stockCheckedAt: v.fetchedAt });
+          if (v.stock && !(c.item.stockCheckedAt && c.item.stockCheckedAt >= v.fetchedAt)) addStockOnly(c, { stockStatus: v.stock, stockCheckedAt: v.fetchedAt });
           result.fromCache++;
           return false;
         }
@@ -484,7 +500,10 @@ export async function lookupPricesByCode(
       streak = 0;
       if (isBooks) {
         const data = (await res.json()) as { Items?: ({ Item?: BooksApiItem } & BooksApiItem)[] };
-        const m = matchBooksResult((data.Items ?? []).map((x) => x.Item ?? x), c.item);
+        const items = (data.Items ?? []).map((x) => x.Item ?? x);
+        const m = matchBooksResult(items, c.item);
+        // 販売状況（予約受付中・メーカー取り寄せは在庫ありと区別。価格の反映の判定とは別）
+        const bookStock = booksStockFromResult(items, c.item);
         if (m.kind !== 'found') {
           if (m.kind === 'not_found') result.notFound++;
           else if (m.kind === 'mismatched') result.mismatched++;
@@ -492,13 +511,13 @@ export async function lookupPricesByCode(
           doneByCode.set(c.code, null);
           // 取得できなかった結果も共有キャッシュに残す（期限内は他の人物の同じ商品で API を呼ばない。価格は変えない）
           const at = Date.now();
-          fetchedNow.push({ itemCode: c.code, price: 0, fetchedAt: at, status: m.kind });
-          const st: StockFields = { stockStatus: m.kind, stockCheckedAt: at };
+          fetchedNow.push({ itemCode: c.code, price: 0, fetchedAt: at, status: m.kind, stock: bookStock });
+          const st: StockFields = { stockStatus: bookStock, stockCheckedAt: at };
           stockByCode.set(c.code, st);
           addStockOnly(c, st);
           continue;
         }
-        const v: CachedLookup = { itemCode: c.code, price: m.price, fetchedAt: Date.now() };
+        const v: CachedLookup = { itemCode: c.code, price: m.price, fetchedAt: Date.now(), stock: bookStock };
         doneByCode.set(c.code, v);
         fetchedNow.push(v);
         addUpdate(c, v);
@@ -507,7 +526,7 @@ export async function lookupPricesByCode(
       const data = (await res.json()) as { Items?: { Item: IchibaApiItem }[] };
       const it = data.Items?.[0]?.Item;
       // 楽天市場の商品コード指定の検索は販売可能な商品だけを返す（availability の既定 1）。返らなければ販売終了・在庫切れ・掲載終了
-      const ichibaMiss = (kind: 'unavailable' | 'mismatched') => {
+      const ichibaMiss = (kind: 'unavailable' | 'unknown' | 'mismatched') => {
         const st: StockFields = { stockStatus: kind, stockCheckedAt: Date.now() };
         doneByCode.set(c.code, null);
         stockByCode.set(c.code, st);
@@ -515,11 +534,14 @@ export async function lookupPricesByCode(
       };
       if (!it) { result.notFound++; ichibaMiss('unavailable'); continue; } // 販売終了・在庫切れ等：価格は変更しない
       if ((it.itemCode ?? '').toLowerCase() !== c.code) { result.mismatched++; ichibaMiss('mismatched'); continue; }
-      if (!(Number(it.itemPrice) > 0) || ichibaStockOf((it as { availability?: unknown }).availability, it.itemPrice) === 'unavailable') { result.mismatched++; ichibaMiss('unavailable'); continue; }
+      const ichibaStock = ichibaStockOf((it as { availability?: unknown }).availability, it.itemPrice);
+      if (!(Number(it.itemPrice) > 0)) { result.mismatched++; ichibaMiss('unknown'); continue; } // 価格なし：販売状況を確認できない（品切れとは断定しない）
+      if (ichibaStock === 'unavailable') { result.mismatched++; ichibaMiss('unavailable'); continue; }
       const v: CachedLookup = {
         itemCode: c.code,
         price: Number(it.itemPrice),
         fetchedAt: Date.now(),
+        ...(ichibaStock ? { stock: ichibaStock } : {}),
       };
       doneByCode.set(c.code, v);
       fetchedNow.push(v);

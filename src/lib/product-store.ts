@@ -383,7 +383,7 @@ export function mergePriceFieldsOnly(
    * eligibleIds：更新してよい商品ID（判定が related の商品）。省略時はすべて。
    * stockOf：検索結果の商品の販売状況（渡したときだけ販売状況の項目も更新する。価格の確認待ち・価格なしでも販売状況は記録する）
    */
-  opts: { eligibleIds?: ReadonlySet<string>; stockOf?: (fetched: RakutenItem) => 'available' | 'unavailable' | undefined } = {},
+  opts: { eligibleIds?: ReadonlySet<string>; stockOf?: (fetched: RakutenItem) => StockStatus | undefined } = {},
 ): PriceOnlyMergeResult {
   const fetchedByKey = new Map<string, RakutenItem>();
   const fetchedById = new Map<string, RakutenItem>();

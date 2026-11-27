@@ -4,20 +4,23 @@
 // （src/lib/price-refresh.ts）が商品データに保存した販売状況（stockStatus・stockCheckedAt）だけで判定する
 // （動画専用の楽天APIへの問い合わせはしない。src/server/video-jobs/purchase-check.ts）。
 //   - available   … 販売状況が available で、確認から VIDEO_PURCHASE_MAX_AGE_DAYS 日以内（初期 7日）
+//   - backorder / preorder … メーカー取り寄せ・予約受付中（購入はできるが在庫ありではないため、紹介しない）
 //   - sold_out    … 品切れ・販売終了・販売不可能（unavailable）
 //   - not_found   … 楽天で見つからない（リンク切れ）
 //   - mismatched  … 同じ商品番号・商品コードの商品が無い（商品情報の不一致）
 //   - stale       … 購入できると確認したが、確認から期限の日数を超えた（期限切れ）
-//   - unconfirmed … 販売状況が記録されていない（不明。Redis の一時データの有無では判断しない）
+//   - unconfirmed … 販売状況が記録されていない・確認できなかった（unknown）（不明。Redis の一時データの有無では判断しない）
 // available 以外はすべて除外する（確認できない商品を「たぶん買える」と扱わない）。
 // 除外した商品の代わりは、元の選定の関数で残りの商品から選び直す（台本の生成前だけ。台本の確定後は差し替えずに止める）。
 import type { StockStatus } from '@/types/rakuten';
 
-export type PurchaseStatus = 'available' | 'sold_out' | 'not_found' | 'mismatched' | 'stale' | 'unconfirmed';
+export type PurchaseStatus = 'available' | 'backorder' | 'preorder' | 'sold_out' | 'not_found' | 'mismatched' | 'stale' | 'unconfirmed';
 /** checkedAt は楽天APIで販売状況を確認した日時（価格の定期更新が保存した日時。推測しない） */
 export type PurchaseCheck = { status: PurchaseStatus; checkedAt: string };
 
 export const PURCHASE_STATUS_LABEL: Record<Exclude<PurchaseStatus, 'available'>, string> = {
+  backorder: 'メーカー取り寄せ（在庫なし）',
+  preorder: '予約受付中（発売前）',
   sold_out: '販売終了・在庫切れ',
   not_found: 'リンク切れ（楽天で見つからない）',
   mismatched: '商品情報の不一致',
@@ -39,7 +42,7 @@ export function purchaseMaxAgeDays(env: Record<string, string | undefined> = pro
 
 /** 商品データに保存された販売状況 */
 export type StoredStock = { status: StockStatus; checkedAt: number };
-const STOCK_STATUS_SET: ReadonlySet<string> = new Set(['available', 'unavailable', 'not_found', 'mismatched']);
+const STOCK_STATUS_SET: ReadonlySet<string> = new Set(['available', 'backorder', 'preorder', 'unavailable', 'unknown', 'not_found', 'mismatched']);
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 時計のずれの許容（これより未来の確認日時は不正として扱う） */
 const FUTURE_SKEW_MS = 10 * 60 * 1000;
@@ -66,8 +69,14 @@ export function purchaseCheckOfStock(stock: StoredStock | undefined, nowMs: numb
   switch (stock.status) {
     case 'available':
       return { status: nowMs - stock.checkedAt <= maxAgeDays * DAY_MS ? 'available' : 'stale', checkedAt };
+    case 'backorder':
+      return { status: 'backorder', checkedAt };
+    case 'preorder':
+      return { status: 'preorder', checkedAt };
     case 'unavailable':
       return { status: 'sold_out', checkedAt };
+    case 'unknown':
+      return { status: 'unconfirmed', checkedAt };
     case 'not_found':
       return { status: 'not_found', checkedAt };
     case 'mismatched':
@@ -122,7 +131,7 @@ export async function selectWithPurchaseCheck<P>(opts: {
 
 /** 除外の内訳（管理画面のエラー・ログ用。例「販売終了・在庫切れ 1件・購入可能か確認できない 2件」） */
 export function purchaseExcludedSummary(excluded: PurchaseSelection<unknown>['excluded']): string {
-  const order: Array<Exclude<PurchaseStatus, 'available'>> = ['sold_out', 'not_found', 'mismatched', 'stale', 'unconfirmed'];
+  const order: Array<Exclude<PurchaseStatus, 'available'>> = ['sold_out', 'backorder', 'preorder', 'not_found', 'mismatched', 'stale', 'unconfirmed'];
   return order
     .map((s) => [s, excluded.filter((e) => e.status === s).length] as const)
     .filter(([, n]) => n > 0)

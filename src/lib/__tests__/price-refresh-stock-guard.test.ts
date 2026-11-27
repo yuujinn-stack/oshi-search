@@ -51,11 +51,11 @@ describe.skipIf(!hasPglite)('保護トリガー: 販売状況の項目の許可�
     expect(await asRefresher((xs) => { xs[0].price = 1100; xs[0].priceFetchedAt = 5; return xs; })).toBeNull();
   });
 
-  it('更新後: 販売状況の4つの値と正の確認日時は許可。価格と同時の更新・価格なしの販売状況だけの更新も可', async () => {
+  it('更新後: 販売状況の7つの値と正の確認日時は許可。価格と同時の更新・価格なしの販売状況だけの更新も可', async () => {
     await pg.exec(STOCK_GUARD_FUNCTION_SQL);
     const def = (await pg.query(`SELECT pg_get_functiondef(p.oid) AS d FROM pg_proc p WHERE proname = 'products_price_refresher_guard'`)).rows[0].d as string;
     expect(stockGuardApplied(def)).toBe(true);
-    for (const st of ['available', 'unavailable', 'not_found', 'mismatched']) {
+    for (const st of ['available', 'backorder', 'preorder', 'unavailable', 'unknown', 'not_found', 'mismatched']) {
       await reset();
       expect(await asRefresher((xs) => { xs[1].stockStatus = st; xs[1].stockCheckedAt = 1764200000000; return xs; })).toBeNull();
     }
