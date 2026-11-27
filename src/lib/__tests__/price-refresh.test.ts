@@ -6,7 +6,7 @@
  *  - 楽天の商品コードが違う場合は別商品として更新しない、アフィリエイトURLを保護
  *  - 楽天APIのエラー・429・タイムアウト・0件、途中停止、OpenAI キーなし
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { RakutenItem } from '@/types/rakuten';
 import type { ProductCategory } from '@/types/person';
 
@@ -65,6 +65,7 @@ vi.mock('@/db/client', () => ({
 
 import { refreshPersonPrices } from '../price-refresh';
 import { productIdentityKey } from '../product-store';
+import { booksStockOf, ichibaStockOf, markStock } from '../rakuten-search-stock';
 
 const PERSON = { name: '梅澤美波', group: '乃木坂46', config: {} };
 const OLD = Date.UTC(2026, 6, 1);
@@ -537,5 +538,58 @@ describe('カテゴリの要約を渡されたら人物の全商品は読まな�
     expect(rakuten.getProductsByCategory.mock.calls.map((c) => c[2])).toEqual(['グッズ']);
     expect(r.categories.find((c) => c.category === 'CD')).toMatchObject({ status: 'no_eligible', notEligible: 1 });
     expect(rowItems('グッズ')[0]).toMatchObject({ price: 1100 });
+  });
+});
+
+describe('カテゴリ検索 (A) の販売状況（PRICE_REFRESH_STOCK_FIELDS=1 のときだけ。追加の楽天APIなし）', () => {
+  afterEach(() => { delete process.env.PRICE_REFRESH_STOCK_FIELDS; });
+  const marked = (item: RakutenItem, stock: 'available' | 'unavailable' | undefined) => markStock(item, stock);
+
+  it('楽天ブックス: 検索結果の在庫状況で区別。品切れでも価格は従来どおり更新し、販売状況は unavailable（価格の確認と購入できる確認を分ける）', async () => {
+    process.env.PRICE_REFRESH_STOCK_FIELDS = '1';
+    seed('写真集', [book('1'), book('2'), book('3')]);
+    rakuten.getProductsByCategory.mockImplementation(async (_n: string, _g: string, cat: string) => (cat === '写真集'
+      ? ok([marked(book('1', { price: 1600 }), booksStockOf('1', 1600)), marked(book('2', { price: 1600 }), booksStockOf('', 1600)), marked(book('3', { price: 1600 }), booksStockOf('6', 1600))])
+      : { status: 'empty' }));
+    const r = await refreshPersonPrices(PERSON);
+    const items = rowItems('写真集');
+    expect(r.updated).toBe(3);
+    expect(items.map((x) => x.stockStatus)).toEqual(['available', 'unavailable', 'unavailable']);
+    expect(items.every((x) => x.stockCheckedAt === x.priceFetchedAt)).toBe(true);
+    expect(r.categories.find((c) => c.category === '写真集')?.stockUpdated).toBe(3);
+  });
+
+  it('価格の確認待ち（30%以上の変動）でも販売状況は記録する。検索結果に無い商品・販売状況の分からない結果は変えない', async () => {
+    process.env.PRICE_REFRESH_STOCK_FIELDS = '1';
+    seed('グッズ', [ichiba('ich-s:a', 's', 'a'), ichiba('ich-s:b', 's', 'b'), ichiba('ich-s:c', 's', 'c', { stockStatus: 'available', stockCheckedAt: 7 })]);
+    rakuten.getProductsByCategory.mockImplementation(async (_n: string, _g: string, cat: string) => (cat === 'グッズ'
+      ? ok([marked(ichiba('ich-s:a', 's', 'a', { price: 5000 }), ichibaStockOf(1, 5000)), marked(ichiba('ich-s:b', 's', 'b', { price: 1000 }), ichibaStockOf(undefined, 1000))])
+      : { status: 'empty' }));
+    const r = await refreshPersonPrices(PERSON);
+    const [a, b, c] = rowItems('グッズ');
+    expect(r.reviews.map((x) => x.id)).toEqual(['ich-s:a']);
+    expect(a.price).toBe(1000);
+    expect(a.priceFetchedAt).toBeUndefined();
+    expect(a.stockStatus).toBe('available');
+    expect(b.stockStatus).toBeUndefined();
+    expect(c).toMatchObject({ stockStatus: 'available', stockCheckedAt: 7 });
+  });
+
+  it('PRICE_REFRESH_STOCK_FIELDS が無ければ販売状況の項目は書かない（従来どおり）', async () => {
+    seed('写真集', [book('9')]);
+    rakuten.getProductsByCategory.mockImplementation(async (_n: string, _g: string, cat: string) => (cat === '写真集' ? ok([marked(book('9', { price: 1600 }), 'available')]) : { status: 'empty' }));
+    await refreshPersonPrices(PERSON);
+    expect(rowItems('写真集')[0].stockStatus).toBeUndefined();
+    expect(rowItems('写真集')[0].price).toBe(1600);
+  });
+
+  it('判定（ブックス・市場）の純粋関数: 1〜5かつ価格ありだけ購入できる。市場はフラグが無ければ不明', () => {
+    for (const a of ['1', '2', '3', '4', '5', 1]) expect(booksStockOf(a, 100)).toBe('available');
+    for (const a of ['', '6', undefined, null]) expect(booksStockOf(a, 100)).toBe('unavailable');
+    expect(booksStockOf('1', 0)).toBe('unavailable');
+    expect(ichibaStockOf(1, 100)).toBe('available');
+    expect(ichibaStockOf(0, 100)).toBe('unavailable');
+    expect(ichibaStockOf(1, 0)).toBe('unavailable');
+    expect(ichibaStockOf(undefined, 100)).toBeUndefined();
   });
 });

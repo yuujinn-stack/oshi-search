@@ -6831,3 +6831,33 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 - `GoodsPickItem.member`（B案だけ・`goods-target.ts` で候補のメンバー名を付ける。Worker は読まない＝入力の互換性は維持）
 - **結果（M!LK・代替音声 1.2倍）：** 「まずは、M!LKの限定カバーの写真集」「次は、初回限定盤のCD・アルバム」（変更なし）「最後は、メンバー山中柔太朗のカレンダー」。余白 0.94・0.81・0.93秒（以前 1.32・0.82・2.28秒）。D案・A案の台本・区間は変化なし
 - **確認：** tsc 0件・vitest 6ファイル102件（新規1件）、Worker の入力検証・QA OK
+
+## Task 208：動画の紹介商品を、価格・在庫の定期更新が保存した販売状況だけで選ぶ（動画専用の楽天APIを廃止）（2026-11-27・ブランチ feat/live-history-video・push/本番反映なし）
+
+### 目的
+D案・A案・B案の動画で「いま購入できる商品だけ」を紹介するための確認を、動画ごとの楽天APIの問い合わせ（Task 205〜207 の追加分）から、
+推しサーチ全体の価格・在庫の定期更新（Task 134・136 の price-refresh）の結果に置き換える。楽天ブックスは「価格を確認できた」と
+「購入できると確認できた」を分けて記録する。手順・ロールバックは `docs/price-refresh-stock-runbook.md`。
+
+### 変更したファイル
+- `src/types/rakuten.ts`：商品の項目 `stockStatus`（available・unavailable・not_found・mismatched）・`stockCheckedAt`（ms）。`StockStatus`。
+- `src/lib/rakuten-search-stock.ts`（新規）：検索結果の販売状況（楽天ブックス availability 1〜5かつ価格あり／楽天市場 販売可能フラグ）。商品オブジェクトに WeakMap で付けるだけで、商品データには入らない（新商品の発見・保存に影響しない）。
+- `src/lib/rakuten.ts`：楽天ブックス（書籍・DVD・CD）・楽天市場（グッズ・中古）の検索結果に販売状況を付ける（`markStock`）。リクエストは変えない。
+- `src/lib/product-store.ts`：`STOCK_FIELD_KEYS`・`PRICE_REFRESH_FIELD_KEYS`・`stockFieldsEnabled()`（`PRICE_REFRESH_STOCK_FIELDS=1`）。`mergePriceFieldsOnly` に `stockOf`（価格の確認待ち・価格なしでも販売状況は記録）、`PriceUpdate` に `stock`（価格なしの販売状況だけの更新）。
+- `src/lib/price-refresh.ts`：(A) 同じ検索結果から販売状況を記録。(B) 購入できる・品切れ・見つからない・不一致（共有キャッシュの結果も）を記録。いずれも追加の楽天APIなし。429・エラーのときは変えない。
+- `src/lib/price-refresh-runner.ts`：指紋から販売状況の2項目を除く。`selectRunOrder` に優先する人物（`PRICE_REFRESH_PRIORITY_PERSONS`。間隔・上限は同じ）、`parsePriorityPersons`。
+- `scripts/price-refresh/run.ts`・`.github/workflows/price-refresh.yml`：`PRICE_REFRESH_STOCK_FIELDS`・`PRICE_REFRESH_PRIORITY_PERSONS`（リポジトリ変数）を渡す。
+- `scripts/price-refresh/snapshot.ts`：比較で販売状況の2項目も価格の項目として扱う。
+- `src/lib/price-refresh-stock-guard-sql.ts`（新規）・`scripts/price-refresh/stock-guard.ts`（新規）：保護トリガーの関数の更新（check・show・apply・undo）。**未適用**。
+- `src/lib/goods-pick/purchase.ts`：判定を保存済みの販売状況から（`purchaseCheckOfStock`・`storedStockOf`・`newerStock`・`purchaseMaxAgeDays`〔`VIDEO_PURCHASE_MAX_AGE_DAYS`、初期7・1〜30〕）。状態に `mismatched`・`stale` を追加。
+- `src/server/video-jobs/purchase-check.ts`：楽天APIの呼び出し・10分の使い回しを削除。`loadStockIndex`（人物の商品データ。D案は「Blu-ray・DVD」の行だけ）・`checkPurchasable`（同期）・`recheckSiteTargetPurchase`（DB を読み直した索引で最終確認。`purchaseCheckedAt`＝楽天で確認した日時〔D案は販売形態のうち最も古い〕）。
+- `src/server/video-jobs/goods-target.ts`：購入できると確認できた商品だけを先に選定の対象にする（候補の一覧・自動選定・手動の選択が同じ範囲。選び直した商品が候補の一覧に無く拒否される不具合も解消）。手動で購入できない商品を選んだら理由付きで止める。
+- `src/server/video-jobs/site-target.ts`：D案の判定を保存済みの販売状況で。`loadSiteTargetStock`。音声の取り込みの最終確認を DB の読み直しに。紹介する商品の確定情報の照合を台本・区間の照合より先に（販売状況で商品が変わったとき、その理由で止まる）。
+- テスト：`price-refresh-stock-guard.test.ts`（新規・PGlite で関数の更新前後・不正値・取り消し）、`price-refresh.test.ts`・`price-refresh-books-lookup.test.ts`・`price-refresh-limits.test.ts`（販売状況の記録・優先順）、`goods-purchase.test.ts`・`purchase-check.test.ts`（判定・期限・最終確認・楽天APIの呼び出し0件）。
+
+### 設計上の判断・注意点
+- 本番の保護トリガーは price・priceFetchedAt 以外の変更を拒否するため、関数の更新（stock-guard apply）の前に `PRICE_REFRESH_STOCK_FIELDS=1` にしない（保存がすべて拒否される）。
+- 販売状況の記録が無い商品は「不明」で除外（価格の取得日時・Redis の一時データでは判断しない）。本番は 2026-11-27 時点で記録0件のため、定期更新が動くまで D/A/B は作れない。
+- 価格の表示（priceFetchedAt）・お買い物診断・検索・楽天への誘導は変えていない。
+- Worker（oshi-video-maker）は `checkPurchaseConfirmed` に確認期限（`VIDEO_PURCHASE_MAX_AGE_DAYS`、初期7日）を追加。
+- 検証：本番DB（読み取りのみ）にテスト用の販売状況をメモリ上で重ね、管理画面と同じ順のサーバー処理で D/A/B を生成（在庫切れ・見つからない・不一致・期限切れ・不明の除外、台本確定後の在庫切れで停止、楽天APIへの通信0件・DB 書き込み0件）。音声なしの Instagram 版を3本生成し QA PASS（商品掲載画面の撮影・画像の遮断を含む）。

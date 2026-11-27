@@ -1,38 +1,78 @@
-// 動画で紹介する商品の「いま購入できるか」の確認（純粋関数。API の呼び出しは注入する）。
+// 動画で紹介する商品の「いま購入できるか」の判定（純粋関数）。楽天APIは呼ばない。
 //
-// D案（site_live_history）・A案（site_goods_pick）・B案（site_goods_discovery）で、ジョブ作成時に選んだ商品だけを楽天の公式APIで確認し、
-// 購入できると確認できた商品だけを紹介する（src/server/video-jobs/purchase-check.ts）。
-//   - available   … 楽天の商品データで在庫あり（availability=1）・価格あり
-//   - sold_out    … 商品は見つかったが品切れ・販売終了等（availability≠1 か価格なし）
-//   - not_found   … 商品番号が一致する商品が無い（リンク切れ・商品情報の不一致）
-//   - unconfirmed … 確認できない（商品コードが分からない・APIの混雑/制限/エラー・確認の上限）
+// D案（site_live_history）・A案（site_goods_pick）・B案（site_goods_discovery）は、推しサーチ全体の価格・在庫の定期更新
+// （src/lib/price-refresh.ts）が商品データに保存した販売状況（stockStatus・stockCheckedAt）だけで判定する
+// （動画専用の楽天APIへの問い合わせはしない。src/server/video-jobs/purchase-check.ts）。
+//   - available   … 販売状況が available で、確認から VIDEO_PURCHASE_MAX_AGE_DAYS 日以内（初期 7日）
+//   - sold_out    … 品切れ・販売終了・販売不可能（unavailable）
+//   - not_found   … 楽天で見つからない（リンク切れ）
+//   - mismatched  … 同じ商品番号・商品コードの商品が無い（商品情報の不一致）
+//   - stale       … 購入できると確認したが、確認から期限の日数を超えた（期限切れ）
+//   - unconfirmed … 販売状況が記録されていない（不明。Redis の一時データの有無では判断しない）
 // available 以外はすべて除外する（確認できない商品を「たぶん買える」と扱わない）。
-// 除外した商品の代わりは、元の選定の関数で残りの商品から選び直す（関係の弱い商品で埋める処理は元の関数のまま無い）。
+// 除外した商品の代わりは、元の選定の関数で残りの商品から選び直す（台本の生成前だけ。台本の確定後は差し替えずに止める）。
+import type { StockStatus } from '@/types/rakuten';
 
-export type PurchaseStatus = 'available' | 'sold_out' | 'not_found' | 'unconfirmed';
+export type PurchaseStatus = 'available' | 'sold_out' | 'not_found' | 'mismatched' | 'stale' | 'unconfirmed';
+/** checkedAt は楽天APIで販売状況を確認した日時（価格の定期更新が保存した日時。推測しない） */
 export type PurchaseCheck = { status: PurchaseStatus; checkedAt: string };
 
 export const PURCHASE_STATUS_LABEL: Record<Exclude<PurchaseStatus, 'available'>, string> = {
   sold_out: '販売終了・在庫切れ',
-  not_found: 'リンク切れ・商品情報の不一致',
-  unconfirmed: '購入可能か確認できない',
+  not_found: 'リンク切れ（楽天で見つからない）',
+  mismatched: '商品情報の不一致',
+  stale: '販売状況の確認が古い（期限切れ）',
+  unconfirmed: '販売状況が不明（未確認）',
 };
 
-/** 商品コードが分からない商品のキー（API では確認しない＝unconfirmed） */
+/** 商品コードが分からない商品のキー（商品IDで照合する） */
 export const NO_KEY_PREFIX = 'nokey:';
 
-/** 楽天の確認結果（src/lib/rakuten-event/item-check.ts の ItemCheckResult と同じ形の必要な部分だけ） */
-export type PurchaseApiResult =
-  | { code: 'ok'; info: { availability: number; itemPrice: number | null } }
-  | { code: string };
+/** 販売状況の確認期限（日）の初期値 */
+export const VIDEO_PURCHASE_MAX_AGE_DAYS_DEFAULT = 7;
+/** 販売状況の確認期限（日）。環境変数 VIDEO_PURCHASE_MAX_AGE_DAYS（1〜30の整数）。不正・未設定は 7 */
+export function purchaseMaxAgeDays(env: Record<string, string | undefined> = process.env): number {
+  const raw = (env.VIDEO_PURCHASE_MAX_AGE_DAYS ?? '').trim();
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n >= 1 && n <= 30 ? n : VIDEO_PURCHASE_MAX_AGE_DAYS_DEFAULT;
+}
 
-export function purchaseStatusOf(r: PurchaseApiResult | undefined): PurchaseStatus {
-  if (!r) return 'unconfirmed';
-  if (r.code === 'ok' && 'info' in r) {
-    const price = Number(r.info.itemPrice);
-    return r.info.availability === 1 && Number.isFinite(price) && price > 0 ? 'available' : 'sold_out';
+/** 商品データに保存された販売状況 */
+export type StoredStock = { status: StockStatus; checkedAt: number };
+const STOCK_STATUS_SET: ReadonlySet<string> = new Set(['available', 'unavailable', 'not_found', 'mismatched']);
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** 時計のずれの許容（これより未来の確認日時は不正として扱う） */
+const FUTURE_SKEW_MS = 10 * 60 * 1000;
+
+/** 商品データの項目から販売状況を読む（形が正しくなければ undefined＝不明） */
+export function storedStockOf(item: { stockStatus?: unknown; stockCheckedAt?: unknown }): StoredStock | undefined {
+  const at = item.stockCheckedAt;
+  if (typeof item.stockStatus !== 'string' || !STOCK_STATUS_SET.has(item.stockStatus)) return undefined;
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return undefined;
+  return { status: item.stockStatus as StockStatus, checkedAt: at };
+}
+
+/** 同じ商品の2つの販売状況のうち新しい方（同じ商品が複数の人物に保存されているため） */
+export function newerStock(a: StoredStock | undefined, b: StoredStock | undefined): StoredStock | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return b.checkedAt > a.checkedAt ? b : a;
+}
+
+/** 保存された販売状況 → 購入できるか（確認期限は日数） */
+export function purchaseCheckOfStock(stock: StoredStock | undefined, nowMs: number, maxAgeDays: number): PurchaseCheck {
+  if (!stock || stock.checkedAt > nowMs + FUTURE_SKEW_MS) return { status: 'unconfirmed', checkedAt: '' };
+  const checkedAt = new Date(stock.checkedAt).toISOString();
+  switch (stock.status) {
+    case 'available':
+      return { status: nowMs - stock.checkedAt <= maxAgeDays * DAY_MS ? 'available' : 'stale', checkedAt };
+    case 'unavailable':
+      return { status: 'sold_out', checkedAt };
+    case 'not_found':
+      return { status: 'not_found', checkedAt };
+    case 'mismatched':
+      return { status: 'mismatched', checkedAt };
   }
-  return r.code === 'not_found' ? 'not_found' : 'unconfirmed';
 }
 
 export type PurchaseSelection<P> = {
@@ -45,7 +85,7 @@ export type PurchaseSelection<P> = {
 
 /**
  * 選ぶ → 選んだ商品のうち未確認のものを確認 → 購入できない商品を除いて選び直す、を全商品が確認済みになるまで繰り返す。
- * 確認の回数は maxChecks まで（超えた分は unconfirmed として除外する＝大量に API を呼ばない）。
+ * check は保存済みの販売状況を引くだけ（楽天APIは呼ばない）。確認の回数は maxChecks まで（超えた分は unconfirmed として除外する）。
  * pick(usable) は usable(key) が true の商品だけで選ぶ関数（未確認か、購入できると確認済みの商品）
  */
 export async function selectWithPurchaseCheck<P>(opts: {
@@ -82,7 +122,7 @@ export async function selectWithPurchaseCheck<P>(opts: {
 
 /** 除外の内訳（管理画面のエラー・ログ用。例「販売終了・在庫切れ 1件・購入可能か確認できない 2件」） */
 export function purchaseExcludedSummary(excluded: PurchaseSelection<unknown>['excluded']): string {
-  const order: Array<Exclude<PurchaseStatus, 'available'>> = ['sold_out', 'not_found', 'unconfirmed'];
+  const order: Array<Exclude<PurchaseStatus, 'available'>> = ['sold_out', 'not_found', 'mismatched', 'stale', 'unconfirmed'];
   return order
     .map((s) => [s, excluded.filter((e) => e.status === s).length] as const)
     .filter(([, n]) => n > 0)

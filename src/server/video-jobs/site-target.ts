@@ -50,10 +50,12 @@ import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-temp
 import { isVideoTargetName } from './sonkamo-target';
 import { VideoJobError } from './job-store';
 import { purchaseExcludedSummary, selectWithPurchaseCheck } from '@/lib/goods-pick/purchase';
-import { checkPurchasable, purchaseKeyOf, recheckSiteTargetPurchase } from './purchase-check';
+import { checkPurchasable, loadStockIndex, purchaseKeyOf, recheckSiteTargetPurchase, type StockIndex } from './purchase-check';
 
-/** D案の購入可能かの確認（楽天API）の回数の上限（1回の対象の確認あたり。選び直しの分も含む。checkRakutenItems の1回の上限と同じ） */
-const LIVE_PURCHASE_MAX_CHECKS = 20;
+/** 選び直しの上限（保存済みの販売状況を引くだけ。楽天APIは呼ばない） */
+const LIVE_PURCHASE_MAX_CHECKS = 10_000;
+/** 過去のライブ映像の商品データのカテゴリ（src/lib/live-archive/data.ts と同じ） */
+const LIVE_CATEGORY = 'Blu-ray・DVD' as const;
 
 // サイト誘導リール（10種類）の対象。撮影するページのパスは公開サイトと同じ関数でDBの人物・グループ・作品・配信サービスから作る
 // （管理画面から送られたパスは使わない。再生成でも作り直す）。台本の区間（見出し・手順）もここで作り直し、画面で確認した台本と合うかを確かめる。
@@ -131,7 +133,7 @@ export async function loadSiteProviderPersons(slug: string): Promise<Array<{ nam
 
 // ─── 期間限定セールのリール（A・B: 過去のライブ映像のコーナー / C: お買い物診断の予算はセールの設定の値） ───
 
-type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[] };
+type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[]; memberNames: string[] };
 
 /** グループの過去のライブ映像の公演（グループページ・一覧ページと同じメンバーの商品データ。発売日の古い順）。対象外・掲載0件は null */
 async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<LiveCorner | null> {
@@ -140,7 +142,7 @@ async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<L
   const memberNames = personsInGroup(groupName, persons, groupMembershipRecords(records)).map((p) => p.name);
   const entries = await loadLiveArchive(groupName, memberNames, nowMs);
   if (entries.length === 0) return null;
-  return { groupName, listPath: `${groupHrefByName(groupName, metas)}/live`, entries };
+  return { groupName, listPath: `${groupHrefByName(groupName, metas)}/live`, entries, memberNames };
 }
 
 /** グループの過去のライブ映像（グループページ・一覧ページと同じメンバーの商品データ）。対象外・掲載0件は null */
@@ -363,12 +365,12 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
       return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, edition: it.edition } };
     })(),
   });
-  // 購入可能かの確認: 紹介する公演の販売形態ごとに楽天の公式APIで確認し、購入できると確認できた販売形態だけを紹介する
-  // （販売終了・在庫切れ・リンク切れ・商品情報の不一致・確認できないものは除く。全部除いた公演は紹介しない＝次の公演から選び直す）
+  // 購入可能かの確認: 紹介する公演の販売形態ごとに、一覧ページと同じメンバーの商品データに保存された販売状況（価格・在庫の定期更新の結果）で確かめ、
+  // 購入できると確認できた販売形態だけを紹介する（販売終了・在庫切れ・リンク切れ・商品情報の不一致・期限切れ・不明は除く。
+  // 全部除いた公演は紹介しない＝次の公演から選び直す）。楽天APIは呼ばない
   type Item = LiveArchiveEntry['items'][number];
   const keyOfItem = (i: Item) => purchaseKeyOf(i.href, i.productId);
-  const itemByKey = new Map<string, { item: Item; title: string }>();
-  for (const e of corner?.entries ?? []) for (const i of e.items) if (!itemByKey.has(keyOfItem(i))) itemByKey.set(keyOfItem(i), { item: i, title: e.title });
+  const stock = corner ? await loadStockIndex(corner.memberNames, LIVE_CATEGORY) : new Map();
   const checked = corner
     ? await selectWithPurchaseCheck({
         pick: (usable) => {
@@ -376,13 +378,14 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
           return pickLiveHistory(list.map((x) => toPick(x.e, x.items))).map((p) => ({ pick: p, keys: list.find((x) => x.e.id === p.id)!.items.map(keyOfItem) }));
         },
         keysOf: (x) => x.keys,
-        check: (keys) => checkPurchasable(keys.map((k) => ({ key: k, title: itemByKey.get(k)?.title ?? '', url: itemByKey.get(k)?.item.href ?? '' }))),
+        check: async (keys) => checkPurchasable(keys, stock),
         maxChecks: LIVE_PURCHASE_MAX_CHECKS,
       })
     : null;
   const picks: LiveHistoryPick[] = (checked?.picks ?? []).map((x) => ({
     ...x.pick,
-    purchaseCheckedAt: x.keys.map((k) => checked!.results.get(k)!.checkedAt).sort().at(-1)!,
+    // 楽天で販売状況を確認した日時（販売形態のうち最も古いもの＝確認期限の判定が甘くならないように）
+    purchaseCheckedAt: x.keys.map((k) => checked!.results.get(k)!.checkedAt).sort()[0],
   }));
   if (corner && picks.length === 0 && checked && checked.excluded.length > 0) {
     throw new VideoJobError(`${name}の過去のライブ映像は、いま購入できると確認できる商品がありません（${purchaseExcludedSummary(checked.excluded)}）。`, 400);
@@ -403,6 +406,16 @@ export async function resolveSiteJobInput(templateId: string, personName: string
   if (!isSiteTemplateId(templateId)) throw new VideoJobError(`サイト誘導リールのテンプレートではありません: ${templateId}`, 400);
   if (input.siteSelection.name !== personName) throw new VideoJobError('ジョブの名前と選んだ対象が違います（管理画面を再読み込みしてください）。', 400);
   const target = await resolveSiteTarget(templateId, input.siteSelection, nowMs);
+  // 紹介する商品の確定情報（台本・区間の照合より先に。販売状況が変わって商品が変わったときに、その理由で止める）: 台本の生成時に確定した商品（画面から受け取った確定情報）と、いまサーバーで確かめた商品が同じでなければ止める
+  // （購入できなくなった等で商品が変わった台本でジョブを作らない。別の商品に自動で差し替えない）
+  const manifest = siteProductManifestOf(templateId, target);
+  if (manifest) {
+    if (!input.productManifest) throw new VideoJobError('紹介する商品の確定情報がありません。「台本を生成」で作り直してください。', 400);
+    const diff = diffSiteProductManifest(input.productManifest, manifest);
+    if (diff) {
+      throw new VideoJobError(`台本の生成後に紹介する商品が変わりました（${diff}）。販売状況が変わった可能性があります。別の商品には自動で差し替えません。「台本を生成」で作り直してください。`, 400);
+    }
+  }
   // 区間（見出し・手順）は読みに関係なく決まる。台本（字幕・読み）は画面で確認したもの
   const plan = buildSitePlan({ templateId, target, cta: input.cta.key, readings: { fixed: {}, registered: {} } });
   if (!plan.ok) throw new VideoJobError(`生成できません: ${plan.missing.join(' / ')}`, 400);
@@ -436,16 +449,6 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     const label = `推しグッズ発見${target.goodsDiscovery?.picks.length ?? 0}選`;
     if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数が変わった場合は台本を作り直してください）。`, 400);
   }
-  // 紹介する商品の確定情報: 台本の生成時に確定した商品（画面から受け取った確定情報）と、いまサーバーで確かめた商品が同じでなければ止める
-  // （購入できなくなった等で商品が変わった台本でジョブを作らない。別の商品に自動で差し替えない）
-  const manifest = siteProductManifestOf(templateId, target);
-  if (manifest) {
-    if (!input.productManifest) throw new VideoJobError('紹介する商品の確定情報がありません。「台本を生成」で作り直してください。', 400);
-    const diff = diffSiteProductManifest(input.productManifest, manifest);
-    if (diff) {
-      throw new VideoJobError(`台本の生成後に紹介する商品が変わりました（${diff}）。販売状況が変わった可能性があります。別の商品には自動で差し替えません。「台本を生成」で作り直してください。`, 400);
-    }
-  }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);
   if (total > SITE_MAX_SECONDS + 1e-9) throw new VideoJobError(`台本が長すぎます（見積もり ${total.toFixed(1)}秒。${SITE_MAX_SECONDS}秒までです）。文を短くしてください。`, 400);
@@ -460,6 +463,21 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     links: plan.links,
     resolvedAt: new Date(nowMs).toISOString(),
   };
+}
+
+/**
+ * 最終確認用の販売状況の索引（選定と同じ範囲の人物の商品データを DB から読み直す。楽天APIは呼ばない）。
+ * ライブDVD・Blu-ray紹介: 過去のライブ映像特集のグループのメンバーの「Blu-ray・DVD」。推しグッズ: 人物、またはグループページに表示されるメンバー
+ */
+export async function loadSiteTargetStock(templateId: string, target: SiteTarget): Promise<StockIndex> {
+  if (isLiveHistoryTemplateId(templateId)) {
+    const groupName = target.live?.groupName;
+    if (!groupName) return new Map();
+    const [persons, records] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords()]);
+    return loadStockIndex(personsInGroup(groupName, persons, groupMembershipRecords(records)).map((p) => p.name), LIVE_CATEGORY);
+  }
+  if (target.kind === 'group') return loadStockIndex((await loadGroupShownMembers(target.name))?.members ?? []);
+  return loadStockIndex([target.name]);
 }
 
 /**
@@ -492,14 +510,14 @@ export async function applySiteAudioSource(templateId: string, personName: strin
   const raw = (source.templateInput ?? {}) as Partial<OshiSiteTemplateInput>;
   if (!raw.siteTarget || !Array.isArray(raw.segments) || raw.segments.length !== sourceInput.lines.length) throw new VideoJobError('元の動画のジョブに区間の情報がありません（作り直してください）。', 400);
   // ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選: 音声は元のジョブの台本（確定した商品）を読んだもの。
-  // 確定情報と元のジョブの商品が同じことを確かめ、商品の販売状況を必ず問い合わせ直す（購入できなければ差し替えずに止める）
+  // 確定情報と元のジョブの商品が同じことを確かめ、商品の販売状況を DB から読み直して確かめる（購入できなければ差し替えずに止める。楽天APIは呼ばない）
   let siteTarget = raw.siteTarget;
   const manifest = siteProductManifestOf(templateId, siteTarget);
   if (manifest) {
     if (!sourceInput.productManifest) throw new VideoJobError('元の動画のジョブに紹介する商品の確定情報がありません（台本を生成し直して作り直してください）。', 400);
     const diff = diffSiteProductManifest(sourceInput.productManifest, manifest);
     if (diff) throw new VideoJobError(`元の動画のジョブの商品と確定情報が合いません（${diff}）。作り直してください。`, 400);
-    siteTarget = await recheckSiteTargetPurchase(templateId, siteTarget);
+    siteTarget = recheckSiteTargetPurchase(templateId, siteTarget, await loadSiteTargetStock(templateId, siteTarget));
   }
   return {
     ...sourceInput,

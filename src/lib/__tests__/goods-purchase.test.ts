@@ -1,16 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { NO_KEY_PREFIX, purchaseExcludedSummary, purchaseStatusOf, selectWithPurchaseCheck, type PurchaseCheck, type PurchaseStatus } from '@/lib/goods-pick/purchase';
+import { NO_KEY_PREFIX, newerStock, purchaseCheckOfStock, purchaseExcludedSummary, purchaseMaxAgeDays, selectWithPurchaseCheck, storedStockOf, type PurchaseCheck, type PurchaseStatus } from '@/lib/goods-pick/purchase';
 
 const AT = '2026-11-27T01:00:00.000Z';
 
-describe('purchaseStatusOf（楽天の確認結果 → 購入できるか）', () => {
-  it('在庫あり・価格ありだけ available。品切れ・価格なしは sold_out、該当なしは not_found、それ以外は unconfirmed', () => {
-    expect(purchaseStatusOf({ code: 'ok', info: { availability: 1, itemPrice: 3850 } })).toBe('available');
-    expect(purchaseStatusOf({ code: 'ok', info: { availability: 0, itemPrice: null } })).toBe('sold_out');
-    expect(purchaseStatusOf({ code: 'ok', info: { availability: 1, itemPrice: null } })).toBe('sold_out');
-    expect(purchaseStatusOf({ code: 'not_found' })).toBe('not_found');
-    for (const code of ['busy', 'cooldown', 'rate_limited', 'unavailable', 'config_missing', 'error', 'skipped', 'no_item_code']) expect(purchaseStatusOf({ code })).toBe('unconfirmed');
-    expect(purchaseStatusOf(undefined)).toBe('unconfirmed');
+describe('保存済みの販売状況 → 購入できるか（楽天APIなし。確認期限は初期7日）', () => {
+  const NOW = Date.UTC(2026, 10, 27, 1);
+  const DAY = 86_400_000;
+  it('在庫あり（available）で7日以内だけ available。7日を超えたら stale（期限切れ）', () => {
+    expect(purchaseCheckOfStock({ status: 'available', checkedAt: NOW - 6.9 * DAY }, NOW, 7)).toEqual({ status: 'available', checkedAt: new Date(NOW - 6.9 * DAY).toISOString() });
+    expect(purchaseCheckOfStock({ status: 'available', checkedAt: NOW - 7 * DAY }, NOW, 7).status).toBe('available');
+    expect(purchaseCheckOfStock({ status: 'available', checkedAt: NOW - 7 * DAY - 1 }, NOW, 7).status).toBe('stale');
+    expect(purchaseCheckOfStock({ status: 'available', checkedAt: NOW - 10 * DAY }, NOW, 14).status).toBe('available');
+  });
+  it('在庫切れ・販売終了は sold_out、見つからないは not_found、不一致は mismatched（新しい結果でも除外）', () => {
+    expect(purchaseCheckOfStock({ status: 'unavailable', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('sold_out');
+    expect(purchaseCheckOfStock({ status: 'not_found', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('not_found');
+    expect(purchaseCheckOfStock({ status: 'mismatched', checkedAt: NOW - 1000 }, NOW, 7).status).toBe('mismatched');
+  });
+  it('販売状況の記録が無い・未来の日時は unconfirmed（不明。推測しない）', () => {
+    expect(purchaseCheckOfStock(undefined, NOW, 7)).toEqual({ status: 'unconfirmed', checkedAt: '' });
+    expect(purchaseCheckOfStock({ status: 'available', checkedAt: NOW + DAY }, NOW, 7).status).toBe('unconfirmed');
+  });
+  it('商品データの項目の読み取り: 形が正しいものだけ。価格の取得日時（priceFetchedAt）だけでは販売状況にしない', () => {
+    expect(storedStockOf({ stockStatus: 'available', stockCheckedAt: 5 })).toEqual({ status: 'available', checkedAt: 5 });
+    expect(storedStockOf({ stockStatus: 'maybe', stockCheckedAt: 5 })).toBeUndefined();
+    expect(storedStockOf({ stockStatus: 'available', stockCheckedAt: '5' })).toBeUndefined();
+    expect(storedStockOf({ stockStatus: 'available' })).toBeUndefined();
+    expect(storedStockOf({ priceFetchedAt: NOW } as never)).toBeUndefined();
+  });
+  it('同じ商品の結果は新しい方（在庫ありの古い結果より、新しい在庫切れを優先）', () => {
+    const old = { status: 'available' as const, checkedAt: 1 };
+    const neu = { status: 'unavailable' as const, checkedAt: 2 };
+    expect(newerStock(old, neu)).toBe(neu);
+    expect(newerStock(neu, old)).toBe(neu);
+    expect(newerStock(undefined, old)).toBe(old);
+  });
+  it('確認期限の設定（VIDEO_PURCHASE_MAX_AGE_DAYS）: 1〜30の整数。未設定・不正は7', () => {
+    expect(purchaseMaxAgeDays({})).toBe(7);
+    expect(purchaseMaxAgeDays({ VIDEO_PURCHASE_MAX_AGE_DAYS: '10' })).toBe(10);
+    for (const v of ['0', '31', '7.5', 'abc', ' ']) expect(purchaseMaxAgeDays({ VIDEO_PURCHASE_MAX_AGE_DAYS: v })).toBe(7);
+  });
+  it('除外の内訳の表示に不一致・期限切れも出す', () => {
+    expect(purchaseExcludedSummary([{ key: 'a', status: 'mismatched' }, { key: 'b', status: 'stale' }, { key: 'c', status: 'stale' }])).toBe('商品情報の不一致 1件・販売状況の確認が古い（期限切れ） 2件');
   });
 });
 
@@ -29,7 +60,7 @@ describe('selectWithPurchaseCheck（選ぶ → 確認 → 除いて選び直す�
     expect(r.picks).toEqual(['a', 'c', 'e']);
     expect(log).toEqual([['a', 'b', 'c'], ['d'], ['e']]);
     expect(r.excluded).toEqual([{ key: 'b', status: 'sold_out' }, { key: 'd', status: 'not_found' }]);
-    expect(purchaseExcludedSummary(r.excluded)).toBe('販売終了・在庫切れ 1件・リンク切れ・商品情報の不一致 1件');
+    expect(purchaseExcludedSummary(r.excluded)).toBe('販売終了・在庫切れ 1件・リンク切れ（楽天で見つからない） 1件');
   });
 
   it('確認の上限を超えた商品は確認せずに除外（unconfirmed）。足りなければ足りないまま（関係の無い商品で埋めない）', async () => {
