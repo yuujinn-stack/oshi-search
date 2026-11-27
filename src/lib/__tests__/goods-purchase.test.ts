@@ -63,3 +63,21 @@ describe('selectWithPurchaseCheck（選ぶ → 確認 → 除いて選び直す�
     expect(r.picks).toEqual([{ id: 'p1', keys: ['a'] }, { id: 'p3', keys: ['e', 'f'] }]);
   });
 });
+
+describe('紹介する商品の確定情報（siteProductManifestOf・diffSiteProductManifest）', () => {
+  it('推しグッズは商品ID・商品名・種類、ライブは販売形態の商品番号まで比べる。違えば内容を返す', async () => {
+    const { siteProductManifestOf, diffSiteProductManifest } = await import('@/lib/video-site-reel');
+    const goods = (titles: string[]) =>
+      ({ kind: 'group', name: 'M!LK', pagePath: '/groups/M!LK', goodsDiscovery: { picks: titles.map((t, i) => ({ id: `id${i}`, title: t, category: '写真集', url: `https://books.rakuten.co.jp/rb/${i}/` })), showProductImages: false, showPrice: false, prLabel: 'PR', layout: 'fullscreen', theme: 'pink' } }) as never;
+    const a = siteProductManifestOf('site_goods_discovery', goods(['A', 'B', 'C']))!;
+    expect(a.items.map((x) => x.title)).toEqual(['A', 'B', 'C']);
+    expect(diffSiteProductManifest(a, siteProductManifestOf('site_goods_discovery', goods(['A', 'B', 'C']))!)).toBeNull();
+    expect(diffSiteProductManifest(a, siteProductManifestOf('site_goods_discovery', goods(['A', 'X', 'C']))!)).toMatch(/2件目「B」→「X」/);
+    const live = (nums: string[]) =>
+      ({ kind: 'group', name: 'M!LK', pagePath: '/groups/M!LK', liveHistory: { picks: [{ id: 'p', title: 'LIVE', releaseDate: '2020-01-01', items: nums.map((n) => ({ format: 'DVD', edition: '通常盤', productNumber: n })) }], showProductImages: false, hidePrice: true, showPrice: false, prLabel: 'PR', layout: 'fullscreen' } }) as never;
+    const l = siteProductManifestOf('site_live_history', live(['2', '1']))!;
+    expect(l.items[0].productNumbers).toEqual(['1', '2']);
+    expect(diffSiteProductManifest(l, siteProductManifestOf('site_live_history', live(['1']))!)).toMatch(/販売形態/);
+    expect(siteProductManifestOf('site_person_search', live(['1']))).toBeNull();
+  });
+});

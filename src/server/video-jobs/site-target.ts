@@ -23,6 +23,8 @@ import {
   SITE_TEMPLATE_SPECS,
   allocateSiteSlots,
   buildSitePlan,
+  diffSiteProductManifest,
+  siteProductManifestOf,
   type LiveHistoryPick,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_LAYOUT,
@@ -48,7 +50,7 @@ import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-temp
 import { isVideoTargetName } from './sonkamo-target';
 import { VideoJobError } from './job-store';
 import { purchaseExcludedSummary, selectWithPurchaseCheck } from '@/lib/goods-pick/purchase';
-import { checkPurchasable, purchaseKeyOf } from './purchase-check';
+import { checkPurchasable, purchaseKeyOf, recheckSiteTargetPurchase } from './purchase-check';
 
 /** D案の購入可能かの確認（楽天API）の回数の上限（1回の対象の確認あたり。選び直しの分も含む。checkRakutenItems の1回の上限と同じ） */
 const LIVE_PURCHASE_MAX_CHECKS = 20;
@@ -349,6 +351,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
       edition: i.edition,
       ...(i.spec ? { spec: i.spec } : {}),
       ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
+      productNumber: i.productNumber,
     })),
     // 商品画像は使う設定で、楽天の画像の利用許諾を確認済み（unverified 以外）のときだけ（一覧ページの代表画像を元のサイズで）
     // imageOf: 代表画像がどの販売形態の画像か（一覧ページと同じ代表画像＝その盤の商品画像。画像と紹介する販売形態を一致させる）
@@ -433,11 +436,22 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     const label = `推しグッズ発見${target.goodsDiscovery?.picks.length ?? 0}選`;
     if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数が変わった場合は台本を作り直してください）。`, 400);
   }
+  // 紹介する商品の確定情報: 台本の生成時に確定した商品（画面から受け取った確定情報）と、いまサーバーで確かめた商品が同じでなければ止める
+  // （購入できなくなった等で商品が変わった台本でジョブを作らない。別の商品に自動で差し替えない）
+  const manifest = siteProductManifestOf(templateId, target);
+  if (manifest) {
+    if (!input.productManifest) throw new VideoJobError('紹介する商品の確定情報がありません。「台本を生成」で作り直してください。', 400);
+    const diff = diffSiteProductManifest(input.productManifest, manifest);
+    if (diff) {
+      throw new VideoJobError(`台本の生成後に紹介する商品が変わりました（${diff}）。販売状況が変わった可能性があります。別の商品には自動で差し替えません。「台本を生成」で作り直してください。`, 400);
+    }
+  }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);
   if (total > SITE_MAX_SECONDS + 1e-9) throw new VideoJobError(`台本が長すぎます（見積もり ${total.toFixed(1)}秒。${SITE_MAX_SECONDS}秒までです）。文を短くしてください。`, 400);
   return {
     ...input,
+    ...(manifest ? { productManifest: manifest } : {}),
     cta: { key: input.cta.key, text: cta.text },
     templateId,
     siteTarget: target,
@@ -477,11 +491,21 @@ export async function applySiteAudioSource(templateId: string, personName: strin
   }
   const raw = (source.templateInput ?? {}) as Partial<OshiSiteTemplateInput>;
   if (!raw.siteTarget || !Array.isArray(raw.segments) || raw.segments.length !== sourceInput.lines.length) throw new VideoJobError('元の動画のジョブに区間の情報がありません（作り直してください）。', 400);
+  // ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選: 音声は元のジョブの台本（確定した商品）を読んだもの。
+  // 確定情報と元のジョブの商品が同じことを確かめ、商品の販売状況を必ず問い合わせ直す（購入できなければ差し替えずに止める）
+  let siteTarget = raw.siteTarget;
+  const manifest = siteProductManifestOf(templateId, siteTarget);
+  if (manifest) {
+    if (!sourceInput.productManifest) throw new VideoJobError('元の動画のジョブに紹介する商品の確定情報がありません（台本を生成し直して作り直してください）。', 400);
+    const diff = diffSiteProductManifest(sourceInput.productManifest, manifest);
+    if (diff) throw new VideoJobError(`元の動画のジョブの商品と確定情報が合いません（${diff}）。作り直してください。`, 400);
+    siteTarget = await recheckSiteTargetPurchase(templateId, siteTarget);
+  }
   return {
     ...sourceInput,
     cta: raw.cta ?? sourceInput.cta,
     templateId,
-    siteTarget: raw.siteTarget,
+    siteTarget,
     segments: raw.segments,
     title: raw.title,
     links: raw.links,

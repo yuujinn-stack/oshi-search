@@ -61,8 +61,9 @@ export async function GET(req: NextRequest) {
       case 'goodsCandidates': {
         const target = q.get('target') === 'group' ? 'group' : 'person';
         if (!name) return NextResponse.json({ error: '人物・グループを選んでください' }, { status: 400 });
-        const { loadGoodsCandidates } = await import('@/server/video-jobs/goods-target');
-        const r = await loadGoodsCandidates(target, name, q.get('mode') === 'discovery' ? 'discovery' : 'pick');
+        const { loadGoodsCandidatesConfirmed } = await import('@/server/video-jobs/goods-target');
+        // 自動選定は購入できると確認できた商品だけ（楽天の公式APIで選んだ商品だけ確認。購入できない商品は候補からも外す）
+        const r = await loadGoodsCandidatesConfirmed(target, name, q.get('mode') === 'discovery' ? 'discovery' : 'pick');
         if (!r) return NextResponse.json({ error: `登録されていない人物・グループです: ${name}` }, { status: 404 });
         return NextResponse.json({ candidates: r.candidates, autoIds: r.auto.map((c) => c.id) });
       }

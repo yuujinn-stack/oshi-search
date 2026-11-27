@@ -52,6 +52,35 @@ async function personCandidates(name: string) {
  */
 export type GoodsMode = 'pick' | 'discovery';
 
+/** 自動選定を購入できると確認できた商品だけで行う（除外した商品を除いて選び直す）。確認の結果も返す */
+async function confirmedAutoPick(ranked: readonly GoodsPickCandidate[], discovery: boolean) {
+  const keyOf = (c: GoodsPickCandidate) => purchaseKeyOf(c.url, c.id);
+  const byKey = new Map<string, GoodsPickCandidate>();
+  for (const c of ranked) if (!byKey.has(keyOf(c))) byKey.set(keyOf(c), c);
+  return selectWithPurchaseCheck({
+    pick: (usable) => {
+      const ok = ranked.filter((c) => usable(keyOf(c)));
+      return discovery ? autoPickDiscovery(ok) : autoPickGoods(ok);
+    },
+    keysOf: (c) => [keyOf(c)],
+    check: (keys) => checkPurchasable(keys.map((k) => ({ key: k, title: byKey.get(k)?.title ?? '', url: byKey.get(k)?.url ?? '' }))),
+    maxChecks: GOODS_PURCHASE_MAX_CHECKS[discovery ? 'discovery' : 'pick'],
+  });
+}
+
+/**
+ * 管理画面の候補の読み込み: 自動選定（autoIds）は購入できると確認できた商品だけ（台本の生成で購入できない商品が選ばれていて止まらないように）。
+ * 購入できないと分かった商品は候補からも外す（手動でも選べない）。確認の結果はこのサーバーの処理の中で10分使い回す（台本の生成・ジョブ作成で同じ商品を問い合わせ直さない）
+ */
+export async function loadGoodsCandidatesConfirmed(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick') {
+  const loaded = await loadGoodsCandidates(kind, name, mode);
+  if (!loaded) return null;
+  const checked = await confirmedAutoPick(loaded.ranked, mode === 'discovery');
+  const gone = new Set(checked.excluded.filter((x) => x.status !== 'unconfirmed').map((x) => x.key));
+  const candidates = loaded.candidates.filter((c) => !gone.has(purchaseKeyOf(c.url, c.id)));
+  return { candidates, auto: checked.picks, excludedSummary: purchaseExcludedSummary(checked.excluded) };
+}
+
 export async function loadGoodsCandidates(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick'): Promise<{ candidates: GoodsPickCandidate[]; auto: GoodsPickCandidate[]; ranked: GoodsPickCandidate[] } | null> {
   let list: Awaited<ReturnType<typeof personCandidates>> = [];
   if (kind === 'person') {
@@ -117,16 +146,7 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
     }
     picks = manual;
   } else {
-    const ranked = loaded.ranked;
-    checked = await selectWithPurchaseCheck({
-      pick: (usable) => {
-        const ok = ranked.filter((c) => usable(keyOf(c)));
-        return discovery ? autoPickDiscovery(ok) : autoPickGoods(ok);
-      },
-      keysOf: (c) => [keyOf(c)],
-      check,
-      maxChecks: GOODS_PURCHASE_MAX_CHECKS[discovery ? 'discovery' : 'pick'],
-    });
+    checked = await confirmedAutoPick(loaded.ranked, discovery);
     picks = checked.picks;
   }
   const excludedNote = checked.excluded.length ? `。購入可能か確認して除外: ${purchaseExcludedSummary(checked.excluded)}` : '';

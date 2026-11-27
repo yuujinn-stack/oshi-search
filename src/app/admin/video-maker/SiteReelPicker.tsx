@@ -13,6 +13,7 @@ import {
   SITE_TEMPLATE_SPECS,
   buildSiteCaption,
   buildSitePlan,
+  siteProductManifestOf,
   checkSiteLines,
   defaultSiteCtaKey,
   estimateSiteSeconds,
@@ -61,8 +62,10 @@ export function sitePickReady(p: SitePick, templateId: string): boolean {
 }
 
 /** 管理画面からジョブに送る入力（ページのパス・区間等はサーバーが付ける） */
-export function siteTemplateInput(p: SitePick) {
-  return { version: 1, siteSelection: p.selection, cta: { key: p.cta }, lines: p.lines };
+export function siteTemplateInput(p: SitePick, templateId?: string) {
+  // 紹介する商品の確定情報（台本の生成時の商品。ジョブ作成時にサーバーで確かめ直し、違えば止める）
+  const productManifest = templateId ? siteProductManifestOf(templateId, p.target) : null;
+  return { version: 1, siteSelection: p.selection, cta: { key: p.cta }, lines: p.lines, ...(productManifest ? { productManifest } : {}) };
 }
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {

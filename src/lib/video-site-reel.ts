@@ -323,6 +323,8 @@ export interface GoodsPickItem {
   price?: number;
   /** 楽天の公式APIで購入できると確認した日時（ISO。ジョブ作成時。確認できない商品は紹介しない） */
   purchaseCheckedAt?: string;
+  /** 音声付きの生成前の最終確認で、購入できると確認した日時（ISO。音声付きのジョブだけ） */
+  purchaseRecheckedAt?: string;
 }
 
 export interface SiteGoodsPick {
@@ -349,6 +351,8 @@ export interface LiveHistoryItem {
   spec?: string;
   price?: number;
   priceDateLabel?: string;
+  /** 楽天ブックスの商品番号（購入できると確認した販売形態。動画の撮影で、一覧ページのこの販売形態の行だけを見せるのに使う） */
+  productNumber?: string;
 }
 
 /** 紹介する商品のまとまり（1公演=1つ。作品名・発売日・収録公演は公式サイトで確認済みの値。DVD・Blu-ray・盤違いは items にまとめる） */
@@ -372,6 +376,8 @@ export interface LiveHistoryPick {
   imageOf?: Pick<LiveHistoryItem, 'format' | 'edition'>;
   /** 楽天の公式APIで、items の販売形態すべてが購入できると確認した日時（ISO。ジョブ作成時。購入できない販売形態は items に入れない） */
   purchaseCheckedAt?: string;
+  /** 音声付きの生成前の最終確認で、items の販売形態すべてが購入できると確認した日時（ISO。音声付きのジョブだけ） */
+  purchaseRecheckedAt?: string;
 }
 
 export interface SiteLiveHistory {
@@ -386,6 +392,53 @@ export interface SiteLiveHistory {
   prLabel: string;
   /** レイアウト（LIVE_HISTORY_LAYOUT。画像の有無とは別） */
   layout: LiveHistoryLayout;
+}
+
+/**
+ * 紹介する商品の確定情報（ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選）。台本の生成時に確定し、ジョブの入力に台本と一緒に保存する。
+ * ジョブ作成時・音声付きの生成時にこの内容と違えば止める（別の商品に自動で差し替えない）。
+ * 推しグッズ: 商品ID・商品名・種類。ライブ: 公演ID・公演名・紹介する販売形態の楽天ブックスの商品番号
+ */
+export interface SiteProductManifestItem {
+  id: string;
+  title: string;
+  category: string;
+  productNumbers?: string[];
+}
+export interface SiteProductManifest {
+  templateId: string;
+  items: SiteProductManifestItem[];
+}
+
+export function siteProductManifestOf(templateId: string, target: SiteTarget | null | undefined): SiteProductManifest | null {
+  if (!target) return null;
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) {
+    const picks = target.liveHistory?.picks;
+    if (!picks) return null;
+    return { templateId, items: picks.map((p) => ({ id: p.id, title: p.title, category: 'ライブDVD・Blu-ray', productNumbers: p.items.map((i) => i.productNumber ?? '').sort() })) };
+  }
+  if (templateId === GOODS_PICK_TEMPLATE_ID || templateId === GOODS_DISCOVERY_TEMPLATE_ID) {
+    const g = templateId === GOODS_DISCOVERY_TEMPLATE_ID ? target.goodsDiscovery : target.goodsPick;
+    if (!g) return null;
+    return { templateId, items: g.picks.map((p) => ({ id: p.id, title: p.title, category: p.category })) };
+  }
+  return null;
+}
+
+const manifestKey = (m: SiteProductManifest) =>
+  JSON.stringify([m.templateId, m.items.map((i) => [i.id, i.title, i.category, [...(i.productNumbers ?? [])].sort()])]);
+
+/** 2つの確定情報が同じか（順番も含む）。違えば、違う商品の説明（管理画面のエラー用）を返す */
+export function diffSiteProductManifest(a: SiteProductManifest, b: SiteProductManifest): string | null {
+  if (manifestKey(a) === manifestKey(b)) return null;
+  if (a.items.length !== b.items.length) return `紹介する商品の数 ${a.items.length}件 → ${b.items.length}件`;
+  const out: string[] = [];
+  a.items.forEach((x, i) => {
+    const y = b.items[i];
+    if (x.id !== y.id || x.title !== y.title || x.category !== y.category) out.push(`${i + 1}件目「${x.title.slice(0, 30)}」→「${y.title.slice(0, 30)}」`);
+    else if (JSON.stringify([...(x.productNumbers ?? [])].sort()) !== JSON.stringify([...(y.productNumbers ?? [])].sort())) out.push(`${i + 1}件目「${x.title.slice(0, 30)}」の販売形態`);
+  });
+  return out.join('・') || 'テンプレートが違います';
 }
 
 const liveTitleKey = (title: string) => title.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -413,7 +466,13 @@ export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_
       title: e.title.trim(),
       releaseDate: e.releaseDate,
       ...(e.recorded ? { recorded: e.recorded } : {}),
-      items: e.items.map((i) => ({ format: i.format, edition: i.edition, ...(i.spec ? { spec: i.spec } : {}), ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}) })),
+      items: e.items.map((i) => ({
+        format: i.format,
+        edition: i.edition,
+        ...(i.spec ? { spec: i.spec } : {}),
+        ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
+        ...(i.productNumber ? { productNumber: i.productNumber } : {}),
+      })),
       ...(e.imageUrl && e.imageRights
         ? { imageUrl: e.imageUrl, imageRights: e.imageRights, ...(e.imageOf && e.items.some((i) => i.format === e.imageOf!.format && i.edition === e.imageOf!.edition) ? { imageOf: { format: e.imageOf.format, edition: e.imageOf.edition } } : {}) }
         : {}),
@@ -428,22 +487,32 @@ const SHURUI_KANA = ['', 'いっしゅるい', 'にしゅるい', 'さんしゅ�
 
 /**
  * 商品のまとまりの特徴（台本の1文。確認済みの情報だけ：盤・枚数・同梱物・形式・販売形態の数）。
- * 候補を順に試し、前の商品で使った種類は避ける（同じ文が続かないように）。usedKinds は呼ぶ側で更新する
+ * items は紹介する（購入できると確認した）販売形態だけ。文は items の内容と必ず一致させる:
+ *   - DVD と Blu-ray の両方があるときは、形式の文（「Blu-rayとDVD、N種類から選べる」「Blu-rayとDVDから選べる」）を先に使う
+ *   - 1形式で複数の販売形態は「{形式}、N種類から選べる」、1つだけのときだけ「{形式}の{盤}」（ほかの販売形態があるのに1つだけ言わない）
+ *   - 初回限定盤等の同梱物・枚数は、その販売形態が items にあるときだけ
+ * 候補を順に試し、前の商品で使った種類は避ける（同じ文が続かないように）。全部使っていれば最初の候補。usedKinds は呼ぶ側で更新する
  */
 export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items'>, usedKinds: ReadonlySet<string>): { kind: string; text: string; kana: string } {
   const items = pick.items;
   const special = items.filter((i) => i.edition !== '通常盤');
+  const fk = (f: LiveHistoryItem['format']) => (f === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい');
   const cands: Array<{ kind: string; text: string; kana: string }> = [];
+  const hasDvd = items.some((i) => i.format === 'DVD');
+  const hasBd = items.some((i) => i.format === 'Blu-ray');
+  if (hasDvd && hasBd) {
+    if (items.length >= 2 && items.length <= 8) cands.push({ kind: 'variety', text: `Blu-rayとDVD、${items.length}種類から選べる`, kana: `ぶるーれいとでぃーぶいでぃー、${SHURUI_KANA[items.length]}からえらべる` });
+    cands.push({ kind: 'formats', text: 'Blu-rayとDVDから選べる', kana: 'ぶるーれいとでぃーぶいでぃーからえらべる' });
+  }
   const photo = special.find((i) => /photo\s*book/i.test(i.spec ?? ''));
   if (photo) cands.push({ kind: 'photobook', text: `${photo.edition}はフォトブック付き`, kana: `${EDITION_KANA[photo.edition]}はふぉとぶっくつき` });
   const discs = special.map((i) => ({ i, n: Number(/(\d)枚組/.exec(i.spec ?? '')?.[1] ?? 0) })).filter((x) => x.n >= 2 && x.n <= 8).sort((a, b) => b.n - a.n)[0];
-  if (discs) cands.push({ kind: 'discs', text: `${discs.i.format}の${discs.i.edition}は${discs.n}枚組`, kana: `${discs.i.format === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい'}の${EDITION_KANA[discs.i.edition]}は${COUNT_KANA[discs.n]}まいぐみ` });
-  const hasDvd = items.some((i) => i.format === 'DVD');
-  const hasBd = items.some((i) => i.format === 'Blu-ray');
-  if (hasDvd && hasBd && items.length >= 2 && items.length <= 8) cands.push({ kind: 'variety', text: `Blu-rayとDVD、${items.length}種類から選べる`, kana: `ぶるーれいとでぃーぶいでぃー、${SHURUI_KANA[items.length]}からえらべる` });
-  else if (hasDvd && hasBd) cands.push({ kind: 'formats', text: 'Blu-rayとDVDから選べる', kana: 'ぶるーれいとでぃーぶいでぃーからえらべる' });
-  const single = items[0];
-  cands.push({ kind: 'single', text: `${single.format}の${single.edition}`, kana: `${single.format === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい'}の${EDITION_KANA[single.edition]}` });
+  if (discs) cands.push({ kind: 'discs', text: `${discs.i.format}の${discs.i.edition}は${discs.n}枚組`, kana: `${fk(discs.i.format)}の${EDITION_KANA[discs.i.edition]}は${COUNT_KANA[discs.n]}まいぐみ` });
+  if (!(hasDvd && hasBd) && items.length >= 2 && items.length <= 8) {
+    const f = items[0].format;
+    cands.push({ kind: 'variety', text: `${f}、${items.length}種類から選べる`, kana: `${fk(f)}、${SHURUI_KANA[items.length]}からえらべる` });
+  }
+  if (items.length === 1) cands.push({ kind: 'single', text: `${items[0].format}の${items[0].edition}`, kana: `${fk(items[0].format)}の${EDITION_KANA[items[0].edition]}` });
   return cands.find((c) => !usedKinds.has(c.kind)) ?? cands[0];
 }
 

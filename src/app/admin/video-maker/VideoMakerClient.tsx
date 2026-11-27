@@ -1022,7 +1022,7 @@ export default function VideoMakerClient({
       await fetchJson<{ jobs: VideoJob[] }>('/api/admin/video-jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ personNames: [sitePick.selection.name], templateId: template.templateId, narrationMode, ...snsBody, templateInput: siteTemplateInput(sitePick) }),
+        body: JSON.stringify({ personNames: [sitePick.selection.name], templateId: template.templateId, narrationMode, ...snsBody, templateInput: siteTemplateInput(sitePick, template.templateId) }),
       });
       setMessage({ kind: 'ok', text: `1件のジョブを登録しました（${template.name}・${sitePick.selection.name}）。Workerが推しサーチの画面を操作・撮影して生成します。` });
       setSitePick(EMPTY_SITE_PICK);
