@@ -321,6 +321,8 @@ export interface GoodsPickItem {
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
   /** 価格（価格を出す設定のときだけ） */
   price?: number;
+  /** 楽天の公式APIで購入できると確認した日時（ISO。ジョブ作成時。確認できない商品は紹介しない） */
+  purchaseCheckedAt?: string;
 }
 
 export interface SiteGoodsPick {
@@ -368,6 +370,8 @@ export interface LiveHistoryPick {
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
   /** 商品画像がどの販売形態の画像か（items のどれか。画像と紹介する販売形態を一致させるため。imageUrl があるときだけ） */
   imageOf?: Pick<LiveHistoryItem, 'format' | 'edition'>;
+  /** 楽天の公式APIで、items の販売形態すべてが購入できると確認した日時（ISO。ジョブ作成時。購入できない販売形態は items に入れない） */
+  purchaseCheckedAt?: string;
 }
 
 export interface SiteLiveHistory {
@@ -862,16 +866,13 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         const headKana = last ? 'さいごは、' : `${GOODS_ORDINAL_KANA[no]}は、`;
         const feat = narrated < GOODS_PICK_NARRATED_FEATURES ? goodsFeatureNarration(p.feature) : null;
         if (feat) narrated++;
-        // 読み上げが短すぎる商品（「最後は、書籍・雑誌」は1.2倍で約0.8秒＝画面2.8秒の後半が約1.9秒無音）だけ、B案と同じく確認できた名前を補う（GOODS_PICK_SPEECH）
-        const use = padGoodsLine(
-          { text: head, kana: headKana },
-          { text: `${feat ? `${feat.text}の` : ''}${p.category}`, kana: `${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}` },
-          goodsDiscoveryWhoOf(p, target),
-          !!p.member,
-          GOODS_PICK_SPEECH,
-          k,
-        );
-        drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
+        drafts.push({
+          key: steps[i],
+          label: p.title,
+          text: `${head}${feat ? `${feat.text}の` : ''}${p.category}`,
+          kana: `${headKana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`,
+          sub: p.category,
+        });
       });
       break;
     }
@@ -902,8 +903,13 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         // そのときだけ、確認できた名前（グループの作品はグループ名・メンバー個人の商品はそのメンバー・人物が対象の本人名入りは本人）を「〇〇の」で、
         // まだ短ければメンバー個人の商品は「メンバー〇〇の」で補う。目安（GOODS_DISCOVERY_SPEECH）に入った最初の文、
         // 入らなければ長すぎない（余白0.5秒以上）中で一番長い文を使う。推測の情報は足さない
+        const who = goodsDiscoveryWhoOf(p, target);
         const rest = { text: text.slice(heads[i].text.length), kana: kana.slice(heads[i].kana.length) };
-        const use = padGoodsLine(heads[i], rest, goodsDiscoveryWhoOf(p, target), !!p.member, GOODS_DISCOVERY_SPEECH, k);
+        const options = [{ text, kana }];
+        if (who) options.push({ text: `${heads[i].text}${who}の${rest.text}`, kana: `${heads[i].kana}${k(who)}の${rest.kana}` });
+        if (who && p.member) options.push({ text: `${heads[i].text}メンバー${who}の${rest.text}`, kana: `${heads[i].kana}めんばー${k(who)}の${rest.kana}` });
+        const fits = options.filter((o) => estimateSiteSeconds(o.kana) <= GOODS_DISCOVERY_SPEECH.max);
+        const use = fits.find((o) => estimateSiteSeconds(o.kana) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[fits.length - 1] ?? options[0];
         drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
       });
       break;
@@ -991,29 +997,6 @@ export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, cta
  * 推しグッズ発見3選の商品の読み上げの長さの目安（秒・1.2倍の見積もり）。商品の画面 3.6秒・声は0.15秒後から → 読み終わり後の余白 0.5〜1.0秒
  */
 export const GOODS_DISCOVERY_SPEECH = { min: 2.45, max: 2.95 } as const;
-/**
- * 推しグッズ5選の商品の読み上げの長さの目安（秒・1.2倍の見積もり）。商品の画面 2.8秒・声は0.15秒後から → 読み終わり後の余白 0.5〜1.0秒。
- * これより短い文だけ名前を補う（長い文・補うと長すぎる文はそのまま）
- */
-export const GOODS_PICK_SPEECH = { min: 1.65, max: 2.15 } as const;
-/**
- * 推しグッズ（A案・B案）の商品の読み上げ: 目安（range）より短いときだけ、確認できた名前を「〇〇の」で、まだ短ければメンバー個人の商品は「メンバー〇〇の」で補う。
- * 目安に入った最初の文、入らなければ長すぎない（max 以下）中で一番長い文。どれも長すぎれば元の文。推測の情報は足さない
- */
-export function padGoodsLine(
-  head: { text: string; kana: string },
-  rest: { text: string; kana: string },
-  who: string | null,
-  member: boolean,
-  range: { min: number; max: number },
-  kanaOf: (s: string) => string,
-): { text: string; kana: string } {
-  const options = [{ text: head.text + rest.text, kana: head.kana + rest.kana }];
-  if (who) options.push({ text: `${head.text}${who}の${rest.text}`, kana: `${head.kana}${kanaOf(who)}の${rest.kana}` });
-  if (who && member) options.push({ text: `${head.text}メンバー${who}の${rest.text}`, kana: `${head.kana}めんばー${kanaOf(who)}の${rest.kana}` });
-  const fits = options.filter((o) => estimateSiteSeconds(o.kana) <= range.max);
-  return fits.find((o) => estimateSiteSeconds(o.kana) >= range.min) ?? fits[fits.length - 1] ?? options[0];
-}
 /** 推しグッズ発見3選の読み上げで補う名前（確認できる関連だけ。無ければ null） */
 export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member'>, target: Pick<SiteTarget, 'kind' | 'name'>): string | null {
   if (p.member) return p.member;

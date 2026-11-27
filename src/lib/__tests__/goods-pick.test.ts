@@ -4,14 +4,12 @@ import { GOODS_PICK_MAX, autoPickGoods, goodsCandidateList, goodsCandidatesOf, g
 import { GOODS_CATEGORY_KANA, GOODS_CATEGORY_PRIORITY, goodsFeatureNarration } from '@/lib/goods-pick/labels';
 import {
   GOODS_PICK_CTA,
-  GOODS_PICK_SPEECH,
   SITE_MAX_SECONDS,
   SITE_TEMPLATE_IDS,
   SITE_TEMPLATE_SPECS,
   buildSiteCaption,
   buildSitePlan,
   defaultSiteCtaKey,
-  estimateSiteSeconds,
   isGoodsPickTemplateId,
   isSaleSiteTemplateId,
   siteCtaOf,
@@ -158,22 +156,6 @@ describe('テンプレート・台本', () => {
     const p3 = buildSitePlan({ templateId: 'site_goods_pick', target: target(3, 'group'), cta: 'goods', readings });
     expect(p3.ok && p3.lines[0].text).toBe('M!LK推し必見！チェックしたい推しグッズ3選！');
     expect(buildSitePlan({ templateId: 'site_goods_pick', target: target(2), cta: 'goods', readings }).ok).toBe(false);
-  });
-  it('読み上げが短すぎる商品だけ確認できた名前を補う（B案と同じ方法・GOODS_PICK_SPEECH）。長い文・関連が分からない商品はそのまま。画面の長さは同じ', () => {
-    const t = target(5);
-    const picks = t.goodsPick!.picks.map((p, i) => (i === 4 ? { ...p, relation: '本人名入り' as const } : i === 1 ? { ...p, relation: 'グループの作品' as const } : p));
-    const padded = { ...t, goodsPick: { ...t.goodsPick!, picks } };
-    const plan = buildSitePlan({ templateId: 'site_goods_pick', target: padded, cta: 'goods', readings });
-    const base = buildSitePlan({ templateId: 'site_goods_pick', target: t, cta: 'goods', readings });
-    if (!plan.ok || !base.ok) throw new Error('plan');
-    expect(plan.lines[5]).toMatchObject({ text: '最後は、佐野勇斗の書籍・雑誌', kana: 'さいごは、さのはやとのしょせき、ざっし' });
-    expect(estimateSiteSeconds(plan.lines[5].kana)).toBeGreaterThanOrEqual(GOODS_PICK_SPEECH.min);
-    expect(estimateSiteSeconds(plan.lines[5].kana)).toBeLessThanOrEqual(GOODS_PICK_SPEECH.max);
-    // 人物が対象のときグループの作品は名前を補わない（推測しない）。関連が無い商品もそのまま
-    expect(plan.lines[2].text).toBe('2つ目は、CD・アルバム');
-    expect(plan.lines.slice(1, 5).map((l) => l.text)).toEqual(base.lines.slice(1, 5).map((l) => l.text));
-    expect(plan.segments.map((s) => s.slotSeconds)).toEqual(base.segments.map((s) => s.slotSeconds));
-    expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
   });
   it('種類の読みはすべて定義済み', () => {
     for (const v of Object.values(GOODS_CATEGORY_KANA)) expect(v).toMatch(/^[ぁ-んー、]+$/);

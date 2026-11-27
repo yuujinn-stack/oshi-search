@@ -23,6 +23,7 @@ import {
   SITE_TEMPLATE_SPECS,
   allocateSiteSlots,
   buildSitePlan,
+  type LiveHistoryPick,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
@@ -46,6 +47,11 @@ import {
 import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-template-input';
 import { isVideoTargetName } from './sonkamo-target';
 import { VideoJobError } from './job-store';
+import { purchaseExcludedSummary, selectWithPurchaseCheck } from '@/lib/goods-pick/purchase';
+import { checkPurchasable, purchaseKeyOf } from './purchase-check';
+
+/** D案の購入可能かの確認（楽天API）の回数の上限（1回の対象の確認あたり。選び直しの分も含む。checkRakutenItems の1回の上限と同じ） */
+const LIVE_PURCHASE_MAX_CHECKS = 20;
 
 // サイト誘導リール（10種類）の対象。撮影するページのパスは公開サイトと同じ関数でDBの人物・グループ・作品・配信サービスから作る
 // （管理画面から送られたパスは使わない。再生成でも作り直す）。台本の区間（見出し・手順）もここで作り直し、画面で確認した台本と合うかを確かめる。
@@ -333,34 +339,51 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
   }
   const corner = await loadLiveCorner(target.kind, name, nowMs);
   // 商品のまとまり＝一覧ページの公演（掲載リスト×商品データ。商品番号で結び付いた盤だけ）。価格は表示する設定のときだけ入れる
-  const picks = corner
-    ? pickLiveHistory(
-        corner.entries.map((e) => ({
-          id: e.id,
-          title: e.title,
-          releaseDate: e.releaseDate,
-          ...(e.recorded ? { recorded: e.recorded } : {}),
-          items: e.items.map((i) => ({
-            format: i.format,
-            edition: i.edition,
-            ...(i.spec ? { spec: i.spec } : {}),
-            ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
-          })),
-          // 商品画像は使う設定で、楽天の画像の利用許諾を確認済み（unverified 以外）のときだけ（一覧ページの代表画像を元のサイズで）
-          // imageOf: 代表画像がどの販売形態の画像か（一覧ページと同じ代表画像＝その盤の商品画像。画像と紹介する販売形態を一致させる）
-          ...(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl)
-            ? {
-                imageUrl: liveVideoImageUrl(e.imageUrl)!,
-                imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
-                ...(() => {
-                  const it = e.items.find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
-                  return it ? { imageOf: { format: it.format, edition: it.edition } } : {};
-                })(),
-              }
-            : {}),
-        })),
-      )
-    : [];
+  const toPick = (e: LiveArchiveEntry, items: LiveArchiveEntry['items']): LiveHistoryPick => ({
+    id: e.id,
+    title: e.title,
+    releaseDate: e.releaseDate,
+    ...(e.recorded ? { recorded: e.recorded } : {}),
+    items: items.map((i) => ({
+      format: i.format,
+      edition: i.edition,
+      ...(i.spec ? { spec: i.spec } : {}),
+      ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
+    })),
+    // 商品画像は使う設定で、楽天の画像の利用許諾を確認済み（unverified 以外）のときだけ（一覧ページの代表画像を元のサイズで）
+    // imageOf: 代表画像がどの販売形態の画像か（一覧ページと同じ代表画像＝その盤の商品画像。画像と紹介する販売形態を一致させる）
+    // 代表画像の販売形態が購入できず除いた場合は画像を使わない
+    ...(() => {
+      if (!(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl))) return {};
+      const it = items.find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
+      if (!it) return {};
+      return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, edition: it.edition } };
+    })(),
+  });
+  // 購入可能かの確認: 紹介する公演の販売形態ごとに楽天の公式APIで確認し、購入できると確認できた販売形態だけを紹介する
+  // （販売終了・在庫切れ・リンク切れ・商品情報の不一致・確認できないものは除く。全部除いた公演は紹介しない＝次の公演から選び直す）
+  type Item = LiveArchiveEntry['items'][number];
+  const keyOfItem = (i: Item) => purchaseKeyOf(i.href, i.productId);
+  const itemByKey = new Map<string, { item: Item; title: string }>();
+  for (const e of corner?.entries ?? []) for (const i of e.items) if (!itemByKey.has(keyOfItem(i))) itemByKey.set(keyOfItem(i), { item: i, title: e.title });
+  const checked = corner
+    ? await selectWithPurchaseCheck({
+        pick: (usable) => {
+          const list = corner.entries.map((e) => ({ e, items: e.items.filter((i) => usable(keyOfItem(i))) })).filter((x) => x.items.length > 0);
+          return pickLiveHistory(list.map((x) => toPick(x.e, x.items))).map((p) => ({ pick: p, keys: list.find((x) => x.e.id === p.id)!.items.map(keyOfItem) }));
+        },
+        keysOf: (x) => x.keys,
+        check: (keys) => checkPurchasable(keys.map((k) => ({ key: k, title: itemByKey.get(k)?.title ?? '', url: itemByKey.get(k)?.item.href ?? '' }))),
+        maxChecks: LIVE_PURCHASE_MAX_CHECKS,
+      })
+    : null;
+  const picks: LiveHistoryPick[] = (checked?.picks ?? []).map((x) => ({
+    ...x.pick,
+    purchaseCheckedAt: x.keys.map((k) => checked!.results.get(k)!.checkedAt).sort().at(-1)!,
+  }));
+  if (corner && picks.length === 0 && checked && checked.excluded.length > 0) {
+    throw new VideoJobError(`${name}の過去のライブ映像は、いま購入できると確認できる商品がありません（${purchaseExcludedSummary(checked.excluded)}）。`, 400);
+  }
   if (!corner || picks.length === 0) {
     throw new VideoJobError(
       `${name}のページには過去のライブ映像のコーナーがありません（対象は過去のライブ映像特集のグループ ${LIVE_ARCHIVE_GROUPS.map((g) => g.groupName).join('・')} と、その現在のメンバーで、掲載中のライブ映像があるもの）。`,
