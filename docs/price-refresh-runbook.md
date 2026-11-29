@@ -131,7 +131,7 @@ COMMIT;
 
 1. **Environments → New environment「price-refresh」**：Deployment branches を `main` だけ。Environment secrets：
    `PRICE_REFRESH_DATABASE_URL`（1 の専用ユーザー）、`UPSTASH_REDIS_REST_URL`・`UPSTASH_REDIS_REST_TOKEN`（Vercel と同じ Upstash）、`RAKUTEN_APP_ID`・`RAKUTEN_ACCESS_KEY`・`RAKUTEN_AFFILIATE_ID`。**`OPENAI_API_KEY` は登録しない。**
-2. **Actions → Variables**：`PRICE_REFRESH_ENABLED` = `false`。小規模テストが2人とも成功するまで `true` にしない。`true` 以外のあいだは、schedule は何もせず、手動実行の `full`（全件）も実行できない（`dry-run` と `manual-test`〔人物2人まで〕だけ）。緊急停止のスイッチも兼ねる。
+2. **Actions → Variables → Repository variables**（リポジトリ変数。環境の変数ではない。ジョブの `if:` では環境の変数を使えないため）：`PRICE_REFRESH_ENABLED` = `false`。小規模テストが2人とも成功するまで `true` にしない。`true` 以外のあいだは、schedule は何もせず、手動実行の `full`（全件）も実行できない（`dry-run` と `manual-test`〔人物2人まで〕だけ）。緊急停止のスイッチも兼ねる。
 3. **安全性**：ワークフローは `workflow_dispatch`（書き込み権限のある人の手動実行）と、有効化後の `schedule`（既定ブランチのみ）だけで起動し、`pull_request` では起動しない。フォークからの PR には Secrets が渡されない。Secrets はログでマスクされる。ログは件数の要約だけ（ライブラリの詳細ログ・例外の内容は出さない）。外部 Action はコミットSHAで固定、checkout はトークンを保存しない、`permissions: contents: read`。
 
 ## 4. 本番での小規模テスト（まず1人、成功したら2人目）
@@ -160,7 +160,7 @@ COMMIT;
    既存の新規商品の発見（UTC 3時台）と重ならない時刻。1回の上限は env の schedule の既定値（人物30人・楽天API 400回・最短更新間隔3日・
    作業時間20分・コード指定60件）。時刻と上限は `src/lib/__tests__/price-refresh-workflow.test.ts` で固定している（変えるときはテストも直す）。
 2. 開始直前に全人物の `backup.ts export` と `snapshot.ts snapshot`（読み取りのみ）を取り、`backup.ts restore`（違いの表示だけ）で違いが0件であることを確認。
-3. main に反映後、変数 `PRICE_REFRESH_ENABLED` を `true`（これを設定するまで schedule は何もしない）。
+3. main に反映後、リポジトリ変数 `PRICE_REFRESH_ENABLED` を `true`（これを設定するまで schedule は何もしない）。
 4. 最初の数回はログの `status`・`stoppedBy`（1日4回の間は `max_api_calls` が通常。`rate_limited` が出たら原因を確認するまで頻度・上限を上げない）・`halt`・
    `priceReviews` と管理画面の未取り込みの件数を確認。最初に上限で止まった人物が、次の回に止まったカテゴリから続くことも確認。
 5. 毎日1回、`snapshot.ts compare` で価格以外の変更が無いことを確認。3日間安定し、Neon の CU時間の増え方が見込み（1日4回で月 +0〜8 CU時間）の範囲なら、
@@ -190,12 +190,12 @@ COMMIT;
 
 | 状況 | 操作 | 効果 |
 |---|---|---|
-| 定期実行を止める | 変数 `PRICE_REFRESH_ENABLED` を `false` | 次回以降の schedule は何もしない |
+| 定期実行を止める | リポジトリ変数 `PRICE_REFRESH_ENABLED` を `false` | 次回以降の schedule は何もしない |
 | 実行中のジョブを止める | Actions → 実行中の run → Cancel workflow | 保存済みのカテゴリ以外は不変。次回は続きから（ロックは最長約25分で自動解除） |
 | ワークフローごと止める | Actions → price-refresh → … → Disable workflow | 手動も含め起動しない |
 | DB への書き込みを即時に止める | Neon で `ALTER ROLE price_refresher NOLOGIN;` | 接続不可（サイトは別ユーザーなので影響なし） |
 | 自動停止したとき | `halt.ts status` で人物と理由を確認 → `snapshot.ts compare`・`backup.ts restore`（違いの表示）で原因を確認 → 必要なら `backup.ts restore --apply` → 問題が無ければ `PRICE_REFRESH_HALT_CLEAR_CONFIRM=yes ... halt.ts clear` | 印を消すまで手動・定期とも実行しない |
-| 再開 | 変数を `true`（Disable した場合は Enable） | 進み具合の続きから |
+| 再開 | リポジトリ変数を `true`（Disable した場合は Enable） | 進み具合の続きから |
 
 - 楽天APIの 503 等のエラー・通信エラー・保存の失敗が **3回続いたら**（人物をまたいでも数える。取得できたカテゴリ・商品があれば数え直す）その回を自動で終了し、原因（カテゴリと HTTP ステータス）と止まった位置（人物・カテゴリ）を記録する（ログの `stopDetail`、管理画面の「楽天のエラーで終えた位置」。Actions は失敗として通知）。失敗したカテゴリは次回もう一度取得する。
 - 楽天APIの 429 は、待ってから1回だけ再試行し、それでも 429 ならその回を自動で終了する。共通の停止（60秒以上）を記録し、価格更新は停止中は楽天へ送らない。既存の商品の自動更新・管理画面は従来どおりの間隔制御（共通の使用権は使わない）。
