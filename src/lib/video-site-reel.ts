@@ -11,6 +11,7 @@
 import { countFollowMora } from './video-follow-reel';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
+import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, goodsFeatureNarration, type GoodsCategory } from './goods-pick/labels';
 
 export const SITE_TEMPLATE_CATEGORY = 'site_referral' as const;
 export const SITE_CATEGORY_LABEL = 'サイト誘導';
@@ -31,9 +32,64 @@ export const SITE_TEMPLATE_IDS = [
   'site_bf_goods',
   'site_bf_live',
   'site_bf_shopping',
+  // 常設の「歴代ライブ映像紹介」（D案）。セール期間の制限なし（セールのリールには含めない）
+  'site_live_history',
+  // 常設の「推しグッズ5選」（A案）。セール期間の制限なし
+  'site_goods_pick',
+  // 常設の「推しグッズ発見3選」（B案）。セール期間の制限なし
+  'site_goods_discovery',
 ] as const;
 export type SiteTemplateId = (typeof SITE_TEMPLATE_IDS)[number];
 export const isSiteTemplateId = (id: unknown): id is SiteTemplateId => typeof id === 'string' && (SITE_TEMPLATE_IDS as readonly string[]).includes(id);
+
+/**
+ * 常設の「歴代ライブ映像紹介」（D案）。site_bf_live と同じ対象（過去のライブ映像特集のグループと、その現在のメンバー）で、
+ * 掲載中の公演を発売日の古い順に最大4公演紹介する。セール・割引の文言は使わない
+ */
+export const LIVE_HISTORY_TEMPLATE_ID = 'site_live_history' as const;
+export const isLiveHistoryTemplateId = (id: unknown): id is typeof LIVE_HISTORY_TEMPLATE_ID => id === LIVE_HISTORY_TEMPLATE_ID;
+/** 常設の「推しグッズ5選」（A案）。全画面レイアウト・画像の利用許諾・PR 表記は D案と共通 */
+export const GOODS_PICK_TEMPLATE_ID = 'site_goods_pick' as const;
+export const isGoodsPickTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMPLATE_ID => id === GOODS_PICK_TEMPLATE_ID;
+/** 常設の「推しグッズ発見3選」（B案）。商品の取得・まとめ・信頼性・公式性・管理画面の選択は A案と共通、選ぶ基準だけ別（goods-pick/discovery.ts） */
+export const GOODS_DISCOVERY_TEMPLATE_ID = 'site_goods_discovery' as const;
+export const isGoodsDiscoveryTemplateId = (id: unknown): id is typeof GOODS_DISCOVERY_TEMPLATE_ID => id === GOODS_DISCOVERY_TEMPLATE_ID;
+/** 推しグッズの商品紹介（A案・B案）。対象の選び方・商品の候補・管理画面の選択が同じ */
+export const isGoodsTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMPLATE_ID | typeof GOODS_DISCOVERY_TEMPLATE_ID => isGoodsPickTemplateId(id) || isGoodsDiscoveryTemplateId(id);
+/** 過去のライブ映像のコーナー（#live-archive）がある人物・グループを対象にするテンプレート（対象の選び方・確認が同じ） */
+export const usesLiveCornerTarget = (id: unknown): boolean => id === 'site_bf_goods' || id === 'site_bf_live' || id === LIVE_HISTORY_TEMPLATE_ID;
+/** 紹介する公演の最大数（掲載が少ないグループは実際の数。「歴代ライブ映像N選」の N） */
+export const LIVE_HISTORY_MAX_PICKS = 4;
+/** 動画（全編）と投稿文の先頭に入れる PR 表記 */
+export const LIVE_HISTORY_PR_LABEL = 'PR｜楽天アフィリエイト広告を含みます';
+/**
+ * 楽天の商品画像（ジャケット画像）を動画に使うか。動画への利用許諾を確認できるまでは false
+ * （false の間、Worker は商品画像を出さず、作品名・発売日・オリジナル背景で描画する）
+ */
+export const LIVE_HISTORY_SHOW_PRODUCT_IMAGES = false;
+/**
+ * 画像の利用許諾の区分。unverified = 未確認（動画に使わない）／display = そのまま表示してよい（加工しない）／
+ * edit = 表示と加工（拡大・ぼかしの背景）をしてよい。利用許諾のある画像と未確認の画像をこの値で区別する
+ */
+export type LiveImageRights = 'unverified' | 'display' | 'edit';
+/**
+ * 楽天の商品画像（ジャケット画像）の利用許諾。動画での利用・加工の許諾が未確認のため unverified（動画に使わない）。
+ * 許諾を確認できたら display（表示のみ）または edit（表示と背景のぼかし）にする。LIVE_HISTORY_SHOW_PRODUCT_IMAGES も true が必要
+ */
+export const LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS: LiveImageRights = 'unverified';
+/**
+ * 動画のレイアウト（商品画像の有無とは別の設定）。fullscreen = 全画面型（標準。画像が無い・許諾が未確認の商品は全画面型の代替デザイン）／
+ * card = 旧中央カード型（互換のため残す。通常は使わない）
+ */
+export type LiveHistoryLayout = 'fullscreen' | 'card';
+export const LIVE_HISTORY_LAYOUT: LiveHistoryLayout = 'fullscreen';
+/**
+ * 動画のカードに価格を出すか（初期値 false。将来 true にすると、取得日時が分かり古くない価格だけをカードに出す）。
+ * false の間は入力に価格を入れず、Worker は撮影時に価格を隠す
+ */
+export const LIVE_HISTORY_SHOW_PRICE = false;
+/** 撮影時に価格を隠す（Worker の撮影時だけ。推しサーチの通常の表示は変えない）。価格を出す設定のときは隠さない */
+export const LIVE_HISTORY_HIDE_PRICE = !LIVE_HISTORY_SHOW_PRICE;
 
 /** 期間限定セールのリール（A 推しグッズ紹介・B 過去ライブ映像・C 予算5,000円×お買い物診断）。セールの開催前・開催中だけ作れる */
 export const SALE_SITE_TEMPLATE_IDS = ['site_bf_goods', 'site_bf_live', 'site_bf_shopping'] as const;
@@ -57,11 +113,21 @@ export const SITE_TEMPLATE_STEPS = {
   site_bf_goods: ['intro', 'search', 'goods', 'live'],
   site_bf_live: ['intro', 'corner', 'list', 'discs'],
   site_bf_shopping: ['intro', 'entry', 'pick', 'answers', 'result'],
+  // 歴代ライブ映像紹介: 紹介する公演1つ=1区間（発売日の古い順。公演が4つ未満なら先頭からその数だけ）
+  site_live_history: ['first', 'second', 'third', 'fourth'],
+  // 推しグッズ5選: 商品1つ=1区間（3〜5件。選んだ順）
+  site_goods_pick: ['first', 'second', 'third', 'fourth', 'fifth'],
+  // 推しグッズ発見3選: 商品1つ=1区間（3件ちょうど）
+  site_goods_discovery: ['first', 'second', 'third'],
 } as const satisfies Record<SiteTemplateId, readonly string[]>;
 export type SiteStep = (typeof SITE_TEMPLATE_STEPS)[SiteTemplateId][number];
 
-export function siteStepsFor(templateId: SiteTemplateId, personCount = 3): readonly SiteStep[] {
-  if (templateId === 'site_three_person_search' && personCount === 2) return ['first', 'last'];
+/** count: B4 は人数、歴代ライブ映像紹介は紹介する公演の数（1〜4） */
+export function siteStepsFor(templateId: SiteTemplateId, count = 3): readonly SiteStep[] {
+  if (templateId === 'site_three_person_search' && count === 2) return ['first', 'last'];
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_live_history.slice(0, Math.min(LIVE_HISTORY_MAX_PICKS, Math.max(1, Math.floor(count))));
+  if (templateId === GOODS_PICK_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_goods_pick.slice(0, Math.min(GOODS_PICK_MAX, Math.max(1, Math.floor(count))));
+  if (templateId === GOODS_DISCOVERY_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_goods_discovery.slice(0, Math.min(GOODS_DISCOVERY_COUNT, Math.max(1, Math.floor(count))));
   return SITE_TEMPLATE_STEPS[templateId];
 }
 
@@ -98,15 +164,71 @@ export const SITE_TEMPLATE_SPECS: Record<SiteTemplateId, SiteTemplateSpec> = {
   site_bf_goods: { name: 'A ブラックフライデー × 推しグッズ紹介', hook: '楽天ブラックフライデーセールが始まります！', target: 'personOrGroup', feature: null, guide: 'トップページで名前を検索 → 人物・グループのページ → 関連商品 → 過去のライブ映像（DVD・Blu-ray）。過去のライブ映像のコーナーがある人物・グループ（過去のライブ映像特集の対象グループと、その現在のメンバー）だけ選べます。セール価格・割引率・ポイント還元率は台本に入れません。' },
   site_bf_live: { name: 'B 過去ライブ映像 × ブラックフライデー', hook: '推しを好きになる前のライブ、見たことある？', target: 'personOrGroup', feature: null, guide: '人物・グループのページの過去のライブ映像のコーナー → ライブ映像の一覧（スクロール）→ 公演のDVD・Blu-ray。推しサーチに掲載中のライブ映像・商品だけを撮影します（過去のライブ映像特集の対象グループと、その現在のメンバー）。' },
   site_bf_shopping: { name: 'C 予算5,000円 × 推し活お買い物診断', hook: 'ブラックフライデー、予算5,000円なら何を探す？', target: 'person', feature: '推し活お買い物診断', guide: '実際の推し活お買い物診断で、推し（人物1人）→ 用途 → 予算「5,000円まで」→ 診断結果。診断は人物を1人選ぶ方式のため、グループは選べません（グループ名を入れるとメンバーを選ぶ画面になります）。価格は楽天から取得した時点の表示で、購入は楽天の商品ページ（外部サイト）です。' },
+  site_live_history: { name: 'ライブDVD・Blu-ray紹介', hook: '{name}推し必見！ライブDVD・Blu-ray {n}選', target: 'personOrGroup', feature: null, guide: '推しサーチの過去のライブ映像特集に掲載中のライブDVD・Blu-rayを、公演ごとにまとめて発売日の古い順に最大4つ紹介します（同じ公演のDVD・Blu-ray・初回限定盤・通常盤は1つにまとめ、販売形態の違いをカードに並べます）。対象は特集のグループ（M!LK・Snow Man・SixTONES）と、その現在のメンバー。「N選」の N は実際に紹介する公演（商品のまとまり）の数で、DVD・Blu-ray の表記は実際の商品構成に合わせます。カードと台本は確認済みの情報（形式・盤・枚数・同梱物・収録公演）だけで、特典映像の内容は書きません。価格は表示しません（撮影時だけ隠します）。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
+  site_goods_pick: { name: '推しグッズ5選', hook: '{name}推し必見！チェックしたい推しグッズ{n}選', target: 'personOrGroup', feature: null, guide: '推しサーチに掲載中の関連商品（楽天）から3〜5件を1つずつ紹介します。自動選定は人物ページ・お買い物診断と同じ公開条件（中古・まとめ買い・公式を名乗る商品名・手作り品・楽天以外を除く）で、関連の強い順に種類（写真集・CD・ライブDVD/Blu-ray・グッズ・映像作品・書籍/雑誌）が偏らないように選びます。同じ商品・同じ公演の別の盤は1つだけ。候補が足りなくても関係の無い商品で埋めません。手動で選び直し・並び替えもできます。発売日・販売形態はライブ映像特集で確認できた商品だけ表示し、推測しません。価格は表示しません。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
+  site_goods_discovery: { name: '推しグッズ発見3選', hook: '{name}推し、これ全部知ってる？推しグッズ発見3選', target: 'personOrGroup', feature: null, guide: '推しサーチに掲載中の関連商品（楽天ブックス）から、見落としやすい商品を3件紹介します。商品の候補・同じ作品のまとめ・信頼性・公式性の確認は「推しグッズ5選」と同じで、選ぶ基準だけ違います（写真集・書籍/雑誌・出演作品の映像・確認できた特徴のある商品を先に、「推しグッズ5選」で自動選定される商品はできるだけ避ける）。関連の弱い商品・公式性を確認できない人物写真集やグッズは自動では選びません。3件に満たなければ作れません（関係の無い商品で埋めません）。手動で選び直し・並び替えもできます。「激レア」「入手困難」など確認できないことは書きません。価格は表示しません。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
 };
 
 export const SITE_CTA_OPTIONS = {
   profile: { text: 'あなたの推しも、プロフィールのリンクから検索してみてね！', kana: 'あなたのおしも、ぷろふぃーるのりんくからけんさくしてみてね！', title: 'あなたの推しも、\nプロフィールのリンクから\n検索してみてね！' },
   try: { text: '自分の推しでも試してみてね。推しサーチはプロフィールから！', kana: 'じぶんのおしでもためしてみてね。おしさーちはぷろふぃーるから！', title: '自分の推しでも\n試してみてね。\n推しサーチはプロフィールから！' },
 } as const;
-/** profile / try = サイト誘導リールの締め（選べる）。sale = 期間限定セールのリールの締め（セールの設定の文。選べない） */
-export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale';
-export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale';
+/**
+ * ライブDVD・Blu-ray紹介の締め（固定の文。選べない。DVD・Blu-ray の表記だけ実際の商品構成に合わせる）。
+ * Instagram 版の締めの画面: 大きな文字「気になった{形式}は／推しサーチで商品・購入先を／チェック！」の下に誘導「プロフィールのリンクから／チェック！」。
+ * 読み上げ・字幕は短い「気になった{形式}は、推しサーチでチェック！」（画面と同じ意味の要約。24秒に収めるため）。
+ * TikTok 版は既存の SNS 後処理で締めの区間ごと検索窓CTA「推しサーチで検索！」に差し替わる
+ */
+export const LIVE_HISTORY_CTA_SUB = 'プロフィールのリンクから\nチェック！';
+/** 推しグッズ5選の締め（固定の文）。Instagram の画面は大きな文字＋誘導「プロフィールのリンクから／チェック！」。TikTok 版は既存の検索窓CTA */
+export const GOODS_PICK_CTA: SiteCtaText = {
+  text: '気になる推しグッズは、推しサーチでまとめてチェック！',
+  kana: 'きになるおしぐっずは、おしさーちでまとめてちぇっく！',
+  title: '気になる推しグッズは\n推しサーチで\nまとめてチェック！',
+  sub: LIVE_HISTORY_CTA_SUB,
+};
+/**
+ * 推しグッズ発見3選の締め（固定の文）。Instagram の画面は大きな文字「知らなかった推しグッズは／あった？／他のグッズもまとめてチェック！」＋
+ * 誘導「プロフィールのリンクから／チェック！」。TikTok 版は既存の検索窓CTA「推しサーチで検索！」
+ */
+export const GOODS_DISCOVERY_CTA: SiteCtaText = {
+  text: '知らなかった推しグッズはあった？他のグッズもまとめてチェック！',
+  kana: 'しらなかったおしぐっずはあった？ほかのぐっずもまとめてちぇっく！',
+  title: '知らなかった推しグッズは\nあった？\n他のグッズもまとめてチェック！',
+  sub: LIVE_HISTORY_CTA_SUB,
+};
+export function liveHistoryCta(formats: LiveFormatsLabel = LIVE_FORMATS_BOTH): SiteCtaText {
+  return {
+    text: `気になった${formats.text}は、推しサーチでチェック！`,
+    kana: `きになった${formats.kana}は、おしさーちでちぇっく！`,
+    title: `気になった${formats.text}は\n推しサーチで商品・購入先を\nチェック！`,
+    sub: LIVE_HISTORY_CTA_SUB,
+  };
+}
+/** DVD・Blu-ray の表記（実際の商品構成に合わせる） */
+export type LiveFormatsLabel = { text: string; kana: string; formats: Array<'DVD' | 'Blu-ray'> };
+export const LIVE_FORMATS_BOTH: LiveFormatsLabel = { text: 'DVD・Blu-ray', kana: 'でぃーぶいでぃー、ぶるーれい', formats: ['DVD', 'Blu-ray'] };
+/** 紹介する商品にある形式から「DVD・Blu-ray」「DVD」「Blu-ray」を決める（商品が無いときは両方の表記） */
+export function liveFormatsLabel(picks: ReadonlyArray<Pick<LiveHistoryPick, 'items'>>): LiveFormatsLabel {
+  const has = (f: 'DVD' | 'Blu-ray') => picks.some((p) => (p.items ?? []).some((i) => i.format === f));
+  if (has('DVD') && !has('Blu-ray')) return { text: 'DVD', kana: 'でぃーぶいでぃー', formats: ['DVD'] };
+  if (has('Blu-ray') && !has('DVD')) return { text: 'Blu-ray', kana: 'ぶるーれい', formats: ['Blu-ray'] };
+  return LIVE_FORMATS_BOTH;
+}
+/**
+ * profile / try = サイト誘導リールの締め（選べる）。sale = 期間限定セールのリールの締め（セールの設定の文。選べない）。
+ * live = 歴代ライブ映像紹介の締め（LIVE_HISTORY_CTA。選べない）
+ */
+export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale' | 'live' | 'goods' | 'discovery';
+export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale' || v === 'live' || v === 'goods' || v === 'discovery';
+/** テンプレートの既定の締めの種類（セール・歴代ライブ映像紹介は固定。それ以外は基本の profile） */
+export function defaultSiteCtaKey(templateId: string): SiteCtaKey {
+  if (isSaleSiteTemplateId(templateId)) return 'sale';
+  if (isLiveHistoryTemplateId(templateId)) return 'live';
+  if (isGoodsPickTemplateId(templateId)) return 'goods';
+  if (isGoodsDiscoveryTemplateId(templateId)) return 'discovery';
+  return 'profile';
+}
 
 export interface SiteCtaText {
   text: string;
@@ -119,13 +241,16 @@ export interface SiteCtaText {
 const SALE_CTA_KIND: Record<SaleSiteTemplateId, 'goods' | 'live' | 'shopping'> = { site_bf_goods: 'goods', site_bf_live: 'live', site_bf_shopping: 'shopping' };
 
 /** テンプレートの締めの言葉。セールのリールはセールの設定の文だけ（profile/try は使わない）。合わないときは null */
-export function siteCtaOf(templateId: SiteTemplateId, key: SiteCtaKey, sale?: Pick<SaleVideoState, 'id'> | null): SiteCtaText | null {
+export function siteCtaOf(templateId: SiteTemplateId, key: SiteCtaKey, sale?: Pick<SaleVideoState, 'id'> | null, liveHistory?: Pick<SiteLiveHistory, 'picks'> | null): SiteCtaText | null {
   if (isSaleSiteTemplateId(templateId)) {
     if (key !== 'sale' || !sale) return null;
     const c = saleVideoConfigOf(sale.id);
     return c ? c.cta[SALE_CTA_KIND[templateId]] : null;
   }
-  return key === 'sale' ? null : SITE_CTA_OPTIONS[key];
+  if (isLiveHistoryTemplateId(templateId)) return key === 'live' ? liveHistoryCta(liveFormatsLabel(liveHistory?.picks ?? [])) : null;
+  if (isGoodsPickTemplateId(templateId)) return key === 'goods' ? GOODS_PICK_CTA : null;
+  if (isGoodsDiscoveryTemplateId(templateId)) return key === 'discovery' ? GOODS_DISCOVERY_CTA : null;
+  return key === 'sale' || key === 'live' || key === 'goods' || key === 'discovery' ? null : SITE_CTA_OPTIONS[key];
 }
 
 /** 推し活お買い物診断の選択肢（サイトの表示文言。src/lib/oshi-shopping/params.ts と同じ値。読みはここで決める） */
@@ -163,6 +288,283 @@ export interface SiteTarget {
   sale?: SaleVideoState | null;
   /** 期間限定セールのリール A・B: 過去のライブ映像のコーナー（対象のページの #live-archive）と一覧ページ */
   live?: { groupName: string; listPath: string; performances: number } | null;
+  /** 歴代ライブ映像紹介: 紹介する公演（発売日の古い順・重複なし・最大4）と見せ方の設定（サーバーがジョブ作成時に決める） */
+  liveHistory?: SiteLiveHistory | null;
+  /** 推しグッズ5選: 紹介する商品（3〜5件・選んだ順）と見せ方の設定（サーバーがジョブ作成時に決める） */
+  goodsPick?: SiteGoodsPick | null;
+  /** 推しグッズ発見3選: 紹介する商品（3件・選んだ順）と見せ方の設定（形は goodsPick と同じ。theme='pink'） */
+  goodsDiscovery?: SiteGoodsPick | null;
+}
+
+/**
+ * 推しグッズ5選で紹介する商品1つ。推しサーチに保存済みの関連商品（楽天）から選んだもの。取得できない情報は持たない（推測で補わない）
+ */
+export interface GoodsPickItem {
+  /** 推しサーチの商品ID */
+  id: string;
+  title: string;
+  category: GoodsCategory;
+  /** 商品ページ（楽天。アフィリエイトURLがあればそれ） */
+  url: string;
+  /** 発売日 YYYY-MM-DD（ライブ映像特集の掲載リストで確認できた場合だけ） */
+  releaseDate?: string;
+  /** 販売形態（ライブ映像特集の掲載リストの盤。確認できた場合だけ） */
+  edition?: string;
+  /** 関連の種類（人物ページと同じ並び順の判定で分かる場合だけ） */
+  relation?: '本人名入り' | '期別の作品' | 'グループの作品';
+  /** 商品名に明示された特徴（初回盤A・DVD4枚組・フォトブック付き 等。確認できた場合だけ。推測しない） */
+  feature?: string;
+  /** グループが対象のときのメンバー個人の商品の、そのメンバー（推しグッズ発見3選の読み上げで使う。Worker は使わない） */
+  member?: string;
+  /** 商品画像（利用許諾を確認できた画像だけ。区分と一緒に入れる） */
+  imageUrl?: string;
+  imageRights?: Exclude<LiveImageRights, 'unverified'>;
+  /** 価格（価格を出す設定のときだけ） */
+  price?: number;
+  /** 楽天の公式APIで購入できると確認した日時（ISO。ジョブ作成時。確認できない商品は紹介しない） */
+  purchaseCheckedAt?: string;
+  /** 音声付きの生成前の最終確認で、購入できると確認した日時（ISO。音声付きのジョブだけ） */
+  purchaseRecheckedAt?: string;
+}
+
+export interface SiteGoodsPick {
+  picks: GoodsPickItem[];
+  /** 商品画像を使うか（LIVE_HISTORY_SHOW_PRODUCT_IMAGES と同じ設定を共通で使う） */
+  showProductImages: boolean;
+  /** 価格を出すか（初期値 false） */
+  showPrice: boolean;
+  /** 動画の全編に出す PR 表記（D案と同じ） */
+  prLabel: string;
+  /** レイアウト（D案と同じ全画面型。画像が無い商品は全画面型の代替デザイン） */
+  layout: LiveHistoryLayout;
+  /** 配色（省略時は A案のラベンダー系。推しグッズ発見3選は 'pink'＝淡いピンク系） */
+  theme?: 'pink';
+}
+
+/**
+ * 公演の商品（販売形態）1つ。過去のライブ映像特集の掲載リストの盤のうち、推しサーチの商品データ（楽天ブックス）と商品番号で結び付いたものだけ。
+ * 形式・盤・枚数や同梱物（spec）は楽天ブックスの商品名に明記された内容。価格は LIVE_HISTORY_SHOW_PRICE が true のときだけ入れる
+ */
+export interface LiveHistoryItem {
+  format: 'DVD' | 'Blu-ray';
+  edition: '初回盤' | '初回限定盤' | '通常盤';
+  spec?: string;
+  price?: number;
+  priceDateLabel?: string;
+  /** 楽天ブックスの商品番号（購入できると確認した販売形態。動画の撮影で、一覧ページのこの販売形態の行だけを見せるのに使う） */
+  productNumber?: string;
+}
+
+/** 紹介する商品のまとまり（1公演=1つ。作品名・発売日・収録公演は公式サイトで確認済みの値。DVD・Blu-ray・盤違いは items にまとめる） */
+export interface LiveHistoryPick {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  releaseDate: string;
+  /** 収録公演（公式で確認できた場合だけ） */
+  recorded?: string;
+  /** 販売形態（盤ごと。推しサーチに掲載中の商品だけ） */
+  items: LiveHistoryItem[];
+  /**
+   * 商品画像（楽天ブックスのジャケット画像の元のサイズの URL）。LIVE_HISTORY_SHOW_PRODUCT_IMAGES が true のときだけ入れる。
+   * 一覧ページと同じ代表画像（通常盤を優先。初回盤の画像は特典の写り込みが多いため）
+   */
+  imageUrl?: string;
+  /** 商品画像の利用許諾（display = 表示のみ・edit = 表示と加工。imageUrl があるときは必ず入れる。unverified の画像は入れない） */
+  imageRights?: Exclude<LiveImageRights, 'unverified'>;
+  /** 商品画像がどの販売形態の画像か（items のどれか。画像と紹介する販売形態を一致させるため。imageUrl があるときだけ） */
+  imageOf?: Pick<LiveHistoryItem, 'format' | 'edition'>;
+  /** 楽天の公式APIで、items の販売形態すべてが購入できると確認した日時（ISO。ジョブ作成時。購入できない販売形態は items に入れない） */
+  purchaseCheckedAt?: string;
+  /** 音声付きの生成前の最終確認で、items の販売形態すべてが購入できると確認した日時（ISO。音声付きのジョブだけ） */
+  purchaseRecheckedAt?: string;
+}
+
+export interface SiteLiveHistory {
+  picks: LiveHistoryPick[];
+  /** 楽天の商品画像を使うか（LIVE_HISTORY_SHOW_PRODUCT_IMAGES） */
+  showProductImages: boolean;
+  /** 撮影時に価格を隠すか（LIVE_HISTORY_HIDE_PRICE） */
+  hidePrice: boolean;
+  /** カードに価格を出すか（LIVE_HISTORY_SHOW_PRICE。false の間は items に価格を入れない） */
+  showPrice: boolean;
+  /** 動画の全編に出す PR 表記 */
+  prLabel: string;
+  /** レイアウト（LIVE_HISTORY_LAYOUT。画像の有無とは別） */
+  layout: LiveHistoryLayout;
+}
+
+/**
+ * 紹介する商品の確定情報（ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選）。台本の生成時に確定し、ジョブの入力に台本と一緒に保存する。
+ * ジョブ作成時・音声付きの生成時にこの内容と違えば止める（別の商品に自動で差し替えない）。
+ * 推しグッズ: 商品ID・商品名・種類。ライブ: 公演ID・公演名・紹介する販売形態の楽天ブックスの商品番号
+ */
+export interface SiteProductManifestItem {
+  id: string;
+  title: string;
+  category: string;
+  productNumbers?: string[];
+}
+export interface SiteProductManifest {
+  templateId: string;
+  items: SiteProductManifestItem[];
+}
+
+export function siteProductManifestOf(templateId: string, target: SiteTarget | null | undefined): SiteProductManifest | null {
+  if (!target) return null;
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) {
+    const picks = target.liveHistory?.picks;
+    if (!picks) return null;
+    return { templateId, items: picks.map((p) => ({ id: p.id, title: p.title, category: 'ライブDVD・Blu-ray', productNumbers: p.items.map((i) => i.productNumber ?? '').sort() })) };
+  }
+  if (templateId === GOODS_PICK_TEMPLATE_ID || templateId === GOODS_DISCOVERY_TEMPLATE_ID) {
+    const g = templateId === GOODS_DISCOVERY_TEMPLATE_ID ? target.goodsDiscovery : target.goodsPick;
+    if (!g) return null;
+    return { templateId, items: g.picks.map((p) => ({ id: p.id, title: p.title, category: p.category })) };
+  }
+  return null;
+}
+
+const manifestKey = (m: SiteProductManifest) =>
+  JSON.stringify([m.templateId, m.items.map((i) => [i.id, i.title, i.category, [...(i.productNumbers ?? [])].sort()])]);
+
+/** 2つの確定情報が同じか（順番も含む）。違えば、違う商品の説明（管理画面のエラー用）を返す */
+export function diffSiteProductManifest(a: SiteProductManifest, b: SiteProductManifest): string | null {
+  if (manifestKey(a) === manifestKey(b)) return null;
+  if (a.items.length !== b.items.length) return `紹介する商品の数 ${a.items.length}件 → ${b.items.length}件`;
+  const out: string[] = [];
+  a.items.forEach((x, i) => {
+    const y = b.items[i];
+    if (x.id !== y.id || x.title !== y.title || x.category !== y.category) out.push(`${i + 1}件目「${x.title.slice(0, 30)}」→「${y.title.slice(0, 30)}」`);
+    else if (JSON.stringify([...(x.productNumbers ?? [])].sort()) !== JSON.stringify([...(y.productNumbers ?? [])].sort())) out.push(`${i + 1}件目「${x.title.slice(0, 30)}」の販売形態`);
+  });
+  return out.join('・') || 'テンプレートが違います';
+}
+
+const liveTitleKey = (title: string) => title.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * 紹介する公演を選ぶ: 発売日の古い順（同じ日は id 順）に、同じ公演（同じ id・同じ公演名）を1回だけ、最大 max 公演。
+ * 入力は過去のライブ映像特集の公演（1公演=1件。DVD・Blu-ray・盤違いは公演の中の商品）。発売日が不正なものは使わない
+ */
+export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_HISTORY_MAX_PICKS): LiveHistoryPick[] {
+  const sorted = entries
+    .filter((e) => typeof e.id === 'string' && e.id && typeof e.title === 'string' && e.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(e.releaseDate) && (e.items ?? []).length > 0)
+    .slice()
+    .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.id.localeCompare(b.id));
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  const picks: LiveHistoryPick[] = [];
+  for (const e of sorted) {
+    if (picks.length >= max) break;
+    const tk = liveTitleKey(e.title);
+    if (ids.has(e.id) || titles.has(tk)) continue;
+    ids.add(e.id);
+    titles.add(tk);
+    picks.push({
+      id: e.id,
+      title: e.title.trim(),
+      releaseDate: e.releaseDate,
+      ...(e.recorded ? { recorded: e.recorded } : {}),
+      items: e.items.map((i) => ({
+        format: i.format,
+        edition: i.edition,
+        ...(i.spec ? { spec: i.spec } : {}),
+        ...(i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
+        ...(i.productNumber ? { productNumber: i.productNumber } : {}),
+      })),
+      ...(e.imageUrl && e.imageRights
+        ? { imageUrl: e.imageUrl, imageRights: e.imageRights, ...(e.imageOf && e.items.some((i) => i.format === e.imageOf!.format && i.edition === e.imageOf!.edition) ? { imageOf: { format: e.imageOf.format, edition: e.imageOf.edition } } : {}) }
+        : {}),
+    });
+  }
+  return picks;
+}
+
+const EDITION_KANA: Record<LiveHistoryItem['edition'], string> = { 初回盤: 'しょかいばん', 初回限定盤: 'しょかいげんていばん', 通常盤: 'つうじょうばん' };
+const COUNT_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち'];
+const SHURUI_KANA = ['', 'いっしゅるい', 'にしゅるい', 'さんしゅるい', 'よんしゅるい', 'ごしゅるい', 'ろくしゅるい', 'ななしゅるい', 'はっしゅるい'];
+
+/**
+ * 商品のまとまりの特徴（台本の1文。確認済みの情報だけ：盤・枚数・同梱物・形式・販売形態の数）。
+ * items は紹介する（購入できると確認した）販売形態だけ。文は items の内容と必ず一致させる:
+ *   - DVD と Blu-ray の両方があるときは、形式の文（「Blu-rayとDVD、N種類から選べる」「Blu-rayとDVDから選べる」）を先に使う
+ *   - 1形式で複数の販売形態は「{形式}、N種類から選べる」、1つだけのときだけ「{形式}の{盤}」（ほかの販売形態があるのに1つだけ言わない）
+ *   - 初回限定盤等の同梱物・枚数は、その販売形態が items にあるときだけ
+ * 候補を順に試し、前の商品で使った種類は避ける（同じ文が続かないように）。全部使っていれば最初の候補。usedKinds は呼ぶ側で更新する
+ */
+export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items'>, usedKinds: ReadonlySet<string>): { kind: string; text: string; kana: string } {
+  const items = pick.items;
+  const special = items.filter((i) => i.edition !== '通常盤');
+  const fk = (f: LiveHistoryItem['format']) => (f === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい');
+  const cands: Array<{ kind: string; text: string; kana: string }> = [];
+  const hasDvd = items.some((i) => i.format === 'DVD');
+  const hasBd = items.some((i) => i.format === 'Blu-ray');
+  if (hasDvd && hasBd) {
+    if (items.length >= 2 && items.length <= 8) cands.push({ kind: 'variety', text: `Blu-rayとDVD、${items.length}種類から選べる`, kana: `ぶるーれいとでぃーぶいでぃー、${SHURUI_KANA[items.length]}からえらべる` });
+    cands.push({ kind: 'formats', text: 'Blu-rayとDVDから選べる', kana: 'ぶるーれいとでぃーぶいでぃーからえらべる' });
+  }
+  const photo = special.find((i) => /photo\s*book/i.test(i.spec ?? ''));
+  if (photo) cands.push({ kind: 'photobook', text: `${photo.edition}はフォトブック付き`, kana: `${EDITION_KANA[photo.edition]}はふぉとぶっくつき` });
+  const discs = special.map((i) => ({ i, n: Number(/(\d)枚組/.exec(i.spec ?? '')?.[1] ?? 0) })).filter((x) => x.n >= 2 && x.n <= 8).sort((a, b) => b.n - a.n)[0];
+  if (discs) cands.push({ kind: 'discs', text: `${discs.i.format}の${discs.i.edition}は${discs.n}枚組`, kana: `${fk(discs.i.format)}の${EDITION_KANA[discs.i.edition]}は${COUNT_KANA[discs.n]}まいぐみ` });
+  if (!(hasDvd && hasBd) && items.length >= 2 && items.length <= 8) {
+    const f = items[0].format;
+    cands.push({ kind: 'variety', text: `${f}、${items.length}種類から選べる`, kana: `${fk(f)}、${SHURUI_KANA[items.length]}からえらべる` });
+  }
+  if (items.length === 1) cands.push({ kind: 'single', text: `${items[0].format}の${items[0].edition}`, kana: `${fk(items[0].format)}の${EDITION_KANA[items[0].edition]}` });
+  return cands.find((c) => !usedKinds.has(c.kind)) ?? cands[0];
+}
+
+/**
+ * 動画に使う商品画像の URL（楽天の画像サーバーの https の URL だけ。?_ex=200x200 等のサイズ指定を外して元のサイズにする）。
+ * 使えない URL は null（推測で別の画像にしない）
+ */
+export function liveVideoImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !/^(thumbnail\.image|image)\.rakuten\.co\.jp$/.test(u.hostname)) return null;
+  u.search = '';
+  return u.toString();
+}
+
+/** カードの「01/03」 */
+export const liveOrderLabel = (no: number, total: number) => `${String(no).padStart(2, '0')}/${String(total).padStart(2, '0')}`;
+
+/** カードに並べる販売形態の1行（例「Blu-ray 初回限定盤（2枚組・Photobook付き）」。サイトの一覧ページと同じ表記） */
+export const liveItemLabel = (i: Pick<LiveHistoryItem, 'format' | 'edition' | 'spec'>) => `${i.format} ${i.edition}${i.spec ? `（${i.spec}）` : ''}`;
+
+const KANA_DIGITS = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+/** 「〇年」の一の位（4年=よねん・9年=くねん） */
+const KANA_NEN_ONES = ['', 'いち', 'に', 'さん', 'よ', 'ご', 'ろく', 'なな', 'はち', 'く'];
+
+/** 発売年の読み（2000〜2099年のみ。例 2023 → にせんにじゅうさんねん）。範囲外は null（読みを推測しない） */
+export function liveYearKana(year: number): string | null {
+  if (!Number.isInteger(year) || year < 2000 || year > 2099) return null;
+  const r = year - 2000;
+  const t = Math.floor(r / 10);
+  const o = r % 10;
+  const tens = t === 0 ? '' : t === 1 ? 'じゅう' : `${KANA_DIGITS[t]}じゅう`;
+  return `にせん${tens}${KANA_NEN_ONES[o]}ねん`;
+}
+
+/** 「N本目」の読み（1〜4） */
+const LIVE_ORDINAL_KANA = ['', 'いっぽんめ', 'にほんめ', 'さんぼんめ', 'よんほんめ'];
+/** 「N選」の読み（1〜4） */
+const LIVE_SEN_KANA = ['', 'いっせん', 'にせん', 'さんせん', 'よんせん'];
+/** 推しグッズ5選の「N選」「Nつ目」の読み（1〜5） */
+const GOODS_SEN_KANA = ['', 'いっせん', 'にせん', 'さんせん', 'よんせん', 'ごせん'];
+const GOODS_ORDINAL_KANA = ['', 'ひとつめ', 'ふたつめ', 'みっつめ', 'よっつめ', 'いつつめ'];
+
+/** "2023-12-31" → "2023年12月31日" */
+export function formatLiveReleaseDate(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : date;
 }
 
 /** 管理画面で選んだもの（名前・ID・選択肢の値だけ。パス・人数はサーバーが付ける） */
@@ -178,6 +580,8 @@ export interface SiteSelection {
   workIds?: string[] | null;
   variant?: 'cool' | 'cute' | null;
   provider?: string | null;
+  /** 推しグッズ5選: 手動で選んだ商品ID（選んだ順。3〜5件）。省略時は自動選定 */
+  productIds?: string[] | null;
 }
 
 export type SiteSegmentKind = 'hook' | 'step' | 'cta';
@@ -261,6 +665,8 @@ export function siteLinkPath(templateId: SiteTemplateId, target: SiteTarget): st
       return target.live?.listPath ?? target.pagePath;
     case 'site_bf_shopping':
       return '/oshi-shopping';
+    case 'site_live_history':
+      return target.live?.listPath ?? target.pagePath;
     default:
       return target.pagePath;
   }
@@ -306,7 +712,16 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     return r;
   };
   const missing: string[] = [];
-  const steps = siteStepsFor(templateId, target.persons?.length ?? 3);
+  const steps = siteStepsFor(
+    templateId,
+    isLiveHistoryTemplateId(templateId)
+      ? target.liveHistory?.picks.length ?? 0
+      : isGoodsPickTemplateId(templateId)
+        ? target.goodsPick?.picks.length ?? 0
+        : isGoodsDiscoveryTemplateId(templateId)
+          ? target.goodsDiscovery?.picks.length ?? 0
+          : target.persons?.length ?? 3,
+  );
   const name = target.name;
   const drafts: Draft[] = [];
   const hook = (text: string, kana: string, sub?: string, title?: string, note?: string) => drafts.push({ key: 'hook', text, kana, title: title ?? text.replace(/、/, '、\n'), sub, ...(note ? { note } : {}) });
@@ -463,10 +878,115 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       step('result', '実際の診断結果', '条件に合う商品が見つかります', 'じょうけんにあうしょうひんがみつかります', '価格は楽天から取得した時点の表示／購入は楽天の商品ページ（外部サイト）');
       break;
     }
+    case 'site_live_history': {
+      // 冒頭「{名前}推し必見！／ライブ{形式} N選／あなたは何本持ってる？」→ 商品のまとまりごとに1区間（確認済みの特徴を読む。商品名は画面だけ）→ 締め
+      const live = target.live;
+      const picks = target.liveHistory?.picks ?? [];
+      if (!live || picks.length === 0) {
+        missing.push('過去のライブ映像のコーナーがあり、掲載中のライブDVD・Blu-rayがある人物・グループを選んでください');
+        break;
+      }
+      if (picks.length > LIVE_HISTORY_MAX_PICKS) {
+        missing.push(`紹介する商品は${LIVE_HISTORY_MAX_PICKS}つまでです`);
+        break;
+      }
+      const n = picks.length;
+      const fmt = liveFormatsLabel(picks);
+      // 読み上げは「{名前}推し必見！ライブ{形式}N選！」まで（画面の3行目「あなたは何本持ってる？」は文字だけ。冒頭を短くして商品の区間を確保する）
+      hook(
+        `${name}推し必見！ライブ${fmt.text}${n}選！`,
+        `${k(name)}おしひっけん！らいぶ${fmt.kana}${LIVE_SEN_KANA[n]}！`,
+        target.kind === 'person' ? live.groupName : undefined,
+        `${name}推し必見！\nライブ${fmt.text} ${n}選\nあなたは何本持ってる？`,
+      );
+      const used = new Set<string>();
+      picks.forEach((p, i) => {
+        const no = i + 1;
+        const last = n > 1 && no === n;
+        // 「1本目、」「2本目、」…最後は「最後の1本、」（特徴の文の「〜は」と重ねない）
+        const head = last ? '最後の1本、' : `${no}本目、`;
+        const headKana = last ? 'さいごのいっぽん、' : `${LIVE_ORDINAL_KANA[no]}、`;
+        const feature = liveFeatureOf(p, used);
+        used.add(feature.kind);
+        drafts.push({ key: steps[i], label: p.title, text: `${head}${feature.text}`, kana: `${headKana}${feature.kana}`, sub: `${formatLiveReleaseDate(p.releaseDate)}発売` });
+      });
+      break;
+    }
+    case 'site_goods_pick': {
+      // 冒頭「{名前}推し必見！／チェックしたい推しグッズN選／あなたはいくつ持ってる？」→ 商品ごとに1区間（種類を読む。商品名は画面だけ）→ 締め
+      const picks = target.goodsPick?.picks ?? [];
+      if (picks.length < GOODS_PICK_MIN || picks.length > GOODS_PICK_MAX) {
+        missing.push(`紹介する商品は${GOODS_PICK_MIN}〜${GOODS_PICK_MAX}件です（候補が足りない場合は作れません）`);
+        break;
+      }
+      const n = picks.length;
+      hook(
+        `${name}推し必見！チェックしたい推しグッズ${n}選！`,
+        `${k(name)}おしひっけん！ちぇっくしたいおしぐっず${GOODS_SEN_KANA[n]}！`,
+        undefined,
+        `${name}推し必見！\nチェックしたい推しグッズ${n}選\nあなたはいくつ持ってる？`,
+      );
+      // 確認できた特徴（初回盤・フォトブック付き等）は読みを用意した語だけ、最大 GOODS_PICK_NARRATED_FEATURES 件まで読む（尺を24秒以内に保つ）
+      let narrated = 0;
+      picks.forEach((p, i) => {
+        const no = i + 1;
+        const last = n > 1 && no === n;
+        const head = last ? '最後は、' : `${no}つ目は、`;
+        const headKana = last ? 'さいごは、' : `${GOODS_ORDINAL_KANA[no]}は、`;
+        const feat = narrated < GOODS_PICK_NARRATED_FEATURES ? goodsFeatureNarration(p.feature) : null;
+        if (feat) narrated++;
+        drafts.push({
+          key: steps[i],
+          label: p.title,
+          text: `${head}${feat ? `${feat.text}の` : ''}${p.category}`,
+          kana: `${headKana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`,
+          sub: p.category,
+        });
+      });
+      break;
+    }
+    case 'site_goods_discovery': {
+      // 冒頭（画面）「{名前}推し／これ全部知ってる？／推しグッズ発見3選」→ 商品ごとに1区間（種類と確認できた特徴を読む。商品名は画面だけ）→ 締め。
+      // 「激レア」「入手困難」など確認できないことは言わない
+      const picks = target.goodsDiscovery?.picks ?? [];
+      if (picks.length !== GOODS_DISCOVERY_COUNT) {
+        missing.push(`紹介する商品は${GOODS_DISCOVERY_COUNT}件です（候補が足りない場合は作れません）`);
+        break;
+      }
+      hook(
+        `${name}推し、これ全部知ってる？推しグッズ発見3選！`,
+        `${k(name)}おし、これぜんぶしってる？おしぐっずはっけんさんせん！`,
+        undefined,
+        `${name}推し\nこれ全部知ってる？\n推しグッズ発見3選`,
+      );
+      const heads = [
+        { text: 'まずは、', kana: 'まずは、' },
+        { text: '次は、', kana: 'つぎは、' },
+        { text: '最後は、', kana: 'さいごは、' },
+      ];
+      picks.forEach((p, i) => {
+        const feat = goodsFeatureNarration(p.feature);
+        const text = `${heads[i].text}${feat ? `${feat.text}の` : ''}${p.category}`;
+        const kana = `${heads[i].kana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`;
+        // 読み上げが短すぎると商品の画面の後半が無音になる（1.2倍で「最後は、カレンダー」は約1.2秒）。
+        // そのときだけ、確認できた名前（グループの作品はグループ名・メンバー個人の商品はそのメンバー・人物が対象の本人名入りは本人）を「〇〇の」で、
+        // まだ短ければメンバー個人の商品は「メンバー〇〇の」で補う。目安（GOODS_DISCOVERY_SPEECH）に入った最初の文、
+        // 入らなければ長すぎない（余白0.5秒以上）中で一番長い文を使う。推測の情報は足さない
+        const who = goodsDiscoveryWhoOf(p, target);
+        const rest = { text: text.slice(heads[i].text.length), kana: kana.slice(heads[i].kana.length) };
+        const options = [{ text, kana }];
+        if (who) options.push({ text: `${heads[i].text}${who}の${rest.text}`, kana: `${heads[i].kana}${k(who)}の${rest.kana}` });
+        if (who && p.member) options.push({ text: `${heads[i].text}メンバー${who}の${rest.text}`, kana: `${heads[i].kana}めんばー${k(who)}の${rest.kana}` });
+        const fits = options.filter((o) => estimateSiteSeconds(o.kana) <= GOODS_DISCOVERY_SPEECH.max);
+        const use = fits.find((o) => estimateSiteSeconds(o.kana) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[fits.length - 1] ?? options[0];
+        drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
+      });
+      break;
+    }
   }
   if (missing.length > 0) return { ok: false, missing };
 
-  const cta = siteCtaOf(templateId, opts.cta, target.sale);
+  const cta = siteCtaOf(templateId, opts.cta, target.sale, target.liveHistory);
   if (!cta) return { ok: false, missing: [isSaleSiteTemplateId(templateId) ? '締めの言葉はセールの設定の文です（台本を作り直してください）' : '締めの言葉を選んでください'] };
   const keyword = cta.sub
     ? cta.sub
@@ -500,7 +1020,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const titleName = isSaleSiteTemplateId(templateId)
     ? name
     : templateId === 'site_vod_service_search' ? `${target.provider!.name}・${name}` : templateId === 'site_work_cast_search' ? target.work!.title : templateId === 'site_three_person_search' ? (target.persons ?? []).map((p) => p.name).join('・') : name;
-  const title = `${drafts[0].text}｜${titleName}`.slice(0, 80);
+  // 歴代ライブ映像紹介の冒頭の文には名前が入っているため、動画タイトルは「{名前}推しの歴代ライブ映像N選」
+  const title = (isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
   return { ok: true, segments, lines, title, unresolved: [...unresolved], links: buildSiteLinks(templateId, target), totalSeconds };
 }
 
@@ -533,6 +1054,29 @@ export const SALE_SITE_TIMING: Record<SaleSiteTemplateId, number[]> = {
 };
 
 /**
+ * 歴代ライブ映像紹介の区間の長さ（音声なし・秒）: 読みの見積もり + 余白。冒頭は3行を読める3.2〜5.5秒、
+ * 公演の区間は作品名・発売日を読める3.0秒以上、締めは3.0秒以上（4公演で約20秒・24秒まで）
+ */
+export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, ctaMin: 3.0 } as const;
+/** 推しグッズ5選の区間の長さ（音声なし・秒）: 商品は1つ2.8秒以上（5件でも24秒に収める）・冒頭3.2〜5.0秒・締め3.0秒以上 */
+/** 推しグッズ5選で特徴を読み上げる商品の数の上限（5件すべてで読むと24秒を超えるため） */
+export const GOODS_PICK_NARRATED_FEATURES = 2;
+export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
+/**
+ * 推しグッズ発見3選の商品の読み上げの長さの目安（秒・1.2倍の見積もり）。商品の画面 3.6秒・声は0.15秒後から → 読み終わり後の余白 0.5〜1.0秒
+ */
+export const GOODS_DISCOVERY_SPEECH = { min: 2.45, max: 2.95 } as const;
+/** 推しグッズ発見3選の読み上げで補う名前（確認できる関連だけ。無ければ null） */
+export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member'>, target: Pick<SiteTarget, 'kind' | 'name'>): string | null {
+  if (p.member) return p.member;
+  if (p.relation === 'グループの作品' && target.kind === 'group') return target.name;
+  if (p.relation === '本人名入り' && target.kind === 'person') return target.name;
+  return null;
+}
+/** 推しグッズ発見3選の区間の長さ（音声なし・秒）: 商品は3件なので1つ3.6秒以上（画像・商品名を読める長さ）、冒頭3.4〜4.6秒、締め3.6秒以上（約18〜20秒） */
+export const GOODS_DISCOVERY_TIMING = { hookMin: 3.4, hookMax: 4.6, stepMin: 3.6, ctaMin: 3.6 } as const;
+
+/**
  * 区間の長さ（音声なし）: 読みの見積もり + 余白0.6秒。冒頭は2.6〜3.4秒、操作は2.6秒以上（画面を見せる）、締めは2.8秒以上。
  * 合計が15秒に満たないときだけ、操作の区間を順に3秒まで延ばす（読み終わったあとの無駄な待ち時間を作らない）
  */
@@ -547,6 +1091,15 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
       // 冒頭の2区間は構成どおりの長さ（音声なしの見積もりでは延ばさない）
       if (s.kind === 'hook' || s.step === 'intro') return base;
       return r(Math.min(6, Math.max(base, est + 0.6)));
+    });
+  }
+  if (templateId && (isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId))) {
+    const t = isGoodsPickTemplateId(templateId) ? GOODS_PICK_TIMING : isGoodsDiscoveryTemplateId(templateId) ? GOODS_DISCOVERY_TIMING : LIVE_HISTORY_TIMING;
+    return segments.map((s, i) => {
+      const est = estimateSiteSeconds(lines[i]?.kana ?? '');
+      if (s.kind === 'hook') return r(Math.min(t.hookMax, Math.max(t.hookMin, est + 0.4)));
+      if (s.kind === 'cta') return r(Math.max(t.ctaMin, est + 0.6));
+      return r(Math.min(6, Math.max(t.stepMin, est + 0.6)));
     });
   }
   const slots = segments.map((s, i) => {
@@ -577,6 +1130,9 @@ export function checkSiteLines(segments: SiteSegment[], lines: SiteLine[], templ
 export function buildSiteCaption(opts: { templateId: SiteTemplateId; title: string; target: SiteTarget; cta: SiteCtaKey }): string {
   const spec = SITE_TEMPLATE_SPECS[opts.templateId];
   if (isSaleSiteTemplateId(opts.templateId)) return buildSaleCaption(opts.templateId, opts.title, opts.target);
+  if (isLiveHistoryTemplateId(opts.templateId)) return buildLiveHistoryCaption(opts.title, opts.target);
+  if (isGoodsPickTemplateId(opts.templateId)) return buildGoodsPickCaption(opts.title, opts.target);
+  if (isGoodsDiscoveryTemplateId(opts.templateId)) return buildGoodsDiscoveryCaption(opts.title, opts.target);
   const what = spec.feature ? `推しサーチの「${spec.feature}」を実際に使ってみました。` : '推しサーチで実際に検索してみました。';
   const tags = ['#推しサーチ', '#推し活', ...(opts.target.kind === 'group' || opts.templateId === 'site_group_member_search' ? [`#${opts.target.name.replace(/[\s!！&＆・/]/g, '')}`] : [])].join(' ');
   return `${opts.title}\n\n${what}\n${siteCtaOf(opts.templateId, opts.cta)?.text ?? ''}\n\n${tags}`;
@@ -611,6 +1167,86 @@ export function buildSaleCaption(templateId: SaleSiteTemplateId, title: string, 
     '推しサーチはプロフィールのリンクから。',
     '',
     tags,
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * ライブDVD・Blu-ray紹介の Instagram 投稿文案（先頭に PR 表記。URLは本文に入れない）。
+ * 商品名・発売日・販売形態（掲載リストと商品データで確認済みの値）だけを書く。価格・セール・割引・ポイント・特典の内容は書かない
+ */
+export function buildLiveHistoryCaption(title: string, target: SiteTarget): string {
+  const lh = target.liveHistory;
+  const groupName = target.live?.groupName ?? target.name;
+  const picks = lh?.picks ?? [];
+  const fmt = liveFormatsLabel(picks);
+  const tagName = target.kind === 'group' ? target.name : target.live?.groupName ?? null;
+  const tags = ['#PR', '#推しサーチ', '#推し活', '#ライブDVD', '#ライブBlu-ray', ...(tagName ? [`#${tagName.replace(/[\s!！&＆・/]/g, '')}`] : [])].join(' ');
+  return [
+    lh?.prLabel ?? LIVE_HISTORY_PR_LABEL,
+    '',
+    title,
+    '',
+    `${groupName}のライブ${fmt.text}を、発売日の古い順に${picks.length}つ紹介します。`,
+    ...picks.flatMap((p, i) => [`${liveOrderLabel(i + 1, picks.length)} ${p.title}（${formatLiveReleaseDate(p.releaseDate)}発売）`, `　${p.items.map(liveItemLabel).join('／')}`]),
+    '',
+    liveHistoryCta(fmt).text.replace('、推しサーチでチェック！', '、推しサーチで商品・購入先をチェック！'),
+    '価格・在庫・特典は楽天の商品ページでご確認ください。',
+    '推しサーチはプロフィールのリンクから。',
+    '',
+    tags,
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * 推しグッズ5選の Instagram 投稿文案（先頭に PR 表記。URLは本文に入れない）。商品名・種類（と確認できた発売日・販売形態）だけ。価格・セールは書かない
+ */
+export function buildGoodsPickCaption(title: string, target: SiteTarget): string {
+  const g = target.goodsPick;
+  const picks = g?.picks ?? [];
+  const tag = target.name.replace(/[\s!！&＆・/]/g, '');
+  return [
+    g?.prLabel ?? LIVE_HISTORY_PR_LABEL,
+    '',
+    title,
+    '',
+    `${target.name}推しにチェックしてほしい推しグッズを${picks.length}つ紹介します。`,
+    ...picks.map((p, i) => `${liveOrderLabel(i + 1, picks.length)}【${p.category}】${p.title}${p.releaseDate ? `（${formatLiveReleaseDate(p.releaseDate)}発売）` : ''}${p.edition ? ` ${p.edition}` : ''}`),
+    '',
+    GOODS_PICK_CTA.text,
+    '価格・在庫・特典は楽天の商品ページでご確認ください。',
+    '推しサーチはプロフィールのリンクから。',
+    '',
+    ['#PR', '#推しサーチ', '#推し活', '#推しグッズ', ...(tag ? [`#${tag}`] : [])].join(' '),
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * 推しグッズ発見3選の Instagram 投稿文案（先頭に PR 表記。URLは本文に入れない）。商品名・種類・確認できた特徴だけ。
+ * 価格・セール・「激レア」「入手困難」など確認できないことは書かない
+ */
+export function buildGoodsDiscoveryCaption(title: string, target: SiteTarget): string {
+  const g = target.goodsDiscovery;
+  const picks = g?.picks ?? [];
+  const tag = target.name.replace(/[\s!！&＆・/]/g, '');
+  return [
+    g?.prLabel ?? LIVE_HISTORY_PR_LABEL,
+    '',
+    title,
+    '',
+    `${target.name}推しに、あらためてチェックしてほしい推しグッズを${picks.length}つ紹介します。`,
+    ...picks.map((p, i) => `${liveOrderLabel(i + 1, picks.length)}【${p.category}】${p.title}${p.releaseDate ? `（${formatLiveReleaseDate(p.releaseDate)}発売）` : ''}${p.edition ? ` ${p.edition}` : p.feature ? ` ${p.feature}` : ''}`),
+    '',
+    GOODS_DISCOVERY_CTA.text,
+    '価格・在庫・特典は楽天の商品ページでご確認ください。',
+    '推しサーチはプロフィールのリンクから。',
+    '',
+    ['#PR', '#推しサーチ', '#推し活', '#推しグッズ', ...(tag ? [`#${tag}`] : [])].join(' '),
   ]
     .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
     .join('\n');

@@ -7,7 +7,7 @@
 
 import { FOLLOW_TEMPLATE_CATEGORY, type FollowFact, type FollowFactKind, type FollowLine, type FollowScene, type FollowTargetType } from './video-follow-reel';
 import { REGISTERED_TEMPLATE_CATEGORY, type RegisteredCounts, type RegisteredLine, type RegisteredSegment, type RegisteredSelection } from './video-registered-groups';
-import { SITE_TEMPLATE_CATEGORY, isSiteCtaKey, type SiteCtaKey, type SiteLine, type SiteLinks, type SiteSegment, type SiteSelection, type SiteTarget } from './video-site-reel';
+import { SITE_TEMPLATE_CATEGORY, isSiteCtaKey, type SiteCtaKey, type SiteLine, type SiteLinks, type SiteProductManifest, type SiteSegment, type SiteSelection, type SiteTarget } from './video-site-reel';
 import { MEDIA_TEMPLATE_CATEGORY } from './video-media-reel';
 
 /** 推しでサブスク比較（3人の推しに合うサブスク診断）: 人物3人 */
@@ -155,6 +155,11 @@ export interface OshiSiteTemplateInput {
   cta: { key: SiteCtaKey; text?: string };
   /** 管理画面で確認・編集した台本（字幕・読み。区間と同じ数・同じ順） */
   lines: SiteLine[];
+  /**
+   * 台本の生成時に確定した紹介する商品（ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選）。ジョブ作成時にサーバーで確かめ直した商品と違えば止める。
+   * ジョブの入力には、サーバーが確かめた確定情報を台本と一緒に保存する
+   */
+  productManifest?: SiteProductManifest;
   // ここから下はサーバーがジョブ作成時に付ける（画面からの値は使わない）
   templateId?: string;
   /** 撮影する対象（DBで確かめた名前・正式なパス。oshi-video-maker の parseSiteInput が読む） */
@@ -439,6 +444,8 @@ export function parseOshiSiteInput(raw: unknown): OshiSiteTemplateInput {
     workIds: list(sel.workIds, 'おすすめ作品', 3),
     variant: sel.variant === 'cute' ? 'cute' : sel.variant === 'cool' ? 'cool' : null,
     provider: siteName(sel.provider, '配信サービス'),
+    // 推しグッズ5選: 手動で選んだ商品ID（選んだ順。最大5件。候補にあるかはサーバーで確認する）
+    productIds: list(sel.productIds, '商品', 5),
   };
   const ctaRaw = (obj.cta ?? {}) as Record<string, unknown>;
   const ctaKey = isSiteCtaKey(ctaRaw.key) ? ctaRaw.key : 'profile';
@@ -454,7 +461,29 @@ export function parseOshiSiteInput(raw: unknown): OshiSiteTemplateInput {
     if (!kana || Array.from(kana).length > FOLLOW_KANA_MAX) throw new TemplateInputError(`${i + 1}文目の読みは1〜${FOLLOW_KANA_MAX}文字にしてください。`);
     return { id, text, kana };
   });
-  return { version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection, cta: { key: ctaKey }, lines, ...(audio ? { audio } : {}) };
+  const productManifest = parseSiteProductManifest(obj.productManifest);
+  return { version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection, cta: { key: ctaKey }, lines, ...(productManifest ? { productManifest } : {}), ...(audio ? { audio } : {}) };
+}
+
+/** 紹介する商品の確定情報（任意。形が不正なら拒否） */
+function parseSiteProductManifest(raw: unknown): SiteProductManifest | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const bad = () => new TemplateInputError('紹介する商品の確定情報が不正です。台本を生成し直してください。');
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw bad();
+  const o = raw as Record<string, unknown>;
+  if (typeof o.templateId !== 'string' || o.templateId.length > 60 || !Array.isArray(o.items) || o.items.length === 0 || o.items.length > 5) throw bad();
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
+  const items = o.items.map((x) => {
+    const y = (x ?? {}) as Record<string, unknown>;
+    const id = str(y.id, 200);
+    const title = str(y.title, 300);
+    const category = str(y.category, 40);
+    if (!id || !title || !category) throw bad();
+    if (y.productNumbers === undefined) return { id, title, category };
+    if (!Array.isArray(y.productNumbers) || y.productNumbers.length > 12 || y.productNumbers.some((n) => typeof n !== 'string' || !/^\d{0,20}$/.test(n))) throw bad();
+    return { id, title, category, productNumbers: y.productNumbers as string[] };
+  });
+  return { templateId: o.templateId, items };
 }
 
 /**

@@ -6663,3 +6663,221 @@ OSHI_GROUP_09 の Instagram 投稿文を、冒頭フック（動画の冒頭と�
 ### 注意点
 - 保護トリガーの関数を更新する前に `PRICE_REFRESH_STOCK_FIELDS=1` にしない（保存がすべて拒否される）。
 - 価格の表示・検索・楽天への誘導・お買い物診断は販売状況を読まない（表示は変わらない）。
+
+---
+
+## Task 205：動画テンプレート「歴代ライブ映像紹介」（D案・site_live_history）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+グッズ紹介動画（D案→A案→B案）の第1弾。楽天ブラックフライデー版の `site_bf_live` を土台に、セール期間に縛られない常設のリールを作る。推しサーチに掲載中の過去のライブ映像（DVD・Blu-ray）を、発売日の古い順に最大4公演紹介する。
+
+### 変更したファイル（oshi-search のみ）
+- `src/lib/video-site-reel.ts`：テンプレートID `site_live_history`（セールの一覧 `SALE_SITE_TEMPLATE_IDS` には入れない）、`isLiveHistoryTemplateId`・`usesLiveCornerTarget`（対象の選び方がセールの A・B と同じテンプレート）、設定 `LIVE_HISTORY_MAX_PICKS=4`・`LIVE_HISTORY_PR_LABEL`（PR｜楽天アフィリエイト広告を含みます）・`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false`・`LIVE_HISTORY_HIDE_PRICE=true`、手順 `first/second/third/fourth`（`siteStepsFor` で公演数だけ）、締めの種類 `live`（固定文「他のライブ映像もまとめてチェック！」・`defaultSiteCtaKey`）、`SiteTarget.liveHistory`（紹介する公演・画像/価格/PR の設定）、`pickLiveHistory`（古い順・同じ id/公演名は1回・最大4）、`liveYearKana`（2000〜2099年の読み）、`formatLiveReleaseDate`、台本（冒頭「{名前}推しの歴代ライブ映像N選。あなたは何本持ってる？」・画面は3行、公演ごとに「まずは1本目、2019年発売」…「最後はN本目、…」、作品名は画面だけで読まない）、尺 `LIVE_HISTORY_TIMING`、推奨リンク先＝ライブ映像の一覧ページ、投稿文 `buildLiveHistoryCaption`（先頭に PR 表記・公演名と発売日・セール/価格の文言なし）
+- `src/server/video-jobs/site-target.ts`：`resolveLiveHistoryTarget`（セール判定なし。対象確認は `site_bf_live` と同じ）。ライブ映像のコーナーの読み込みを `loadGroupLiveEntries`・`loadLiveCorner` に切り出し、既存の `loadGroupLiveArchive`・`loadSaleLiveTarget` はそれを使う形に（戻り値は従来と同じ）。ジョブ作成時に冒頭の「歴代ライブ映像N選」の N が実際の公演数と合うかを確認
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：対象の選択はセールの A・B と同じ（`kind=saleLive` の候補を再利用。この API にセール判定はない）、締めは固定文の表示、台本生成後に紹介する公演の一覧を表示
+- `src/app/admin/video-maker/VideoMakerClient.tsx`：CapCut 音声の手動取り込みの締めの種類を `defaultSiteCtaKey` に
+- テスト：新規 `src/lib/__tests__/video-site-live-history.test.ts`（19件）、`video-site-reel.test.ts` は既存10種類だけを対象にするよう除外条件を追加
+
+### 設計上の判断・注意点
+- ブラックフライデー版（`site_bf_*`）の判定・台本・尺・締め・投稿文は変更なし（`isSaleSiteTemplateId` の対象も同じ3種類のまま）
+- 公演は一覧ページと同じデータ（`loadLiveArchive`＝掲載リスト×商品データ。商品がある公演だけ）から選ぶ。1公演=1件のため DVD・Blu-ray・盤違いは重複しない。M!LK は3公演のため「3選」
+- 価格は撮影時だけ隠す・商品画像は使わない（作品名・発売日・オリジナル背景）・PR 表記は、`siteTarget.liveHistory` の設定として Worker に渡す（Worker 側は未実装）
+- 管理画面のテンプレート一覧は Worker の報告どおりのため、Worker が `site_live_history` を報告するまで本番では選べない（Worker 側は新しい報告フラグで分離する予定）
+- 確認：tsc 0件。vitest は関連の7ファイル・127件成功（新規19・サイト誘導/セール31・ライブ映像特集/投稿文58・管理画面と入力検証19）。全体ビルドは未実施
+
+### Task 205 追記：Worker 側（oshi-video-maker）の実装（2026-11-26・worktree `~/dev/oshi-video-maker-live-video`・ブランチ feat/live-history-video・commit 37c8fee・push/本番反映/Worker 再起動なし）
+
+- **入力（`src/compositions/site/siteInput.ts`）：** `site_live_history`（セールの一覧には入れない）、`isLiveHistoryTemplateId`・`isPacedSiteTemplateId`（CapCut 音声を文ごとに配置するテンプレート＝セール3種類＋歴代ライブ映像紹介。セール期間の判定とは別）、手順 `first〜fourth`（`siteStepsFor` は公演数）、`liveHistory` の検証（1〜4公演・重複なし・古い順・掲載数以下・showProductImages/hidePrice は真偽値・PR 表記）、締めの種類 `live`、小見出しの上限はこのテンプレートだけ80文字（M!LK の公演名は「①」付きで53文字。従来の40文字では拒否される）、投稿文（先頭に PR 表記・公演名と発売日）、QA 用の `checkLiveHistoryCapture`
+- **撮影（`scripts/site/captureSiteFlow.ts` `flowLiveHistory`）：** ライブ映像の一覧ページを開き、見出しのグループ名と、先頭の公演が紹介する公演と同じ順であることを確認（違えば中止）。撮影前に、このブラウザの中だけで価格（「¥…」「…円」「価格は楽天で確認」）と main の画像・背景画像を隠し、公演ごとの撮影の前後で「見えている価格・画像」が0件でなければ中止。楽天へは移動しない。推しサーチの表示・データは変えない
+- **描画（`OshiSiteReel.tsx`）：** showProductImages=false の間は冒頭・公演の区間を独自カードで描く（作品名・発売日・グループ名・CSS だけのディスクの形の背景。撮影画面・商品画像を使わないため、切り替えのフェード中も映り込まない）。PR 表記は全編の上端（セール版と同じ部品）。締めは既存の黄色の締め（Instagram 版）。TikTok 版は既存の SNS 後処理で検索窓CTAに差し替え（pipeline site 単位・変更なし）
+- **生成（`scripts/siteProduce.ts`）：** CapCut 音声の配置を `isPacedSiteTemplateId` に（セール判定 `saleCheck` はセール3種類だけのまま）。冒頭の長さの目安は5.6秒（3行の見出し）。QA `live-history`・`pr-label`・`no-product-images` を追加
+- **登録：** registry `LIVE_HISTORY_TEMPLATE_REGISTRY`（Composition `SiteLiveHistory`）、CapCut 設定、`videoWorker.ts` は新フラグ `VIDEO_WORKER_LIVE_HISTORY_TEMPLATES=1` のときだけ報告（未設定＝報告しない。`VIDEO_WORKER_SITE_TEMPLATES=1` も必要）
+- **テスト：** 新規 `src/lib/__tests__/siteLiveHistory.test.ts`（9件）、`site.test.ts`（既存10種類の抽出条件）・`aruaruNarration.test.ts`（登録順の一覧）を更新
+- **確認：** Worker tsc 0件。テスト（tsx --test）関連9ファイル・90件成功（新規9・サイト誘導/セール16・登録順/CapCut 取り込み19・SNS CTA/メディア26・登録グループ/フォロー20）。サイト側（cdd3bec）の台本生成で本物の掲載リストから作った入力（M!LK・Snow Man・SixTONES・佐野勇斗）を Worker の入力検証・QA に通し、4件とも受け付け・QA 合格（3選17.1〜17.4秒・4選20.4秒）。動画の生成・撮影は未実施
+- **worktree の準備：** 読み仮名データ `assets/pronunciation/registered-readings.json` を本体から複製（Git 管理外のまま・原本は変更なし）。node_modules は本体の各パッケージへのシンボリックリンク（package.json・package-lock.json は本体と同一。キャッシュ用フォルダは除外）
+
+### Task 205 追記2：歴代ライブ映像紹介のデザイン微調整と Instagram の締め（2026-11-26・push/本番反映なし）
+
+- **サイト側（oshi-search）：** `LIVE_HISTORY_CTA` に誘導 `sub`「プロフィールのリンクから／チェック！」を追加（締めの画面で大きな文字「他のライブ映像も／まとめてチェック！」の下に出す。字幕・読みは変更なし。TikTok 版は既存の SNS 後処理で締めの区間ごと検索窓CTAに差し替わるため影響なし）。テストに締めの title・sub の確認を追加
+- **Worker 側（oshi-video-maker commit 下記）：** 新規 `src/compositions/site/liveHistoryTitle.ts`（公演名の折り返し。「…」の中で切らない・西暦の直後で切る案を優先・公式の表記のまま・4行と高さ360pxに収まる最大の大きさ 76〜50px）、カードの公演名の枠を固定して発売日の帯の場所を確保、ディスクの飾りを右上の角へ（公演名と重ねない）、冒頭→1本目・公演→次の公演はフェードせずに切り替え（カードは最初のコマから60%で見せる。空白・黒画面なし・尺は同じ）、最後の公演→締めは従来どおりフェード。QA `live-history` に Instagram の締めの確認を追加
+- **確認：** サイト tsc 0件・関連テスト50件、Worker tsc 0件・関連テスト47件。静止画（冒頭・各公演・締め・切り替えの瞬間）で確認後、M!LK のサンプル（540×960・音声なし）を1本生成：17.1秒・QA は解像度（プレビューのため）以外すべて OK
+
+### Task 205 追記3：D案を「ライブDVD・Blu-ray紹介」（商品紹介型）に変更（2026-11-26・push/本番反映なし。oshi-video-maker commit 9177e64）
+
+- **目的：** 歴代の作品紹介ではなく、楽天アフィリエイトにつながるライブDVD・Blu-ray の商品紹介にする。テンプレートID `site_live_history` は変更なし、管理画面の名前は「ライブDVD・Blu-ray紹介」（Worker の registry の名前も同じ）
+- **商品データ：** 過去のライブ映像特集の公演（掲載リスト×商品データ。商品番号で結び付いた盤だけ）を「商品のまとまり」とし、`LiveHistoryPick.items`（形式・盤・枚数や同梱物）と `recorded`（収録公演。公式で確認できた場合だけ）を入力に入れる。特典映像の内容は掲載リストに無いため使わない。価格は `LIVE_HISTORY_SHOW_PRICE=false`（初期値）の間は入力に入れない（true にすると取得日時が分かり古くない価格だけカードに出す。撮影時の価格の非表示は `LIVE_HISTORY_HIDE_PRICE = !SHOW_PRICE`）
+- **台本：** 冒頭「{名前}推し必見！ライブ{形式}N選！」（画面は3行目に「あなたは何本持ってる？」）、商品ごと「1本目、{特徴}」…「最後の1本、{特徴}」。特徴は確認済みの情報だけ（初回限定盤のフォトブック付き・枚組・Blu-ray と DVD の種類の数・単一の形式と盤）で、同じ種類を続けない（`liveFeatureOf`）。形式の表記は実際の商品構成で「DVD・Blu-ray」「DVD」「Blu-ray」（`liveFormatsLabel`）
+- **締め：** Instagram の画面「気になった{形式}は／推しサーチで商品・購入先を／チェック！」+「プロフィールのリンクから／チェック！」、読み上げ「気になった{形式}は、推しサーチでチェック！」（`liveHistoryCta`）。TikTok 版は既存の検索窓CTA のまま。推奨リンク先はグループのライブ映像の一覧ページ
+- **投稿文：** PR 表記・「01/03 商品名（発売日）」・販売形態の一覧・「推しサーチで商品・購入先をチェック！」
+- **Worker：** カードを商品が主役のデザインに（「01/03」・DVD/Blu-ray のバッジ・商品名・発売日・収録公演・販売形態の行（幅に収まるよう縮小）・CSS だけのパッケージ風の飾り）。冒頭に形式のバッジ。QA に一覧ページの公演ごとの商品リンク数の一致・締めの画面・価格を出さない設定の確認を追加
+- **確認：** サイト tsc 0件・関連テスト99件、Worker tsc 0件・関連テスト49件。静止画で冒頭・商品・締めを確認（販売形態の長い行が欄の外に切れる不具合と、台本の「〜は、〜は」を修正）。M!LK のサンプル（540×960・音声なし）19.3秒、QA は解像度（プレビューのため）以外すべて OK。一覧ページの商品リンク数 3・3・4 が入力と一致、見えている価格・画像0件
+
+### Task 205 追記4：TikTok 版の CTA に PR 表記（oshi-video-maker commit 下記・push/本番反映なし）
+
+- Worker の registry に共通の設定 `snsCtaPrLabel`（テンプレートごと。省略時＝出さない）と `SNS_CTA_PR_LABEL_AFFILIATE`・`withSnsCtaPrLabel` を追加。`site_live_history` だけ有効（A案・B案も登録に1つ足すだけで使える）
+- SNS 後処理（`scripts/sns/snsVariants.ts`）が設定のあるテンプレートだけ CTA の書き出しに PR 表記を渡し、共通の検索窓CTA（`SnsSearchCta`）が上端に表示（本編の PR 表記と同じ位置・形・最初のコマから）。設定の無いテンプレートの CTA は props も見た目も従来と同じ。検索ワード「推しサーチ」・CTA のデザイン・音声・字幕は変更なし
+- 確認：Worker tsc 0件・関連テスト50件（site_live_history 以外に設定が無いことのテストを追加）。CTA の静止画で、設定ありは PR 表記あり・設定なしは従来どおりを確認
+
+### Task 205 追記5：商品画像が主役のレイアウト（設定 `LIVE_HISTORY_SHOW_PRODUCT_IMAGES` が true のときだけ・初期値 false のまま・push/本番反映なし）
+
+- **方針：** 中央の小さな四角いカードをやめ、商品画像（楽天ブックスのジャケット画像）を主役にする。背景＝商品画像を拡大・ぼかし＋上下を暗く、中央（y 250〜1280）＝商品画像をトリミングせずに大きく、上＝PR 表記・カテゴリと順番（「ライブDVD・Blu-ray 01/03」）、下＝商品名（2〜3行）・発売日・形式のバッジ・短い特徴。商品の区間は上の字幕を出さない（画像に文字を重ねない）。冒頭は商品画像を中央に重ねて並べ、見出しは上、「あなたは何本持ってる？」は下。締めは従来の CTA
+- **画像の取得元：** 一覧ページと同じ代表画像（`LiveArchiveEntry.imageUrl`。通常盤を優先）を、サイズ指定（?_ex=200x200）を外した元のサイズの URL にして入力に入れる（`liveVideoImageUrl`。楽天の画像サーバーの https だけ）。Worker が撮影のときにダウンロードし（画像か・大きさを確認）、動画に使う。取れなかった商品は従来のカード
+- **注意：** ジャケット画像には出演者の写真が含まれる。SNS の動画での利用は著作権・肖像権・楽天アフィリエイトの規約の確認が必要なため、本番の設定は false のまま（true にするまで動画に画像は出ない。入力でも、設定が false なのに画像がある場合は拒否）
+- 確認：サイト tsc 0件・テスト25件（live-history）、Worker tsc 0件・関連テスト51件。ローカルの静止画（設定を true にしたプレビュー用の入力・本番の一覧ページと同じ画像）で冒頭・3商品・切り替え・締めを確認
+
+### Task 205 追記6：画像の利用許諾の区分・Instagram/TikTok の UI を避けた全画面レイアウト（push/本番反映なし）
+
+- **利用許諾の区分：** `LiveImageRights` = unverified（未確認・動画に使わない）／display（そのまま表示のみ）／edit（表示と加工＝拡大・ぼかしの背景）。楽天の商品画像は `LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS = 'unverified'`（`LIVE_HISTORY_SHOW_PRODUCT_IMAGES = false` も維持）で、本番では使わない。入力は画像の URL と区分を必ず一緒に持ち、区分の無い画像は Worker でも拒否
+- **背景：** edit の画像だけ拡大・ぼかしの背景。通常（display・画像なし）はオリジナルのグラデーション背景（画像を加工しない）
+- **UI を避ける配置（1080×1920）：** PR 表記・カテゴリは上部のタブの下（y 約224〜）、商品画像は y 372〜1202・左右70px の余白、下の文字（商品名2行・発売日と形式・特徴）は y 約1244〜1500・右のボタンの列にかからない幅（x 930 まで）。冒頭の画像の重ね並べも左右の余白の内側
+- **確認：** サイト tsc 0件・関連テスト57件、Worker tsc 0件・関連テスト51件。自作のテスト用画像（TEST 1〜3）で静止画と軽量サンプル（540×960・19.3秒）を確認
+
+### Task 205 追記7：全画面レイアウトを標準に（画像の有無とレイアウトの設定を分離）（push/本番反映なし）
+
+- **レイアウトの設定：** `LIVE_HISTORY_LAYOUT = 'fullscreen'`（標準）を入力の `liveHistory.layout` で Worker に渡す（`card`＝旧中央カード型は互換のため残すだけ）。画像の有無・利用許諾とは別の設定
+- **画像なしの代替：** 全画面型のまま、商品画像の代わりに中央へ CSS だけのパッケージ風の図形（DVD・Blu-ray の区分と順番の数字。実物の画像と誤認されない抽象的な形）。背景・上下の帯・SNS の安全領域は画像ありと同じ。冒頭も図形を重ねて並べる
+- **画像と販売形態の一致：** `imageOf`（代表画像がどの盤の画像か。一覧ページの代表画像と同じ盤の商品）を入力に入れ、紹介する販売形態にある盤だけ受け付ける。画像ありのときは下の帯に「画像：Blu-ray 通常盤」のように小さく表示
+- **利用許諾：** unverified／display／edit の管理は維持。楽天の画像は unverified（`LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS`）・`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false` のまま。許諾が確認できたらこの2つを変えるだけで有効になる
+- **確認：** サイト tsc 0件・関連テスト59件、Worker tsc 0件・関連テスト52件。静止画で画像なし（冒頭・1本目・3本目）と画像あり（テスト用画像）を確認。動画の再生成なし
+
+## Task 206：動画テンプレート「推しグッズ5選」（A案・site_goods_pick）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+推し・グループの関連商品（楽天）を3〜5件、1つずつ大きく紹介する常設の動画（楽天アフィリエイトの収益化）。D案（ライブDVD・Blu-ray紹介）の全画面レイアウト・画像の利用許諾・PR 表記・締めの仕組みを共通で使う前提の入力にする。
+
+### 商品選定（新規 `src/lib/goods-pick/core.ts`・純粋関数）
+- 候補：推しサーチに保存済みの関連商品（verdict=related の新品）。お買い物診断と同じ除外（中古・まとめ買い・「その他」・公式を名乗る商品名・手作り/名入れ品・価格なし・楽天以外のリンク）＋判定が不確かな商品ID・価格の確認待ち・販売終了の確認済み
+- 種類（根拠のあるものだけ。商品名から推測しない）：CD・アルバム／ライブDVD・Blu-ray（過去のライブ映像特集の掲載リストの商品番号だけ。発売日・販売形態つき）／映像作品（DVD・Blu-ray。映画・ドラマかは商品データからは確認できないため分けない）／写真集（保存カテゴリ）／書籍・雑誌（雑誌か書籍かは区別できないため分けない）／関連グッズ
+- 並び順：人物ページと同じ（本人名入り → 期別 → グループ → スコア）。グループが対象のときはグループの作品を先に。重複：同じ商品名・同じ商品ID・同じ商品ページ・同じ公演のライブ映像の別の盤は1つだけ
+- 自動選定：種類ごとの先頭を1件ずつ → 残りを並び順のまま（同じ種類は最大2件）・最大5件。候補が足りなくても埋めない（3件未満は作らない）。既存のお買い物診断（最大4件）の選定は変更なし（`oshi-shopping/data.ts` は2つの関数に export を付けただけ）
+- 手動：管理画面の候補（関連の強い順・最大15件）から3〜5件を選び、並び替え（`manualPickGoods` が候補にあるか・重複・件数を確認）
+- 発売日：保存済みの商品データに無いため、ライブ映像特集で確認できた商品だけ（ほかは出さない）
+
+### 変更ファイル
+- 新規 `src/lib/goods-pick/labels.ts`（種類・読み・件数）・`core.ts`（選定）・`src/server/video-jobs/goods-target.ts`（候補の読み込み・ジョブの対象の確認。グループはメンバーを1人ずつ順に読む・楽天APIは呼ばない）・テスト `src/lib/__tests__/goods-pick.test.ts`（14件）
+- `src/lib/video-site-reel.ts`：`site_goods_pick`（手順 first〜fifth）・説明・締め `goods`（`GOODS_PICK_CTA`）・`SiteTarget.goodsPick`（商品・画像は利用許諾つき・価格は表示設定のときだけ・PR 表記・レイアウト＝D案と同じ設定値）・台本（冒頭「{名前}推し必見！チェックしたい推しグッズN選！」、画面3行目「あなたはいくつ持ってる？」、商品ごと「1つ目は、{種類}」…「最後は、{種類}」）・尺 `GOODS_PICK_TIMING`・投稿文 `buildGoodsPickCaption`・`SiteSelection.productIds`
+- `src/server/video-jobs/site-target.ts`：`site_goods_pick` は goods-target で対象を確認、ジョブ作成時に「推しグッズN選」の N を確認
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：`kind=goodsCandidates`（DB の読み取りのみ）
+- `src/lib/video-template-input.ts`：`productIds`（最大5件）
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：人物／グループの選択、商品の候補・選択・並び替え、締めの固定の文
+- `src/lib/__tests__/video-site-reel.test.ts`：既存10種類の抽出条件に site_goods_pick を除外
+
+### 注意
+- Worker が `site_goods_pick` を報告するまで管理画面には出ない（本番では選べない）。Worker は締めの種類 `goods`・`siteTarget.goodsPick` に対応が必要
+- 確認：tsc 0件。vitest 関連 10ファイル・156件成功（新規14・サイト誘導/セール/ライブ映像特集104・お買い物診断/管理画面/入力検証38）
+
+### Task 206 追記：Worker 側（oshi-video-maker commit 2b6f24d・push/本番反映/Worker 再起動なし）
+
+- **登録・報告：** `site_goods_pick`（Composition `SiteGoodsPick`・CapCut ジョブごと・音声なし）。TikTok 版の CTA にも PR 表記（`withSnsCtaPrLabel`）。新フラグ `VIDEO_WORKER_GOODS_PICK_TEMPLATES=1` のときだけ報告（初期無効。`VIDEO_WORKER_SITE_TEMPLATES=1` も必要）
+- **入力：** `siteTarget.goodsPick`（3〜5件・種類・楽天の商品ページ・確認できた発売日/販売形態/関連/特徴・利用許諾つきの画像・表示設定のときだけ価格・PR 表記・レイアウト）と締めの種類 `goods`。重複（ID・商品ページ）・同じ画像の使い回し（画像と商品の不一致）・許諾の無い画像・楽天以外の URL・不正な種類・価格 OFF なのに価格は拒否
+- **撮影：** 対象の人物・グループのページを開いて見出しで対象を確認。利用許諾のある画像だけダウンロード（D案と共通の関数に切り出し。D案の動作は同じ）。撮影画面は動画に使わない
+- **描画：** D案の全画面レイアウトをラベンダー系で使用（画像は縦横比を保ってトリミングなし・画像に文字を重ねない・画像が無い商品は種類ごとの CSS の図形＝CD／映像／本・写真集／グッズ）。上＝PR 表記・「推しグッズ 01/05」、下＝商品名2行・種類・確認できた発売日・確認済みの特徴（推しサーチが渡した特徴 → 販売形態 → 関連の種類。推測しない）。冒頭は商品（画像または図形）を重ねて並べる。切り替え・SNS の安全領域は D案と同じ
+- **QA：** `goods-pick`（N選・区間の数・締めの画面・価格・画像の使い回し）・`pr-label`。CapCut 音声は D案と同じ文ごとの配置（`isPacedSiteTemplateId`）
+- **確認：** Worker tsc 0件・関連テスト68件（新規7件）。静止画・動画は未確認（今回は型チェックとテストのみ）
+
+### Task 206 追記2：実データの確認・サンプル生成（oshi-video-maker commit 8885328・push/本番反映/Worker 再起動なし）
+
+- **実データ（本番DB・SELECT のみ・楽天API なし）：** Snow Man・SixTONES・M!LK・目黒蓮の4対象とも自動選定5件。ローカルに Redis の接続情報が無いため「販売終了の確認済み」の除外は効いていない（本番より候補が多い可能性）
+- **見つかった不具合（Worker で修正）：** ①楽天の長い商品名（目黒蓮の関連グッズ・88文字）で小見出し「② 商品名」が80文字を超え、入力が拒否されていた → 推しグッズ5選だけ210文字まで ②`fitLiveTitle` の最後の手段（行数99で総当たり）が長い商品名で終わらず描画がタイムアウト → 前から順に詰める方式に。推しグッズ5選は `fitGoodsTitle`（56px・2行〜34px・4行。極端に長いものだけ4行目の末尾を「…」）
+- **選定の課題（未修正・サイト側 `goods-pick/core.ts`）：** 同じ商品の別の盤・特典違いが重複（Snow Man：Mania の DVD 通常盤とライブ映像特集に無い初回盤、M!LK：写真集「M!LK à la mode」の特典付き/通常）。会場販売品・ファン向けの非公式と思われるグッズや3枚セットも候補に入る（判断はユーザー）
+- **サンプル：** 目黒蓮（5種類・重複なし）を通常の生成ルートで 540×960・音声なし・画像なし（本番の設定）。QA は解像度（確認用の 540×960）以外すべて OK
+
+### Task 206 追記3：A案の商品選定の改善（oshi-video-maker commit 65d5519・push/本番反映/Worker 再起動なし）
+
+- **目的：** 実データ（Snow Man・SixTONES・M!LK・目黒蓮）で見つかった、同じ作品の重複・非公式と思われるグッズ・関連の弱い商品・種類の偏りを直す
+- **変更（サイト）：**
+  - `src/lib/goods-pick/labels.ts`：種類「カレンダー」を追加。自動選定の種類の優先順位 `GOODS_CATEGORY_PRIORITY`（ライブDVD・Blu-ray → CD → 写真集 → 映像作品 → カレンダー → 書籍・雑誌 → 関連グッズ。配列を並べ替えるだけで調整できる）。特徴の読み `goodsFeatureNarration`
+  - `src/lib/goods-pick/core.ts`：
+    - 同じ作品のまとめ（`goodsWorkKey`）：【…】の宣伝・盤/形式/特典/セットのかっこ書きとその後ろの特典名・先頭の「新装版」を外し、アクセント・全角半角・空白・記号・「曲名 / 曲名」の順番をそろえる。数字（年・巻・号・Vol.）と、それ以外のかっこ書きは残す。系統（音楽・映像・本・グッズ・カレンダー）が違えばまとめない。掲載リストの公演と同じ名前の別の盤は、その公演にまとめる。代表は掲載リストの盤 → 楽天ブックス → 単品（セットでない）の順
+    - 信頼性 `trust`：楽天ブックスの商品（bk-/cd-/dv-・店名「楽天ブックス」）＝verified。ほかの店のグッズ・カレンダーは候補にも出さない（手動でも選べない）。ほかの店の CD・映像・本は候補に残すが自動選定しない
+    - 関連の強さ `strength`：アーティスト名・著者名がグループ／掲載リストの公演 → グループの作品。空白入りの本人名（「目黒 蓮」）→ 本人名入り。グループが対象なら、メンバー個人の商品は member（合計2件・1人1件まで）。名前の無い商品は weak（自動選定しない）
+    - 種類：カレンダー・雑誌（◯月号・Vol.・増刊・表紙版・SPECIAL EDITION）は商品名の明示的な語のときだけ。商品名の年がすべて今年より前のカレンダーは外す（`isPastCalendar`）
+    - 特徴 `feature`：商品名に明示された盤（初回盤A・初回限定盤・通常盤）・枚数（DVD4枚組）・CD＋映像・フォトブック付き・限定カバー・新装版だけ（セットは決めない）
+    - 自動選定：関連の強い商品から優先順位の順に1件ずつ → 残りを並び順のまま（同じ種類は2件まで）。足りなければ3〜4件のまま
+    - 管理画面の候補 `goodsCandidateList`：自動選定を必ず含め、種類ごとに4件まで（1つの種類で15件が埋まらない）
+  - `src/server/video-jobs/goods-target.ts`：Worker への入力に `feature`、候補は `goodsCandidateList`
+  - `src/lib/video-site-reel.ts`：`GoodsPickItem.feature`。台本は特徴の読みを用意した語（初回盤・初回限定盤・フォトブック付き・限定カバー・新装版）を最大2件まで「1つ目は、初回盤のCD・アルバム」（`GOODS_PICK_NARRATED_FEATURES`）
+  - `src/app/admin/video-maker/SiteReelPicker.tsx`：候補に特徴・まとめた数・「楽天ブックス以外の店（自動では選ばない）」を表示
+- **変更（Worker 65d5519）：** 種類「カレンダー」を受け付け・カレンダーの図形。図形の中の種類名を外す（商品の区間で種類名が2回出ていた）。画像の無い商品がある冒頭は、図形を重ねず3＋2で並べて各図形の下に種類名
+- **注意：** 既存のお買い物診断・ライブ映像特集・D案・セール版の選定は変更なし。販売終了の除外（Redis）はローカルに接続情報が無く、本番での確認が必要
+- **確認：** サイト tsc 0件・vitest 関連10ファイル190件（新規10件）、Worker tsc 0件・関連テスト41件（新規1件）
+
+## Task 207：動画テンプレート「推しグッズ発見3選」（B案・site_goods_discovery）のサイト側（2026-11-26・ブランチ feat/live-history-video・push/本番反映なし・Worker 未対応）
+
+### 目的
+- A案（定番・関連・需要）と分けて、見落としていた／知らなかった推しグッズの発見を重視する常設の商品紹介（3件）。あわせて A案の残課題（公式性を確認できない人物写真集）を A案・B案共通の除外で直す
+
+### 変更ファイル
+- `src/lib/goods-pick/core.ts`：公式性 `official`（confirmed／unknown／not_needed）と `goodsOfficialOf`。写真集・カレンダー・グッズは著者名/アーティスト名が本人かグループのときだけ confirmed（楽天ブックスで売られていること＝trust とは別）。`isAutoPickable` に「公式性が unknown でない」を追加（A案・B案共通）。同じ作品の代表は受注販売・予約の版を後に。`manualPickGoods` に件数の範囲
+- 新規 `src/lib/goods-pick/discovery.ts`：`rankDiscoveryCandidates`（関連の強さ → A案の自動選定に入っていない → B案の種類の優先順位 → 確認できた特徴 → A案の並び）・`autoPickDiscovery`（3件・違う種類から1件ずつ→足りなければ同じ種類も2件まで・メンバー個人は1件まで・足りなければ埋めない）
+- `src/lib/goods-pick/labels.ts`：`GOODS_DISCOVERY_COUNT = 3`・`GOODS_DISCOVERY_CATEGORY_PRIORITY`（写真集 → 書籍・雑誌 → 映像作品 → CD → カレンダー → 関連グッズ → ライブDVD・Blu-ray）
+- `src/lib/video-site-reel.ts`：ID `site_goods_discovery`・`isGoodsDiscoveryTemplateId`・`isGoodsTemplateId`、手順3区間、仕様、締め `discovery`（`GOODS_DISCOVERY_CTA`）、`SiteTarget.goodsDiscovery`（形は goodsPick と同じ＋`theme: 'pink'`）、台本、区間の長さ `GOODS_DISCOVERY_TIMING`、動画タイトル、投稿文 `buildGoodsDiscoveryCaption`
+- `src/server/video-jobs/goods-target.ts`：`loadGoodsCandidates(kind, name, mode)`（mode='discovery'）・`resolveGoodsPickTarget(sel, templateId)`（B案は3件ちょうど・`goodsDiscovery`）
+- `src/server/video-jobs/site-target.ts`：推しグッズの2テンプレートを goods-target へ。冒頭に「推しグッズ発見3選」の確認
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：`kind=goodsCandidates&mode=discovery`
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：推しグッズの2テンプレートで共通の選択（B案は3件ちょうど）。候補に「公式性を確認できない（自動では選ばない）」を表示
+- テスト：新規 `goods-discovery.test.ts`（9件）、`goods-pick.test.ts`（写真集・グッズの例に著者名）、`video-site-reel.test.ts`（基本10種類の抽出に site_goods_discovery を除外）
+
+### 台本・締め
+- 冒頭（画面）「{名前}推し／これ全部知ってる？／推しグッズ発見3選」、読み上げ「{名前}推し、これ全部知ってる？推しグッズ発見3選！」
+- 商品「まずは、{特徴の}種類」「次は、…」「最後は、…」（特徴は読みを用意した語だけ。商品名は画面だけ）
+- 締め（Instagram）「知らなかった推しグッズは／あった？／他のグッズもまとめてチェック！」＋「プロフィールのリンクから／チェック！」。読み上げ「知らなかった推しグッズはあった？他のグッズもまとめてチェック！」。TikTok は既存の検索窓CTA
+- 約19秒（冒頭3.4〜4.6・商品3.6以上・締め3.6以上）。「激レア」「入手困難」などは書かない
+
+### 注意
+- 管理画面のテンプレート一覧は Worker の報告どおり。Worker が site_goods_discovery を報告するまで本番では選べない
+- Worker は `siteTarget.goodsDiscovery`（theme='pink'）・締め `discovery`・3区間に対応が必要
+- 確認：tsc 0件。vitest 関連11ファイル199件成功
+
+### Task 207 追記：Worker 側（oshi-video-maker commit 92c2a71・push/本番反映/Worker 再起動なし）
+
+- **入力：** `siteTarget.goodsDiscovery`（A案の goodsPick と同じ形・3件ちょうど・`theme: "pink"` 必須）・締め `discovery`・区間 hook/first/second/third/cta。検証は A案と共通（重複・楽天以外・利用許諾の無い画像・同じ画像の使い回し・価格 OFF なのに価格・小見出し210文字）
+- **描画：** A案の全画面の部品をそのまま使い、配色だけ切り替え（`GoodsPaletteContext`。A案はラベンダー系のまま、B案は淡いピンク系）。上の帯「推しグッズ発見　01/03」。画像なしは種類ごとの図形・冒頭は重ならない並べ方・種類名は1回・長い商品名は `fitGoodsTitle`（A案と同じ）
+- **撮影・QA：** 撮影は A案と同じ流れ。QA `goods-discovery`（3選の一致・3件・区間の数・締めの画面・誘導・PR 表記・配色・重複・画像の使い回し）。動画時間の目安はテンプレート別（B案 18〜20秒・注意のみ。既存の目安は変更なし）
+- **登録：** registry `GOODS_DISCOVERY_TEMPLATE_REGISTRY`（TikTok 版の CTA にも PR 表記）・CapCut 設定・報告フラグ `VIDEO_WORKER_GOODS_DISCOVERY_TEMPLATES=1`（初期無効）
+- **確認：** Worker tsc 0件・関連テスト19ファイル215件成功（新規8件）。サイト側が実データ（Snow Man・SixTONES・M!LK・目黒蓮）から作った入力が Worker の検証・QA を通ることを確認（18.8〜19.0秒）。静止画・動画は未確認
+
+### Task 207 追記2：期限切れカレンダーの判定の修正・B案のサンプル（push/本番反映なし）
+
+- **不具合：** `isPastCalendar` が年だけで判定していたため、2026年11月時点で「2025.4-2026.3」のカレンダー（2026年3月で終わり）を外せていなかった（A案の M!LK 5件目・B案の M!LK 3件目）
+- **修正（`src/lib/goods-pick/core.ts`）：** 商品名に「年.月-年.月」の期間が明記されているときは、終わりの年月が今月より前なら期限切れ。期間が無ければ従来どおり年で判定（推測しない）。テスト `goods-pick.test.ts` に期間の例を追加
+- **確認：** tsc 0件・goods-pick/goods-discovery 33件成功。修正後の実データで M!LK の A案5件目は「佐野勇斗カレンダー2026.4-2027.3」、B案3件目は「山中柔太朗カレンダー2026.4-2027.3」
+- **B案のサンプル：** M!LK（写真集 xxxNAKEDxxxx 限定カバー／CD Time Capsule 初回限定盤／カレンダー 山中柔太朗 2026.4-2027.3）を Worker（92c2a71）の通常の生成ルートで 540×960・音声なし・画像なし。QA は解像度（確認用）以外すべて OK（18.8秒・目安 18〜20秒）
+
+### Task 207 追記3：推しグッズ発見3選の読み上げの無音を減らす（push/本番反映なし）
+
+- **目的：** 1.2倍の音声で、3件目「最後は、カレンダー」の後に約2.3秒、1件目の後に約1.3秒の無音があった（画面は1件3.6秒で据え置き）
+- **変更（`src/lib/video-site-reel.ts`）：** B案の商品の文だけ、読みの見積もりが `GOODS_DISCOVERY_SPEECH`（2.45〜2.95秒＝読み終わり後の余白0.5〜1.0秒）に届かないとき、確認できた名前を補う（`goodsDiscoveryWhoOf`：グループの作品＝グループ名、メンバー個人の商品＝そのメンバー、人物が対象の本人名入り＝本人）。「〇〇の」→ メンバー個人は「メンバー〇〇の」の順に、目安に入る最初の文（無ければ長すぎない最長の文）。推測の情報は足さない。区間（画面の長さ）は変えない
+- `GoodsPickItem.member`（B案だけ・`goods-target.ts` で候補のメンバー名を付ける。Worker は読まない＝入力の互換性は維持）
+- **結果（M!LK・代替音声 1.2倍）：** 「まずは、M!LKの限定カバーの写真集」「次は、初回限定盤のCD・アルバム」（変更なし）「最後は、メンバー山中柔太朗のカレンダー」。余白 0.94・0.81・0.93秒（以前 1.32・0.82・2.28秒）。D案・A案の台本・区間は変化なし
+- **確認：** tsc 0件・vitest 6ファイル102件（新規1件）、Worker の入力検証・QA OK
+
+## Task 208：動画の紹介商品を、価格・在庫の定期更新が保存した販売状況だけで選ぶ（動画専用の楽天APIを廃止）（2026-11-27・ブランチ feat/live-history-video・push/本番反映なし）
+
+### 目的
+D案・A案・B案の動画で「いま購入できる商品だけ」を紹介するための確認を、動画ごとの楽天APIの問い合わせ（Task 205〜207 の追加分）から、
+推しサーチ全体の価格・在庫の定期更新（Task 134・136 の price-refresh）の結果に置き換える。楽天ブックスは「価格を確認できた」と
+「購入できると確認できた」を分けて記録する。手順・ロールバックは `docs/price-refresh-stock-runbook.md`。
+
+### 変更したファイル
+- `src/types/rakuten.ts`：商品の項目 `stockStatus`（available・unavailable・not_found・mismatched）・`stockCheckedAt`（ms）。`StockStatus`。
+- `src/lib/rakuten-search-stock.ts`（新規）：検索結果の販売状況（楽天ブックス availability 1〜5かつ価格あり／楽天市場 販売可能フラグ）。商品オブジェクトに WeakMap で付けるだけで、商品データには入らない（新商品の発見・保存に影響しない）。
+- `src/lib/rakuten.ts`：楽天ブックス（書籍・DVD・CD）・楽天市場（グッズ・中古）の検索結果に販売状況を付ける（`markStock`）。リクエストは変えない。
+- `src/lib/product-store.ts`：`STOCK_FIELD_KEYS`・`PRICE_REFRESH_FIELD_KEYS`・`stockFieldsEnabled()`（`PRICE_REFRESH_STOCK_FIELDS=1`）。`mergePriceFieldsOnly` に `stockOf`（価格の確認待ち・価格なしでも販売状況は記録）、`PriceUpdate` に `stock`（価格なしの販売状況だけの更新）。
+- `src/lib/price-refresh.ts`：(A) 同じ検索結果から販売状況を記録。(B) 購入できる・品切れ・見つからない・不一致（共有キャッシュの結果も）を記録。いずれも追加の楽天APIなし。429・エラーのときは変えない。
+- `src/lib/price-refresh-runner.ts`：指紋から販売状況の2項目を除く。`selectRunOrder` に優先する人物（`PRICE_REFRESH_PRIORITY_PERSONS`。間隔・上限は同じ）、`parsePriorityPersons`。
+- `scripts/price-refresh/run.ts`・`.github/workflows/price-refresh.yml`：`PRICE_REFRESH_STOCK_FIELDS`・`PRICE_REFRESH_PRIORITY_PERSONS`（リポジトリ変数）を渡す。
+- `scripts/price-refresh/snapshot.ts`：比較で販売状況の2項目も価格の項目として扱う。
+- `src/lib/price-refresh-stock-guard-sql.ts`（新規）・`scripts/price-refresh/stock-guard.ts`（新規）：保護トリガーの関数の更新（check・show・apply・undo）。**未適用**。
+- `src/lib/goods-pick/purchase.ts`：判定を保存済みの販売状況から（`purchaseCheckOfStock`・`storedStockOf`・`newerStock`・`purchaseMaxAgeDays`〔`VIDEO_PURCHASE_MAX_AGE_DAYS`、初期7・1〜30〕）。状態に `mismatched`・`stale` を追加。
+- `src/server/video-jobs/purchase-check.ts`：楽天APIの呼び出し・10分の使い回しを削除。`loadStockIndex`（人物の商品データ。D案は「Blu-ray・DVD」の行だけ）・`checkPurchasable`（同期）・`recheckSiteTargetPurchase`（DB を読み直した索引で最終確認。`purchaseCheckedAt`＝楽天で確認した日時〔D案は販売形態のうち最も古い〕）。
+- `src/server/video-jobs/goods-target.ts`：購入できると確認できた商品だけを先に選定の対象にする（候補の一覧・自動選定・手動の選択が同じ範囲。選び直した商品が候補の一覧に無く拒否される不具合も解消）。手動で購入できない商品を選んだら理由付きで止める。
+- `src/server/video-jobs/site-target.ts`：D案の判定を保存済みの販売状況で。`loadSiteTargetStock`。音声の取り込みの最終確認を DB の読み直しに。紹介する商品の確定情報の照合を台本・区間の照合より先に（販売状況で商品が変わったとき、その理由で止まる）。
+- テスト：`price-refresh-stock-guard.test.ts`（新規・PGlite で関数の更新前後・不正値・取り消し）、`price-refresh.test.ts`・`price-refresh-books-lookup.test.ts`・`price-refresh-limits.test.ts`（販売状況の記録・優先順）、`goods-purchase.test.ts`・`purchase-check.test.ts`（判定・期限・最終確認・楽天APIの呼び出し0件）。
+
+### 設計上の判断・注意点
+- 本番の保護トリガーは price・priceFetchedAt 以外の変更を拒否するため、関数の更新（stock-guard apply）の前に `PRICE_REFRESH_STOCK_FIELDS=1` にしない（保存がすべて拒否される）。
+- 販売状況の記録が無い商品は「不明」で除外（価格の取得日時・Redis の一時データでは判断しない）。楽天ブックスの在庫状況は 1〜3＝available・4＝backorder（メーカー取り寄せ）・5＝preorder（予約受付中）・6＝unavailable・空＝unknown（品切れと断定しない）。動画は available だけ。本番は 2026-11-27 時点で記録0件のため、定期更新が動くまで D/A/B は作れない。
+- 価格の表示（priceFetchedAt）・お買い物診断・検索・楽天への誘導は変えていない。
+- Worker（oshi-video-maker）は `checkPurchaseConfirmed` に確認期限（`VIDEO_PURCHASE_MAX_AGE_DAYS`、初期7日）を追加。
+- 検証：本番DB（読み取りのみ）にテスト用の販売状況をメモリ上で重ね、管理画面と同じ順のサーバー処理で D/A/B を生成（在庫切れ・見つからない・不一致・期限切れ・不明の除外、台本確定後の在庫切れで停止、楽天APIへの通信0件・DB 書き込み0件）。音声なしの Instagram 版を3本生成し QA PASS（商品掲載画面の撮影・画像の遮断を含む）。

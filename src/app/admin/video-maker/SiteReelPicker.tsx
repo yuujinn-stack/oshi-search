@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import PersonCombobox, { type PersonOption } from '@/components/admin/PersonCombobox';
 import CopyButton from './CopyButton';
+import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
 import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
 import {
@@ -12,11 +13,20 @@ import {
   SITE_TEMPLATE_SPECS,
   buildSiteCaption,
   buildSitePlan,
+  siteProductManifestOf,
   checkSiteLines,
+  defaultSiteCtaKey,
   estimateSiteSeconds,
   formatJstRange,
+  formatLiveReleaseDate,
+  isGoodsPickTemplateId,
+  isGoodsDiscoveryTemplateId,
+  isGoodsTemplateId,
+  isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
+  liveItemLabel,
   siteCtaOf,
+  usesLiveCornerTarget,
   type SiteCtaKey,
   type SiteLine,
   type SiteLinks,
@@ -52,8 +62,10 @@ export function sitePickReady(p: SitePick, templateId: string): boolean {
 }
 
 /** 管理画面からジョブに送る入力（ページのパス・区間等はサーバーが付ける） */
-export function siteTemplateInput(p: SitePick) {
-  return { version: 1, siteSelection: p.selection, cta: { key: p.cta }, lines: p.lines };
+export function siteTemplateInput(p: SitePick, templateId?: string) {
+  // 紹介する商品の確定情報（台本の生成時の商品。ジョブ作成時にサーバーで確かめ直し、違えば止める）
+  const productManifest = templateId ? siteProductManifestOf(templateId, p.target) : null;
+  return { version: 1, siteSelection: p.selection, cta: { key: p.cta }, lines: p.lines, ...(productManifest ? { productManifest } : {}) };
 }
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -99,6 +111,14 @@ export default function SiteReelPicker({
   const [cardWorks, setCardWorks] = useState<Array<{ id: string; title: string; year: number | null }> | null>(null);
   // 期間限定セールのリール: いまのセール（開催前・開催中。null=無い）と、過去のライブ映像のコーナーがある人物・グループ
   const isSale = isSaleSiteTemplateId(templateId);
+  // 歴代ライブ映像紹介（常設）: 対象の選び方はセールの A・B と同じ。締めは固定の文（選べない）。セール期間の制限なし
+  const isLiveHistory = isLiveHistoryTemplateId(templateId);
+  // 推しグッズ5選（常設）: 対象は登録済みの人物・グループ。商品は候補から自動選定（手動で選び直し・並び替え可）。締めは固定の文
+  // 推しグッズ発見3選（常設・B案）: 対象・候補の読み込み・選択は推しグッズ5選と同じ（選ぶ基準と件数=3件だけ違う）
+  const isGoods = isGoodsTemplateId(templateId);
+  const goodsRange = isGoodsDiscoveryTemplateId(templateId) ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
+  const fixedCta = isSale || isLiveHistory || isGoods;
+  const [goodsCands, setGoodsCands] = useState<GoodsCand[] | null>(null);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
   const [saleLive, setSaleLive] = useState<SaleLive | null>(null);
 
@@ -122,7 +142,7 @@ export default function SiteReelPicker({
     if (templateId === 'site_shopping_diagnosis' || templateId === 'site_bf_shopping') void getJson<NonNullable<typeof shopping>>('/api/admin/video-jobs/site-candidates?kind=shoppingOptions').then(setShopping, fail);
     setSale(undefined);
     if (isSaleSiteTemplateId(templateId)) void getJson<{ sale: SaleStatus | null }>('/api/admin/video-jobs/site-candidates?kind=saleStatus').then((d) => setSale(d.sale), fail);
-    if (templateId === 'site_bf_goods' || templateId === 'site_bf_live') void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
+    if (usesLiveCornerTarget(templateId)) void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
   }, [templateId]);
   useEffect(() => {
     setGroupMembers(null);
@@ -135,6 +155,21 @@ export default function SiteReelPicker({
     if (templateId === 'site_work_cast_search') void getJson<{ works: CastWork[] }>(`/api/admin/video-jobs/site-candidates?kind=castWorks&name=${q}`).then((d) => setCastWorks(d.works), fail);
     if (templateId === 'site_fan_card_demo') void getJson<{ works: Array<{ id: string; title: string; year: number | null }> }>(`/api/admin/video-jobs/site-candidates?kind=cardWorks&name=${q}`).then((d) => setCardWorks(d.works), fail);
   }, [templateId, sel.name]);
+  // 推しグッズ5選: 対象を選んだら候補を読み込み、手動の選択が無ければ自動選定を選択にする
+  useEffect(() => {
+    setGoodsCands(null);
+    if (!isGoodsTemplateId(templateId) || !sel.name) return;
+    const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}${isGoodsDiscoveryTemplateId(templateId) ? '&mode=discovery' : ''}`;
+    void getJson<{ candidates: GoodsCand[]; autoIds: string[] }>(`/api/admin/video-jobs/site-candidates?kind=goodsCandidates&${q}`).then(
+      (d) => {
+        setGoodsCands(d.candidates);
+        if (!(sel.productIds ?? []).length) onChange({ ...value, selection: { ...sel, productIds: d.autoIds } });
+      },
+      (err) => setNote({ kind: 'error', text: `商品の候補を読み込めませんでした: ${String(err instanceof Error ? err.message : err)}` }),
+    );
+    // 対象が変わったときだけ読み込む（選択の変更では読み直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateId, sel.kind, sel.name]);
   useEffect(() => {
     setProviderPersons(null);
     if (templateId !== 'site_vod_service_search' || !sel.provider) return;
@@ -153,8 +188,8 @@ export default function SiteReelPicker({
   const generate = useCallback(
     async (picked: SitePick) => {
       if (!readings) return;
-      // セールのリールの締めはセールの設定の文だけ（選べない）
-      const base: SitePick = isSaleSiteTemplateId(templateId) ? { ...picked, cta: 'sale' } : picked;
+      // セールのリールの締めはセールの設定の文だけ、歴代ライブ映像紹介は固定の文だけ（選べない）
+      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : picked;
       setNote(null);
       setBusy('generate');
       try {
@@ -210,7 +245,8 @@ export default function SiteReelPicker({
   const speechScript = lines ? lines.map((l) => l.kana).join('\n') : '';
   const editLine = (id: string, key: 'text' | 'kana', v: string) => onChange({ ...value, lines: (value.lines ?? []).map((l) => (l.id === id ? { ...l, [key]: v } : l)) });
   const caption = value.title && value.target ? buildSiteCaption({ templateId, title: value.title, target: value.target, cta: value.cta }) : null;
-  const ctaText = siteCtaOf(templateId, isSale ? 'sale' : value.cta, value.target?.sale ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null, value.target?.liveHistory ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const livePicks = isLiveHistory ? value.target?.liveHistory?.picks ?? null : null;
   const personList = (names: string[] | null) => (names ? persons.filter((p) => names.includes(p.name)) : persons);
   const selectedWork = castWorks?.find((w) => w.workId === sel.workId) ?? null;
 
@@ -244,7 +280,7 @@ export default function SiteReelPicker({
 
       {/* 1. 対象 */}
       <div className="space-y-2">
-        {(templateId === 'site_bf_goods' || templateId === 'site_bf_live') && (
+        {usesLiveCornerTarget(templateId) && (
           <div className="space-y-2">
             <div className="flex gap-4 text-xs">
               {(['group', 'person'] as const).map((k) => (
@@ -279,6 +315,44 @@ export default function SiteReelPicker({
             )}
           </div>
         )}
+        {isGoods && (
+          <div className="space-y-2">
+            <div className="flex gap-4 text-xs">
+              {(['person', 'group'] as const).map((k) => (
+                <label key={k} className="cursor-pointer">
+                  <input type="radio" className="mr-1" checked={sel.kind === k} onChange={() => setSelection({ kind: k, name: '', productIds: [] })} />
+                  {k === 'person' ? '人物' : 'グループ'}
+                </label>
+              ))}
+            </div>
+            {sel.kind === 'group' ? (
+              <label className="text-xs text-gray-600 block">
+                グループ
+                <select value={sel.name} onChange={(e) => setSelection({ kind: 'group', name: e.target.value, productIds: [] })} className="ml-2 border border-gray-300 rounded px-2 py-1 text-sm">
+                  <option value="">選択してください</option>
+                  {groups.map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="text-xs text-gray-600 block">
+                人物
+                <PersonCombobox persons={persons} value={sel.name} onChange={(n) => setSelection({ kind: 'person', name: n, productIds: [] })} placeholder="人物を選択" />
+              </label>
+            )}
+            {sel.name && (
+              <GoodsPickList
+                range={goodsRange}
+                candidates={goodsCands}
+                selected={sel.productIds ?? []}
+                onChange={(ids) => setSelection({ productIds: ids })}
+              />
+            )}
+          </div>
+        )}
         {templateId === 'site_bf_shopping' && (
           <div className="space-y-2">
             {personField('人物（お買い物診断は人物を1人選ぶ方式のため、グループは選べません）')}
@@ -298,7 +372,7 @@ export default function SiteReelPicker({
             </div>
           </div>
         )}
-        {isSale ? null : templateId === 'site_subscription_diagnosis' && (
+        {fixedCta ? null : templateId === 'site_subscription_diagnosis' && (
           <div className="flex gap-4 text-xs">
             {(['person', 'group'] as const).map((k) => (
               <label key={k} className="cursor-pointer">
@@ -308,7 +382,7 @@ export default function SiteReelPicker({
             ))}
           </div>
         )}
-        {isSale ? null : (templateId === 'site_group_member_search' || (templateId === 'site_subscription_diagnosis' && sel.kind === 'group')) ? (
+        {fixedCta ? null : (templateId === 'site_group_member_search' || (templateId === 'site_subscription_diagnosis' && sel.kind === 'group')) ? (
           <label className="text-xs text-gray-600 block">
             グループ
             <select value={sel.name} onChange={(e) => setSelection({ kind: 'group', name: e.target.value, member: null })} className="ml-2 border border-gray-300 rounded px-2 py-1 text-sm">
@@ -486,7 +560,22 @@ export default function SiteReelPicker({
       <div className="space-y-1 text-xs">
         <p className="font-bold text-slate-700">締めの言葉（動画ごとに1つ）</p>
         {isSale && <p>{ctaText}（セールの設定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
-        {!isSale && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
+        {(isLiveHistory || isGoods) && <p>{ctaText}（固定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
+        {livePicks && (
+          <div className="mt-2 rounded border border-gray-200 bg-gray-50 p-2">
+            <p className="font-bold text-slate-700">紹介する商品（公演ごと・発売日の古い順・{livePicks.length}選）</p>
+            <ol className="list-decimal ml-5">
+              {livePicks.map((p) => (
+                <li key={p.id}>
+                  {p.title}（{formatLiveReleaseDate(p.releaseDate)}発売）
+                  <span className="block text-gray-500">{p.items.map(liveItemLabel).join('／')}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="text-gray-500 mt-1">価格は表示しません（撮影時に隠します）。楽天の商品画像は使いません（商品名・形式・発売日のカードで表示）。特典映像の内容は書きません。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。</p>
+          </div>
+        )}
+        {!fixedCta && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
           <label key={k} className="block cursor-pointer">
             <input type="radio" className="mr-1" checked={value.cta === k} onChange={() => onChange({ ...value, cta: k })} />
             {SITE_CTA_OPTIONS[k].text}
@@ -595,6 +684,73 @@ export default function SiteReelPicker({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; official?: string; variants?: number };
+
+/** 推しグッズ5選の商品の選択（候補から3〜5件。チェックで選び、上下で並び替え。選んだ順に動画で紹介する） */
+function GoodsPickList({ range, candidates, selected, onChange }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void }) {
+  const GOODS_PICK_MIN = range.min;
+  const GOODS_PICK_MAX = range.max;
+  if (!candidates) return <p className="text-xs text-gray-500">商品の候補を読み込んでいます…</p>;
+  if (candidates.length < GOODS_PICK_MIN) {
+    return <p className="text-xs text-red-700">推しサーチに掲載中の関連商品が{candidates.length}件のため作れません（{GOODS_PICK_MIN}件以上必要。関係の無い商品では埋めません）。</p>;
+  }
+  const byId = new Map(candidates.map((c) => [c.id, c]));
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= selected.length) return;
+    const next = [...selected];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const toggle = (id: string) => {
+    if (selected.includes(id)) onChange(selected.filter((x) => x !== id));
+    else if (selected.length < GOODS_PICK_MAX) onChange([...selected, id]);
+  };
+  const info = (c: GoodsCand) =>
+    [c.category, c.relation, c.releaseDate ? `${c.releaseDate}発売` : null, c.edition, c.feature, c.variants && c.variants > 1 ? `同じ作品${c.variants}点をまとめた代表` : null, c.trust === 'unverified' ? '楽天ブックス以外の店（自動では選ばない）' : null, c.official === 'unknown' ? '公式性を確認できない（自動では選ばない）' : null]
+      .filter(Boolean)
+      .join('・');
+  return (
+    <div className="space-y-2 text-xs">
+      <div className="rounded border border-gray-200 bg-gray-50 p-2">
+        <p className="font-bold text-slate-700">
+          紹介する商品（{selected.length}件・{GOODS_PICK_MIN === GOODS_PICK_MAX ? `${GOODS_PICK_MIN}件` : `${GOODS_PICK_MIN}〜${GOODS_PICK_MAX}件`}。この順に紹介）
+          {selected.length < GOODS_PICK_MIN && <span className="ml-2 text-red-700">あと{GOODS_PICK_MIN - selected.length}件選んでください</span>}
+        </p>
+        <ol className="list-decimal ml-5 space-y-1 mt-1">
+          {selected.map((id, i) => {
+            const c = byId.get(id);
+            return (
+              <li key={id}>
+                <span className="font-bold">{c?.title ?? `（候補に無い商品 ${id}）`}</span>
+                {c && <span className="text-gray-500 ml-1">{info(c)}</span>}
+                <button type="button" className="ml-2 px-1 border rounded" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
+                <button type="button" className="ml-1 px-1 border rounded" onClick={() => move(i, 1)} disabled={i === selected.length - 1}>↓</button>
+                <button type="button" className="ml-1 px-1 border rounded text-red-700" onClick={() => toggle(id)}>外す</button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <details>
+        <summary className="cursor-pointer text-gray-600">候補から選び直す（関連の強い順・{candidates.length}件）</summary>
+        <ul className="mt-1 space-y-1">
+          {candidates.map((c) => (
+            <li key={c.id}>
+              <label className="cursor-pointer">
+                <input type="checkbox" className="mr-1" checked={selected.includes(c.id)} disabled={!selected.includes(c.id) && selected.length >= GOODS_PICK_MAX} onChange={() => toggle(c.id)} />
+                {c.title}
+                <span className="text-gray-500 ml-1">{info(c)}</span>
+                <a href={c.url} target="_blank" rel="noopener noreferrer sponsored" className="ml-1 underline text-gray-500">楽天</a>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }

@@ -79,7 +79,7 @@ function cachedSelectPersonItems(ctx: PersonDisplayContext, use: OshiShoppingUse
 }
 
 /** 価格の確認待ち（pending）の商品ID（読み取りのみ。テーブルが無い・読めない場合は空＝従来どおり） */
-async function pendingPriceReviewIds(personName: string): Promise<Set<string>> {
+export async function pendingPriceReviewIds(personName: string): Promise<Set<string>> {
   try {
     const rows = (await neonSql`SELECT item_id FROM price_reviews WHERE person_name = ${personName} AND status = 'pending'`) as { item_id: string }[];
     return new Set(rows.map((r) => r.item_id));
@@ -92,7 +92,7 @@ async function pendingPriceReviewIds(personName: string): Promise<Set<string>> {
  * 価格更新（コード指定）が楽天ブックスで「品切れ・販売終了等で購入できない」と確認した商品ID（読み取りのみ）。
  * 価格更新の共有キャッシュ（Redis、期限3日）の status 付きの値を読むだけ。読めなければ空（従来どおり）。
  */
-async function knownUnavailableIds(
+export async function knownUnavailableIds(
   stored: Partial<Record<ProductCategory, { products: RakutenItem[] }>>,
   verdicts: Record<string, { verdict: string } | undefined>,
 ): Promise<Set<string>> {

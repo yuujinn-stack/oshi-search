@@ -1,0 +1,182 @@
+import 'server-only';
+import { getPersonWithConfigMerged } from '@/lib/persons';
+import { getPersonMeta } from '@/lib/person-meta';
+import { getAllStoredProductsOrThrow } from '@/lib/product-store';
+import { getAllVerdictsOrThrow } from '@/lib/judgment-store';
+import { knownUnavailableIds, pendingPriceReviewIds } from '@/lib/oshi-shopping/data';
+import type { PersonDisplayContext } from '@/lib/product-display-score';
+import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/discovery';
+import { GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
+import {
+  LIVE_HISTORY_LAYOUT,
+  LIVE_HISTORY_PR_LABEL,
+  LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
+  LIVE_HISTORY_SHOW_PRICE,
+  LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
+  liveVideoImageUrl,
+  isGoodsDiscoveryTemplateId,
+  type SiteSelection,
+  type SiteTarget,
+} from '@/lib/video-site-reel';
+import { VideoJobError } from './job-store';
+import { loadGroupShownMembers } from './site-target';
+import { purchaseExcludedSummary, PURCHASE_STATUS_LABEL, type PurchaseCheck } from '@/lib/goods-pick/purchase';
+import { checkPurchasable, purchaseKeyOf, stockIndexOfItems, type StockIndex } from './purchase-check';
+
+// 動画「推しグッズ5選」（A案）・「推しグッズ発見3選」（B案。mode='discovery'）の候補の読み込み（サーバー専用。DB は読み取りのみ。楽天APIは呼ばない）。
+// 購入できるかは、候補と同じ保存済みの商品データの販売状況（価格・在庫の定期更新が保存）で判定する（src/server/video-jobs/purchase-check.ts）。
+// 人物: その人物の保存済みの関連商品。グループ: グループページに表示されるメンバー（現役）それぞれの関連商品をまとめる
+// （グループの作品を先に並べる）。選定は src/lib/goods-pick/core.ts の純粋関数。
+
+async function personContext(name: string): Promise<PersonDisplayContext | null> {
+  const person = await getPersonWithConfigMerged(name);
+  if (!person) return null;
+  const meta = await getPersonMeta(person.name).catch(() => null);
+  return { name: person.name, groupName: person.group ?? '', aliases: (person.config.aliases ?? []).filter((a) => a.length >= 3), generation: meta?.generation ?? '' };
+}
+
+async function personCandidates(name: string, stock?: StockIndex) {
+  const ctx = await personContext(name);
+  if (!ctx) return null;
+  const [stored, verdicts] = await Promise.all([getAllStoredProductsOrThrow(ctx.name), getAllVerdictsOrThrow(ctx.name)]);
+  // 販売状況の索引（同じ読み込みの商品データから。追加の読み込み・楽天APIなし）
+  if (stock) for (const row of Object.values(stored)) stockIndexOfItems(row?.products ?? [], stock);
+  const [priceReviewIds, unavailableIds] = await Promise.all([pendingPriceReviewIds(ctx.name), knownUnavailableIds(stored, verdicts)]);
+  return goodsCandidatesOf({ storedData: stored, verdicts, ctx, priceReviewIds, unavailableIds });
+}
+
+/**
+ * 候補（関連の強い順・重複なし。最大 GOODS_PICK_CANDIDATES_MAX 件）と自動選定（最大5件）。
+ * 対象が登録されていなければ null。人数の多いグループでもメンバーを1人ずつ順に読む（並列で大量に読まない）
+ */
+export type GoodsMode = 'pick' | 'discovery';
+
+/**
+ * 管理画面の候補の読み込み: 候補・自動選定（autoIds）は購入できると確認できた商品だけ（台本の生成で購入できない商品が選ばれていて止まらないように）。
+ * 購入できると確認できない商品（販売終了・在庫切れ・不一致・期限切れ・不明）は候補からも外す（手動でも選べない）。保存済みの販売状況だけで判定（楽天APIなし）
+ */
+export async function loadGoodsCandidatesConfirmed(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick') {
+  const loaded = await loadGoodsCandidates(kind, name, mode);
+  if (!loaded) return null;
+  return { candidates: loaded.candidates, auto: loaded.auto, excludedSummary: purchaseExcludedSummary(loaded.excluded) };
+}
+
+type GoodsCandidatesLoaded = {
+  /** 管理画面の候補（購入できると確認できた商品だけ） */
+  candidates: GoodsPickCandidate[];
+  /** 自動選定（購入できると確認できた商品だけで選ぶ） */
+  auto: GoodsPickCandidate[];
+  /** 購入できると確認できた商品（関連の強い順） */
+  ranked: GoodsPickCandidate[];
+  /** 掲載中の関連商品すべて（購入できるかに関係なく。手動の選択の理由の表示用） */
+  rankedAll: GoodsPickCandidate[];
+  /** 商品キーごとの判定 */
+  status: Map<string, PurchaseCheck>;
+  /** 除外した商品のキーと理由 */
+  excluded: Array<{ key: string; status: Exclude<PurchaseCheck['status'], 'available'> }>;
+};
+
+const keyOfCandidate = (c: GoodsPickCandidate) => purchaseKeyOf(c.url, c.id);
+
+export async function loadGoodsCandidates(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick'): Promise<GoodsCandidatesLoaded | null> {
+  let list: Awaited<ReturnType<typeof personCandidates>> = [];
+  const stock: StockIndex = new Map();
+  if (kind === 'person') {
+    list = await personCandidates(name, stock);
+    if (!list) return null;
+  } else {
+    const g = await loadGroupShownMembers(name);
+    if (!g) return null;
+    const all = [];
+    for (const m of g.members) all.push(...((await personCandidates(m, stock)) ?? []));
+    list = all;
+  }
+  const rankedAll = rankGoodsCandidates(list ?? [], kind === 'group');
+  // 購入可能かの確認: 保存済みの販売状況（価格・在庫の定期更新の結果）で、購入できると確認できた商品だけを選定の対象にする
+  // （先に除く＝自動選定・候補の一覧・手動の選択が同じ商品の範囲になる。除いた商品の代わりは元の選定の関数が残りから選ぶ）
+  const status = checkPurchasable(rankedAll.map(keyOfCandidate), stock);
+  const ranked = rankedAll.filter((c) => status.get(keyOfCandidate(c))?.status === 'available');
+  const excluded = [...status].flatMap(([key, r]) => (r.status === 'available' ? [] : [{ key, status: r.status }]));
+  const base = { ranked, rankedAll, status, excluded };
+  if (mode === 'discovery') {
+    // B案: 候補は B案の並び（見落としやすい種類・A案で選ばれない商品が先）。自動選定は3件
+    const order = rankDiscoveryCandidates(ranked);
+    const auto = autoPickDiscovery(ranked);
+    return { ...base, candidates: goodsCandidateList(order, auto, GOODS_PICK_CANDIDATES_MAX), auto };
+  }
+  const auto = autoPickGoods(ranked);
+  return { ...base, candidates: goodsCandidateList(ranked, auto, GOODS_PICK_CANDIDATES_MAX), auto };
+}
+
+/**
+ * ジョブ作成・台本の生成: 対象（登録済みの人物・公開中のグループ）を確かめ、紹介する商品（手動の選択があればその順、無ければ自動選定）を決める。
+ * 3件に満たなければ作らない（関係の無い商品で埋めない）。画像・価格は D案と同じ設定（利用許諾を確認できた画像だけ・価格は初期 OFF）
+ */
+export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: string = 'site_goods_pick'): Promise<SiteTarget> {
+  const name = sel.name;
+  const discovery = isGoodsDiscoveryTemplateId(templateId);
+  const range = discovery ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
+  let target: SiteTarget;
+  if (sel.kind === 'group') {
+    const g = await loadGroupShownMembers(name);
+    if (!g) throw new VideoJobError(`公開中のグループではありません: ${name}`, 400);
+    target = { kind: 'group', name, pagePath: g.pagePath };
+  } else {
+    if (!(await getPersonWithConfigMerged(name))) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
+    target = { kind: 'person', name, pagePath: `/person/${encodeURIComponent(name)}` };
+  }
+  const loaded = await loadGoodsCandidates(sel.kind, name, discovery ? 'discovery' : 'pick');
+  if (!loaded) throw new VideoJobError(`登録されていない人物・グループです: ${name}`, 400);
+  // 購入できると確認できた商品だけが候補（loadGoodsCandidates）。手動の選択に購入できない商品があれば、理由を付けて止める（差し替えない）
+  let picks: GoodsPickCandidate[];
+  if (sel.productIds && sel.productIds.length > 0) {
+    const bad = sel.productIds.flatMap((id) => {
+      const c = loaded.rankedAll.find((x) => x.id === id);
+      const st = c ? loaded.status.get(keyOfCandidate(c))?.status : undefined;
+      return c && st && st !== 'available' ? [`「${c.title.slice(0, 40)}」（${PURCHASE_STATUS_LABEL[st]}）`] : [];
+    });
+    if (bad.length > 0) throw new VideoJobError(`選んだ商品のうち、いま購入できると確認できない商品があります: ${bad.join('・')}。候補を読み込み直して選び直してください。`, 400);
+    const m = manualPickGoods(loaded.candidates, sel.productIds, range);
+    if (!m.ok) throw new VideoJobError(`選んだ商品を使えません: ${m.reason}（候補を読み込み直してください）`, 400);
+    picks = m.picks;
+  } else {
+    picks = loaded.auto;
+  }
+  const excludedNote = loaded.excluded.length ? `。購入可能か確認して除外: ${purchaseExcludedSummary(loaded.excluded)}` : '';
+  if (picks.length < range.min) {
+    throw new VideoJobError(`${name}の推しサーチに掲載中で自動選定できる関連商品が${picks.length}件のため作れません（${range.min}件${discovery ? '' : '以上'}必要。関係の無い商品・公式性を確認できない商品で埋めません${excludedNote}）。`, 400);
+  }
+  const checkedAtOf = (c: GoodsPickCandidate) => loaded.status.get(keyOfCandidate(c))!.checkedAt;
+  const useImages = LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified';
+  const goods = {
+    picks: picks.map((c) => {
+      const img = useImages ? liveVideoImageUrl(c.imageUrl) : null;
+      return {
+        id: c.id,
+        title: c.title,
+        category: c.category,
+        url: c.url,
+        ...(c.releaseDate ? { releaseDate: c.releaseDate } : {}),
+        ...(c.edition ? { edition: c.edition } : {}),
+        ...(c.relation ? { relation: c.relation } : {}),
+        ...(c.feature ? { feature: c.feature } : {}),
+        ...(img ? { imageUrl: img, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS as 'display' | 'edit' } : {}),
+        ...(LIVE_HISTORY_SHOW_PRICE && c.price > 0 ? { price: c.price } : {}),
+        purchaseCheckedAt: checkedAtOf(c),
+      };
+    }),
+    showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
+    showPrice: LIVE_HISTORY_SHOW_PRICE,
+    prLabel: LIVE_HISTORY_PR_LABEL,
+    layout: LIVE_HISTORY_LAYOUT,
+  };
+  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記・レイアウトの設定は A案・D案と共通。
+  // メンバー個人の商品はメンバー名を付ける（台本の読み上げで使う。Worker は読まない）
+  if (discovery) {
+    goods.picks = goods.picks.map((p, i) => (picks[i].member ? { ...p, member: picks[i].member! } : p));
+    target.goodsDiscovery = { ...goods, theme: 'pink' };
+  }
+  else target.goodsPick = goods;
+  return target;
+}
