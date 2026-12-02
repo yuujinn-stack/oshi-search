@@ -1020,9 +1020,10 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         const whoName = goodsDiscoveryWhoOf(p, target);
         const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null)
           .filter((o) => !usedTexts.has(o.text))
-          .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text }));
+          .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
         const sec = (o: { kana: string }) => estimateSiteSeconds(o.kana);
-        const fits = options.filter((o) => sec(o) <= GOODS_DISCOVERY_SPEECH.max);
+        // 登録した特徴（公式ページで確認した文）は、目安より1秒長くても使う（画面は読み上げに合わせて少し延びる。上限24秒は変えない）
+        const fits = options.filter((o) => sec(o) <= GOODS_DISCOVERY_SPEECH.max + (o.level === 3 ? 1.0 : 0));
         const use = fits.find((o) => sec(o) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[0] ?? options[options.length - 1];
         usedTexts.add(use.body);
         drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });

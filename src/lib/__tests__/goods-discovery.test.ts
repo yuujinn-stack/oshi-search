@@ -178,6 +178,13 @@ describe('推しグッズ発見3選のテンプレート・台本・投稿文', 
     expect(goodsDiscoveryWhoOf({ relation: '期別の作品' }, { kind: 'group', name: 'M!LK' })).toBeNull();
     expect(goodsDiscoveryWhoOf({ relation: '本人名入り' }, { kind: 'person', name: '目黒蓮' })).toBe('目黒蓮');
   });
+  it('登録した特徴（ライブ映像は掲載リストのその盤の特徴）は目安より少し長くても読む', () => {
+    const picks: GoodsPickItem[] = [PICKS[0], PICKS[1], { id: 'dv-18221363', title: 'Snow Man Dome Tour 2024 RAYS', category: 'ライブDVD・Blu-ray', url: 'https://books.rakuten.co.jp/rb/18221363/' }];
+    const plan = buildSitePlan({ templateId: 'site_goods_discovery', target: target(picks), cta: 'discovery', readings });
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.lines[3].text).toBe('最後は、自身初の5大ドームツアー、全35曲');
+    expect(plan.totalSeconds).toBeLessThanOrEqual(24);
+  });
   it('3件でなければ作らない（候補不足）', () => {
     const plan = buildSitePlan({ templateId: 'site_goods_discovery', target: target(PICKS.slice(0, 2)), cta: 'discovery', readings });
     expect(plan.ok).toBe(false);
