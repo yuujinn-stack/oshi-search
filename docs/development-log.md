@@ -6881,3 +6881,22 @@ D案・A案・B案の動画で「いま購入できる商品だけ」を紹介�
 - 価格の表示（priceFetchedAt）・お買い物診断・検索・楽天への誘導は変えていない。
 - Worker（oshi-video-maker）は `checkPurchaseConfirmed` に確認期限（`VIDEO_PURCHASE_MAX_AGE_DAYS`、初期7日）を追加。
 - 検証：本番DB（読み取りのみ）にテスト用の販売状況をメモリ上で重ね、管理画面と同じ順のサーバー処理で D/A/B を生成（在庫切れ・見つからない・不一致・期限切れ・不明の除外、台本確定後の在庫切れで停止、楽天APIへの通信0件・DB 書き込み0件）。音声なしの Instagram 版を3本生成し QA PASS（商品掲載画面の撮影・画像の遮断を含む）。
+
+---
+
+## Task 209：動画作成の管理画面で、知らないテンプレートを人物選択に落とさない（2026-12-02）
+
+### 目的
+D案・A案・B案（site_live_history・site_goods_pick・site_goods_discovery）の本番反映後、管理画面で D案を選ぶと従来の人物選択が表示され、
+生成ボタンで「サイト誘導リールは、対象を選んで台本を生成してから1本ずつ作ります。」と拒否された。
+反映前（dbcea8c）の画面のコードは D/A/B を知らず、入力の種類（oshi-site-reel）だけは知っているため「扱えないテンプレート」にならず人物選択に落ちていた。
+版の比較（appBuild）は、Vercel のスキュー保護で古い画面の API 呼び出しも古い版に届くと同じ版に見え、再読み込みの案内が出ない。
+
+### 変更したファイル
+- `src/app/admin/video-maker/template-support.ts`（新規）：`unknownTemplateForThisScreen(kind, templateId)`。知らない入力の種類に加え、サイト誘導・フォロー・登録グループ・総合紹介の各リールでテンプレートID を知らない場合も true。
+- `src/app/admin/video-maker/VideoMakerClient.tsx`：`unsupportedTemplate` をこの関数で判定（true なら人物選択ではなく「再読み込みしてから生成してください」のボタン）。
+- テスト：`src/app/admin/video-maker/__tests__/template-support.test.ts`（本番の Worker が報告する全テンプレートは false、未知のID は true）。
+
+### 注意点
+- 新しい画面（6b6cb33 以降）では D/A/B はサイト誘導リールの画面（対象の選択・商品・台本の生成）になる。D案はグループ（Snow Man 等）も選べる。
+- サイト側と Worker 側のテンプレートID（16種類）・入力の種類・フラグは一致を確認済み。既存テンプレートの判定は変わらない。

@@ -15,7 +15,7 @@ import { matchesQuery } from '@/lib/person-group-filter';
 import PersonMultiSelect from '../instagram-schedule/PersonMultiSelect';
 import First3WorkSlots, { type First3SlotWork } from './First3WorkSlots';
 import VodCompareTrioPicker, { EMPTY_TRIO, completeTrio, type TrioCapcutCheck, type TrioSlots } from './VodCompareTrioPicker';
-import { OSHI_CARD_SELECTION_INPUT_KIND, OSHI_FOLLOW_INPUT_KIND, OSHI_MEDIA_INPUT_KIND, OSHI_REGISTERED_INPUT_KIND, OSHI_SITE_INPUT_KIND, OSHI_SONKAMO_INPUT_KIND, OSHI_VOD_COMPARE_INPUT_KIND, TEMPLATE_INPUT_KINDS } from '@/lib/video-template-input';
+import { OSHI_CARD_SELECTION_INPUT_KIND, OSHI_FOLLOW_INPUT_KIND, OSHI_MEDIA_INPUT_KIND, OSHI_REGISTERED_INPUT_KIND, OSHI_SITE_INPUT_KIND, OSHI_SONKAMO_INPUT_KIND, OSHI_VOD_COMPARE_INPUT_KIND } from '@/lib/video-template-input';
 import SiteReelPicker, { EMPTY_SITE_PICK, sitePickReady, siteTemplateInput, type SitePick } from './SiteReelPicker';
 import MediaReelPicker, { EMPTY_MEDIA_PICK, effectiveMediaGroup, mediaPickReady, mediaTemplateInput, type MediaPick } from './MediaReelPicker';
 import { MEDIA_JOB_NAME, MEDIA_SECTION_TITLE, MEDIA_TEMPLATE_CATEGORY, isMediaGroupTemplateId, isMediaTemplateId, parseMediaScriptReport } from '@/lib/video-media-reel';
@@ -24,6 +24,7 @@ import RegisteredGroupsPicker, { EMPTY_REGISTERED_PICK, registeredPickReady, reg
 import { REGISTERED_TEMPLATE_CATEGORY, REGISTERED_TEMPLATE_SPECS, isRegisteredTemplateId, type RegisteredCounts, type RegisteredSegment } from '@/lib/video-registered-groups';
 import FollowReelPicker, { EMPTY_FOLLOW_PICK, followPickReady, followTemplateInput, type FollowPick } from './FollowReelPicker';
 import { isFollowTemplateId, parseFollowScriptReport, type FollowScene } from '@/lib/video-follow-reel';
+import { unknownTemplateForThisScreen } from './template-support';
 import CopyButton from './CopyButton';
 import SonkamoCapcutAudio from './SonkamoCapcutAudio';
 import FollowCapcutAutoStatus from './FollowCapcutAutoStatus';
@@ -475,7 +476,9 @@ export default function VideoMakerClient({
   const mediaSelectionMode = mediaMode ? parseMediaScriptReport(template!.mediaScript)?.selectionMode ?? null : null;
   const mediaReady = mediaMode && mediaPickReady(mediaPick, parseMediaScriptReport(template!.mediaScript), groups);
   // この画面のコードが知らない入力の種類のテンプレート（開いたあとにデプロイ・Worker が更新された）。人物選択に落とさず、再読み込みを求める
-  const unsupportedTemplate = !!template?.templateInputKind && !(TEMPLATE_INPUT_KINDS as readonly string[]).includes(template.templateInputKind);
+  // 入力の種類は知っていても、テンプレートID をこの画面のコードが知らない場合（例: 開いたままの古い画面に新しいサイト誘導リールが届いた）も同じ扱い。
+  // 古い画面のままだと人物選択に落ち、ジョブ登録で「対象を選んで台本を生成してから」と拒否されていた（2026-12-02）
+  const unsupportedTemplate = !!template?.templateInputKind && unknownTemplateForThisScreen(template.templateInputKind, template.templateId);
   // 画面を開いたあとに新しい版がデプロイされた（ローカルなど版が分からないときは比べない）
   const staleBuild = !!appBuild && !!serverBuild && appBuild !== serverBuild;
   const registeredReady = registeredMode && registeredPickReady(registeredPick, template!.templateId as Parameters<typeof registeredPickReady>[1]);
