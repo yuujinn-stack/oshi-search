@@ -6900,3 +6900,23 @@ D案・A案・B案（site_live_history・site_goods_pick・site_goods_discovery�
 ### 注意点
 - 新しい画面（6b6cb33 以降）では D/A/B はサイト誘導リールの画面（対象の選択・商品・台本の生成）になる。D案はグループ（Snow Man 等）も選べる。
 - サイト側と Worker 側のテンプレートID（16種類）・入力の種類・フラグは一致を確認済み。既存テンプレートの判定は変わらない。
+
+---
+
+## Task 210：ライブDVD・Blu-ray紹介（D案）の長さの上限を32秒にする（2026-12-02）
+
+### 目的
+本番で Snow Man の D案を CapCut 音声（4作品）で作ると、台本との照合は通るものの 29.0秒になり、サイト誘導リール共通の上限24秒で止まった。
+4作品の紹介とナレーションの聞き取りやすさを優先し、D案だけ上限を32秒にする（通常の目安17〜25秒・CapCut は原則1.2倍速）。
+24秒に収めるための音声の高速化・作品数の削減はしない。A案・B案・既存テンプレートの上限（24秒）・目安は変えない。
+
+### 変更したファイル
+- `src/lib/video-site-reel.ts`：`LIVE_HISTORY_MAX_SECONDS = 32`・`LIVE_HISTORY_TARGET_SECONDS`（17〜25）・`siteMaxSecondsFor(templateId)`・`siteTargetSecondsFor(templateId)`。`checkSiteLines` の上限をテンプレート別に。
+- `src/server/video-jobs/site-target.ts`：台本の見積もりの上限をテンプレート別に。
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：長さの見積もりの表示（目安・上限）をテンプレート別に。
+- `src/app/admin/video-maker/VideoMakerClient.tsx`：CapCut 取り込みの案内の「24秒まで」をテンプレート別に（D案は32秒）。
+- テスト：`src/lib/__tests__/video-site-live-history.test.ts`（D案だけ32秒、ほかは24秒のまま）。
+
+### 注意点
+- Worker（oshi-video-maker）の `SITE_LIVE_HISTORY_MAX_SECONDS`・`siteMaxSecondsFor` と同じ値。どちらかを変えるときは両方を変える。
+- D案の音声なし動画の長さ（台本の見積もり約20秒）・デザイン・CTA・構成は変えていない。

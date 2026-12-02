@@ -19,7 +19,7 @@ import { BUDGET_OPTIONS, USE_OPTIONS } from '@/lib/oshi-shopping/params';
 import { OSHI_VOD_MAX_PERSONS } from '@/lib/oshi-vod/params';
 import { VOD_PAGE_PROVIDERS, getTopPersonsForVodProvider, getVodProviderWorkCounts } from '@/lib/vod-page';
 import {
-  SITE_MAX_SECONDS,
+  siteMaxSecondsFor,
   SITE_TEMPLATE_SPECS,
   allocateSiteSlots,
   buildSitePlan,
@@ -451,7 +451,8 @@ export async function resolveSiteJobInput(templateId: string, personName: string
   }
   const slots = allocateSiteSlots(plan.segments, lines, templateId);
   const total = slots.reduce((a, b) => a + b, 0);
-  if (total > SITE_MAX_SECONDS + 1e-9) throw new VideoJobError(`台本が長すぎます（見積もり ${total.toFixed(1)}秒。${SITE_MAX_SECONDS}秒までです）。文を短くしてください。`, 400);
+  const maxSeconds = siteMaxSecondsFor(templateId);
+  if (total > maxSeconds + 1e-9) throw new VideoJobError(`台本が長すぎます（見積もり ${total.toFixed(1)}秒。${maxSeconds}秒までです）。文を短くしてください。`, 400);
   return {
     ...input,
     ...(manifest ? { productManifest: manifest } : {}),

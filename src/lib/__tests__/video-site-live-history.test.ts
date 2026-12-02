@@ -310,3 +310,16 @@ describe('レイアウトの設定（画像の有無とは別）・画像と販�
     expect(pickLiveHistory([{ ...base, imageOf: { format: 'DVD', edition: '初回限定盤' } }])[0].imageOf).toBeUndefined();
   });
 });
+
+describe('長さの上限（2026-12-02 決定）', () => {
+  it('D案（ライブDVD・Blu-ray紹介）だけ32秒・目安17〜25秒。ほかのサイト誘導リールは24秒・目安15〜20秒のまま', async () => {
+    const { siteMaxSecondsFor, siteTargetSecondsFor } = await import('../video-site-reel');
+    expect(SITE_MAX_SECONDS).toBe(24);
+    expect(siteMaxSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toBe(32);
+    expect(siteTargetSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toEqual({ min: 17, max: 25 });
+    for (const id of SITE_TEMPLATE_IDS.filter((x) => x !== LIVE_HISTORY_TEMPLATE_ID)) {
+      expect(siteMaxSecondsFor(id), id).toBe(24);
+      expect(siteTargetSecondsFor(id), id).toEqual({ min: 15, max: 20 });
+    }
+  });
+});

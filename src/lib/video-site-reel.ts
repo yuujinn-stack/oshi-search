@@ -134,6 +134,20 @@ export function siteStepsFor(templateId: SiteTemplateId, count = 3): readonly Si
 /** 長さ: 目安15〜20秒。読みの見積もりに合わせて自然に伸ばし、24秒を超える台本は作らない（早送り・途中切れはしない） */
 export const SITE_MAX_SECONDS = 24;
 export const SITE_TARGET_SECONDS = 20;
+/**
+ * ライブDVD・Blu-ray紹介（D案）だけの長さ（2026-12-02 決定。oshi-video-maker の SITE_LIVE_HISTORY_MAX_SECONDS と同じ）。
+ * 4作品の紹介と聞き取りやすい読み上げを優先し、32秒まで。通常の目安は17〜25秒。ほかのテンプレートは SITE_MAX_SECONDS・SITE_TARGET_SECONDS のまま
+ */
+export const LIVE_HISTORY_MAX_SECONDS = 32;
+export const LIVE_HISTORY_TARGET_SECONDS = { min: 17, max: 25 } as const;
+/** テンプレートごとの長さの上限（D案だけ32秒） */
+export function siteMaxSecondsFor(templateId?: string): number {
+  return templateId === LIVE_HISTORY_TEMPLATE_ID ? LIVE_HISTORY_MAX_SECONDS : SITE_MAX_SECONDS;
+}
+/** テンプレートごとの長さの目安（秒） */
+export function siteTargetSecondsFor(templateId?: string): { min: number; max: number } {
+  return templateId === LIVE_HISTORY_TEMPLATE_ID ? LIVE_HISTORY_TARGET_SECONDS : { min: 15, max: SITE_TARGET_SECONDS };
+}
 export const SITE_MORA_PER_SECOND = 8;
 
 export type SiteTargetKind = 'person' | 'group' | 'personOrGroup';
@@ -1123,7 +1137,7 @@ export function checkSiteLines(segments: SiteSegment[], lines: SiteLine[], templ
   const slots = allocateSiteSlots(segments, lines, templateId);
   const total = Math.round(slots.reduce((a, b) => a + b, 0) * 10) / 10;
   const overlong = lines.filter((l, i) => estimateSiteSeconds(l.kana) > slots[i]).map((l) => l.id);
-  return { total, overlong, tooLong: total > SITE_MAX_SECONDS };
+  return { total, overlong, tooLong: total > siteMaxSecondsFor(templateId) };
 }
 
 /** Instagram 投稿文の案（URLは本文に入れない。リンクはプロフィールから） */

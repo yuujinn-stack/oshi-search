@@ -8,8 +8,8 @@ import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
 import {
   SITE_CTA_OPTIONS,
-  SITE_MAX_SECONDS,
-  SITE_TARGET_SECONDS,
+  siteMaxSecondsFor,
+  siteTargetSecondsFor,
   SITE_TEMPLATE_SPECS,
   buildSiteCaption,
   buildSitePlan,
@@ -637,8 +637,8 @@ export default function SiteReelPicker({
             </tbody>
           </table>
           {check && (
-            <p className={`text-xs ${check.tooLong ? 'text-red-600 font-bold' : check.total > SITE_TARGET_SECONDS ? 'text-amber-700' : 'text-gray-600'}`}>
-              音声なし動画の長さの見積もり {check.total.toFixed(1)}秒（目安15〜{SITE_TARGET_SECONDS}秒・{SITE_MAX_SECONDS}秒まで）
+            <p className={`text-xs ${check.tooLong ? 'text-red-600 font-bold' : check.total > siteTargetSecondsFor(templateId).max ? 'text-amber-700' : 'text-gray-600'}`}>
+              音声なし動画の長さの見積もり {check.total.toFixed(1)}秒（目安{siteTargetSecondsFor(templateId).min}〜{siteTargetSecondsFor(templateId).max}秒・{siteMaxSecondsFor(templateId)}秒まで）
               {check.tooLong ? '。長すぎるため生成できません。文を短くしてください' : ''}
             </p>
           )}
