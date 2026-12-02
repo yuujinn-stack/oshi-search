@@ -323,3 +323,33 @@ describe('長さの上限（2026-12-02 決定）', () => {
     }
   });
 });
+
+describe('作品ならではの特徴（掲載リストの highlights）', () => {
+  it('登録した特徴は24文字以内・読みはひらがなだけ・盤を限る特徴は文にその盤を書く', async () => {
+    const { LIVE_PERFORMANCES } = await import('../live-archive/catalog');
+    const { nonReadableParts } = await import('../video-sonkamo-script');
+    const withH = LIVE_PERFORMANCES.filter((p) => p.highlights?.length);
+    expect(withH.length).toBeGreaterThan(0);
+    for (const p of withH) {
+      expect(p.highlightsCheckedAt, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      for (const h of p.highlights!) {
+        expect(h.text.length, h.text).toBeLessThanOrEqual(24);
+        expect(nonReadableParts(h.kana), h.kana).toEqual([]);
+        for (const e of h.editions ?? []) expect(h.text.startsWith(`${e}は`), h.text).toBe(true);
+      }
+    }
+  });
+
+  it('Snow Man: 作品ごとに違う特徴を読む。紹介する盤に無い盤だけの特徴は読まない。登録の無い作品は従来どおり', async () => {
+    const { liveHighlightOf } = await import('../video-site-reel');
+    const FIRST_BD: LiveHistoryItem = { format: 'Blu-ray', edition: '初回盤' };
+    expect(liveHighlightOf({ id: 'snowman-2021-mania', items: [BD, DVD] })?.text).toBe('通常盤はマルチアングル映像5曲を収録');
+    expect(liveHighlightOf({ id: 'snowman-2021-mania', items: [FIRST_BD] })?.text).toBe('初回盤はツアーのドキュメンタリーを収録');
+    expect(liveHighlightOf({ id: 'snowman-2022-labo', items: [FIRST_BD, BD] })?.text).toBe('初回盤は都市限定曲7曲とドキュメンタリー');
+    expect(liveHighlightOf({ id: 'snowman-2022-labo', items: [BD, DVD] })?.text).toBe('通常盤はツアー初日と最終日のダイジェスト');
+    expect(liveHighlightOf({ id: 'snowman-2023-idome', items: [DVD] })?.text).toBe('初のドームツアーを映像化');
+    expect(liveHighlightOf({ id: 'snowman-2024-rays', items: [FIRST_BD] })?.text).toBe('自身初の5大ドームツアー、全35曲');
+    expect(liveHighlightOf({ id: 'snowman-2021-mania', items: [{ format: 'DVD', edition: '初回限定盤' }] })).toBeNull();
+    expect(liveHighlightOf({ id: 'a', items: [BD] })).toBeNull();
+  });
+});

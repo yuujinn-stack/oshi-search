@@ -24,6 +24,18 @@ export interface LiveVariant {
   spec?: string;
 }
 
+/**
+ * 動画（ライブDVD・Blu-ray紹介）で読み上げる、その作品ならではの特徴。公式ページ（sourceUrl または highlightSourceUrl）に書かれている内容だけ。
+ * 推測・創作で補わない。特定の盤だけの内容は editions に盤を入れ、文にも「初回盤は」等を入れる（動画で紹介する盤に無い内容は読まない）。
+ * 字幕の1行に収まるよう text は24文字以内。kana はひらがなの読み。
+ */
+export interface LiveHighlight {
+  text: string;
+  kana: string;
+  /** この盤だけの内容（省略時はすべての盤に共通＝本編・ツアーの内容） */
+  editions?: LiveEdition[];
+}
+
 export interface LivePerformance {
   /** 特集内の識別子（GA4 のパラメータにも使う。英数字・ハイフン） */
   id: string;
@@ -39,6 +51,11 @@ export interface LivePerformance {
   /** 公式ページを確認した日 YYYY-MM-DD */
   checkedAt: string;
   variants: LiveVariant[];
+  /** 動画で読み上げる作品の特徴（先頭から優先。無ければ販売形態の説明になる） */
+  highlights?: LiveHighlight[];
+  /** 特徴を確認した公式ページ（sourceUrl と違う場合だけ）と確認日 */
+  highlightSourceUrl?: string;
+  highlightsCheckedAt?: string;
 }
 
 export interface LiveArchiveGroup {
@@ -65,6 +82,12 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17091151', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17091149', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：通常盤の特典ディスクに「Super Sexy／P.M.G.／360m／ADDICTED TO LOVE／Infighter（マルチアングル映像）」、初回盤に「The Documentary of Mania」
+    highlights: [
+      { text: '通常盤はマルチアングル映像5曲を収録', kana: 'つうじょうばんはまるちあんぐるえいぞうごきょくをしゅうろく', editions: ['通常盤'] },
+      { text: '初回盤はツアーのドキュメンタリーを収録', kana: 'しょかいばんはつあーのどきゅめんたりーをしゅうろく', editions: ['初回盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'snowman-2022-labo', groupName: 'Snow Man', title: 'Snow Man LIVE TOUR 2022 Labo.', releaseDate: '2023-07-05',
@@ -75,6 +98,12 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17520097', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17520096', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：通常盤 DISC3「10月1日 ツアー初日ダイジェスト映像」「12月22日 ツアー最終日ダイジェスト映像」、初回盤に都市限定曲7曲・「The Documentary of Labo.」
+    highlights: [
+      { text: '初回盤は都市限定曲7曲とドキュメンタリー', kana: 'しょかいばんはとしげんていきょくななきょくとどきゅめんたりー', editions: ['初回盤'] },
+      { text: '通常盤はツアー初日と最終日のダイジェスト', kana: 'つうじょうばんはつあーしょにちとさいしゅうびのだいじぇすと', editions: ['通常盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'snowman-2023-idome', groupName: 'Snow Man', title: 'Snow Man 1st DOME tour 2023 i DO ME', releaseDate: '2023-12-31',
@@ -85,6 +114,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17687611', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17687610', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式の作品名「1st DOME tour」（収録曲数は盤ごとの記載がそろわないため読まない）
+    highlights: [
+      { text: '初のドームツアーを映像化', kana: 'はじめてのどーむつあーをえいぞうか' },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'snowman-2024-rays', groupName: 'Snow Man', title: 'Snow Man Dome Tour 2024 RAYS', releaseDate: '2025-06-25',
@@ -96,6 +130,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '18221365', format: 'Blu-ray', edition: '通常盤', spec: '2枚組' },
       { productNumber: '18221366', format: 'DVD', edition: '通常盤', spec: '2枚組' },
     ],
+    // 公式ページの説明文：「自身初となった5大ドームツアー」「全国5都市13公演で61.5万人を動員」「東京ドーム公演・全35曲を収録」
+    highlights: [
+      { text: '自身初の5大ドームツアー、全35曲', kana: 'じしんはつのごだいどーむつあー、ぜんさんじゅうごきょく' },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'snowman-2025-on', groupName: 'Snow Man', title: 'Snow Man Dome Tour 2025-2026 ON', releaseDate: '2026-07-01',

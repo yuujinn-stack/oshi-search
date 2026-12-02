@@ -6920,3 +6920,21 @@ D案・A案・B案（site_live_history・site_goods_pick・site_goods_discovery�
 ### 注意点
 - Worker（oshi-video-maker）の `SITE_LIVE_HISTORY_MAX_SECONDS`・`siteMaxSecondsFor` と同じ値。どちらかを変えるときは両方を変える。
 - D案の音声なし動画の長さ（台本の見積もり約20秒）・デザイン・CTA・構成は変えていない。
+
+---
+
+## Task 211：ライブDVD・Blu-ray紹介（D案）の台本を、販売形態ではなく作品ごとの特徴にする（2026-12-02・ブランチ feat/product-centric-script・本番反映なし）
+
+### 目的
+D案の台本が「Blu-rayとDVD、2種類から選べる」等の販売形態の説明になっていたため、作品ごとの特徴（公演・収録内容）を読む台本にする。販売形態は画面の形式バッジ・推しサーチの画面の行で補足する。
+
+### 変更したファイル
+- `src/lib/live-archive/catalog.ts`：`LiveHighlight`・`LivePerformance.highlights`（公式ページで確認した特徴だけ。盤を限る特徴は `editions` と文の「初回盤は」等）。Snow Man の4作品（Mania・Labo.・i DO ME・RAYS）に登録（確認日 2026-12-02）。
+- `src/lib/video-site-reel.ts`：`liveHighlightOf(pick)`。台本の作成で特徴を優先し、登録が無ければ従来の `liveFeatureOf`（販売形態の説明）。
+- テスト：`src/lib/__tests__/video-site-live-history.test.ts`（24文字以内・読みはひらがな・盤の限定・作品ごとに違う文・登録の無い作品は従来どおり）。
+
+### 注意点
+- 特徴は公式ページに書かれている内容だけ（推測・創作しない）。楽天の商品データには説明文が無い（商品名・画像・価格・在庫だけ）ため、追加の楽天APIは使わずに掲載リストに登録する方式。
+- 盤を限った特徴は、動画で紹介する盤（購入できる盤）にその盤があるときだけ読む。
+- Worker（oshi-video-maker）の変更は不要（画面の黄色の一文は台本の文から作られる）。
+- 楽天の商品画像は、利用条件を確認できないため従来どおり使わない（`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false` のまま）。

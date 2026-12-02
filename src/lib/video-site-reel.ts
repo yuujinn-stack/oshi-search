@@ -9,6 +9,7 @@
 // ・リンク: 動画の中に押せるURLは出さない。管理画面に推奨リンク先（個別ページの正式なパス）・UTM付きリンク・プロフィール用のリンクを出す。
 
 import { countFollowMora } from './video-follow-reel';
+import { LIVE_PERFORMANCES } from './live-archive/catalog';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
 import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, goodsFeatureNarration, type GoodsCategory } from './goods-pick/labels';
@@ -507,6 +508,19 @@ const SHURUI_KANA = ['', 'いっしゅるい', 'にしゅるい', 'さんしゅ�
  *   - 初回限定盤等の同梱物・枚数は、その販売形態が items にあるときだけ
  * 候補を順に試し、前の商品で使った種類は避ける（同じ文が続かないように）。全部使っていれば最初の候補。usedKinds は呼ぶ側で更新する
  */
+/**
+ * 作品ならではの特徴（掲載リスト LIVE_PERFORMANCES の highlights。公式ページで確認した内容だけ）。
+ * 盤を限った特徴は、紹介する盤（items）にその盤があるときだけ使う。登録が無ければ null（推測で作らない）
+ */
+export function liveHighlightOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): { kind: string; text: string; kana: string } | null {
+  const perf = LIVE_PERFORMANCES.find((p) => p.id === pick.id);
+  for (const h of perf?.highlights ?? []) {
+    if (h.editions && !pick.items.some((i) => (h.editions as readonly string[]).includes(i.edition))) continue;
+    return { kind: 'highlight', text: h.text, kana: h.kana };
+  }
+  return null;
+}
+
 export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items'>, usedKinds: ReadonlySet<string>): { kind: string; text: string; kana: string } {
   const items = pick.items;
   const special = items.filter((i) => i.edition !== '通常盤');
@@ -920,7 +934,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         // 「1本目、」「2本目、」…最後は「最後の1本、」（特徴の文の「〜は」と重ねない）
         const head = last ? '最後の1本、' : `${no}本目、`;
         const headKana = last ? 'さいごのいっぽん、' : `${LIVE_ORDINAL_KANA[no]}、`;
-        const feature = liveFeatureOf(p, used);
+        // 作品ならではの特徴（公式ページで確認して掲載リストに登録したもの）を優先。無ければ従来の販売形態の説明
+        const feature = liveHighlightOf(p) ?? liveFeatureOf(p, used);
         used.add(feature.kind);
         drafts.push({ key: steps[i], label: p.title, text: `${head}${feature.text}`, kana: `${headKana}${feature.kana}`, sub: `${formatLiveReleaseDate(p.releaseDate)}発売` });
       });
