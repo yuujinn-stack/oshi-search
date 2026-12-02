@@ -143,7 +143,7 @@ describe('テンプレート・台本', () => {
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-fourth', '06-fifth', '07-cta']);
     expect(plan.segments[0].title).toBe('佐野勇斗推し必見！\nチェックしたい推しグッズ5選\nあなたはいくつ持ってる？');
     expect(plan.lines[0]).toMatchObject({ text: '佐野勇斗推し必見！チェックしたい推しグッズ5選！', kana: 'さのはやとおしひっけん！ちぇっくしたいおしぐっずごせん！' });
-    expect(plan.lines[1]).toMatchObject({ text: '1つ目は、写真集', kana: 'ひとつめは、しゃしんしゅう' });
+    expect(plan.lines[1]).toMatchObject({ text: '写真集', kana: 'しゃしんしゅう' });
     expect(plan.lines[5].text).toBe('最後は、書籍・雑誌');
     expect(plan.segments[1].label).toBe('① 商品1');
     expect(plan.lines[6].text).toBe('気になる推しグッズは、推しサーチでまとめてチェック！');
@@ -308,7 +308,7 @@ describe('A案の改善（同じ作品のまとめ・信頼性・関連の強さ
     expect(list.filter((c) => c.category === '写真集')).toHaveLength(3);
     expect(list).toHaveLength(8);
   });
-  it('台本: 確認できた特徴は最大2件まで読む（尺を24秒以内に）', () => {
+  it('台本: 商品名に明記された語から種類ごとの紹介文（販売形態だけの文にしない）・同じ文を続けない・24秒以内', () => {
     const picks: GoodsPickItem[] = (['CD・アルバム', 'CD・アルバム', '写真集', '映像作品（DVD・Blu-ray）', '書籍・雑誌'] as const).map((category, i) => ({
       id: `f${i}`,
       title: `商品${i + 1}`,
@@ -321,10 +321,11 @@ describe('A案の改善（同じ作品のまとめ・信頼性・関連の強さ
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     const steps = plan.lines.slice(1, -1).map((l) => l.text);
-    expect(steps[0]).toBe('1つ目は、初回盤のCD・アルバム');
-    expect(steps[1]).toBe('2つ目は、初回盤のCD・アルバム');
-    expect(steps[3]).toBe('4つ目は、映像作品（DVD・Blu-ray）');
-    expect(plan.lines[1].kana).toBe('ひとつめは、しょかいばんのしーでぃー、あるばむ');
+    // 順番は画面の「01/05」で見せる（読み上げは商品の紹介。最後だけ「最後は、」）
+    expect(steps).toEqual(['Blu-ray付きのCD', 'CD・アルバム', '写真集', '映像作品', '最後は、書籍・雑誌']);
+    expect(plan.lines[1].kana).toBe('ぶるーれいつきのしーでぃー');
+    for (const l of steps) expect(l).not.toMatch(/初回盤|通常盤/);
     expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
   });
+
 });

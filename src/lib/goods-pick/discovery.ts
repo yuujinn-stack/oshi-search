@@ -6,6 +6,7 @@
 //   - B案 … 見落としていた商品の発見。写真集・書籍/雑誌・出演作品の映像・確認できた特徴のある商品を先に、
 //           A案で自動選定される商品はできるだけ避ける（ただし関連の弱い商品・公式性が不明な商品では埋めない）
 // 「激レア」「入手困難」など確認できないことは台本にも投稿文にも書かない（この関数は並べ替えるだけ）。
+import { goodsNarrationRichness } from './narration';
 import { GOODS_DISCOVERY_CATEGORY_PRIORITY, GOODS_DISCOVERY_COUNT, type GoodsCategory } from './labels';
 import { autoPickGoods, isAutoPickable, type GoodsPickCandidate } from './core';
 
@@ -15,7 +16,7 @@ const categoryRank = (c: GoodsCategory) => {
 };
 
 /**
- * B案の並び: 関連の強さ（strong → member）→ A案の自動選定に入っていない → B案の種類の優先順位 → 確認できた特徴がある → A案の並び（関連・人気）。
+ * B案の並び: 関連の強さ（strong → member）→ A案の自動選定に入っていない → B案の種類の優先順位 → 紹介できる特徴の多さ → 確認できた特徴がある → A案の並び（関連・人気）。
  * 自動選定に使えない商品（正規流通・公式性・関連が確認できない）は後ろ（手動の候補としては残す）
  */
 export function rankDiscoveryCandidates(ranked: readonly GoodsPickCandidate[], aAuto: readonly GoodsPickCandidate[] = autoPickGoods(ranked)): GoodsPickCandidate[] {
@@ -28,6 +29,7 @@ export function rankDiscoveryCandidates(ranked: readonly GoodsPickCandidate[], a
       strength(a) - strength(b) ||
       Number(inA.has(a.id)) - Number(inA.has(b.id)) ||
       categoryRank(a.category) - categoryRank(b.category) ||
+      goodsNarrationRichness(b) - goodsNarrationRichness(a) ||
       Number(!(a.feature || a.edition)) - Number(!(b.feature || b.edition)) ||
       (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0),
   );

@@ -146,6 +146,13 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '18631651', format: 'Blu-ray', edition: '通常盤', spec: '2枚組' },
       { productNumber: '18631652', format: 'DVD', edition: '通常盤', spec: '2枚組' },
     ],
+    // 公式ページ：「全国5都市17公演で約78万人を動員」「東京ドーム公演・全33曲を収録」、初回盤「The Documentary of ON」、通常盤「ツアー最終日ダイジェスト映像」
+    highlights: [
+      { text: '約78万人動員のドームツアー、全33曲', kana: 'やくななじゅうはちまんにんどういんのどーむつあー、ぜんさんじゅうさんきょく' },
+      { text: '初回盤はツアーのドキュメンタリーを収録', kana: 'しょかいばんはつあーのどきゅめんたりーをしゅうろく', editions: ['初回盤'] },
+      { text: '通常盤はツアー最終日のダイジェスト', kana: 'つうじょうばんはつあーさいしゅうびのだいじぇすと', editions: ['通常盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
 
   // ── SixTONES（SixTONES 公式サイト） ──
@@ -159,6 +166,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '16445041', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '16445043', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「SixTONESのデビューツアー」「横浜アリーナ公演を完全収録」
+    highlights: [
+      { text: 'デビューツアー、横浜アリーナ公演を完全収録', kana: 'でびゅーつあー、よこはまありーなこうえんをかんぜんしゅうろく' },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'sixtones-2021-on-est', groupName: 'SixTONES', title: 'on eST', releaseDate: '2021-10-20',
@@ -170,6 +182,13 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '16871137', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '16871135', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「横浜アリーナ公演は…急遽「無観客配信ライブ」に切り替えて実施」、初回盤に Music Video、通常盤「DOCUMENT "on eST"」
+    highlights: [
+      { text: '無観客配信で行われた横浜アリーナ公演', kana: 'むかんきゃくはいしんでおこなわれたよこはまありーなこうえん' },
+      { text: '初回盤はミュージックビデオも収録', kana: 'しょかいばんはみゅーじっくびでおもしゅうろく', editions: ['初回盤'] },
+      { text: '通常盤はツアーのドキュメンタリーを収録', kana: 'つうじょうばんはつあーのどきゅめんたりーをしゅうろく', editions: ['通常盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'sixtones-2022-feel-da-city', groupName: 'SixTONES', title: 'Feel da CITY', releaseDate: '2022-09-28',
@@ -181,6 +200,12 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17228377', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17228375', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「CDデビュー後初、ようやくできたツアー全公演完走。」、通常盤「DOCUMENT “Feel da CITY”」
+    highlights: [
+      { text: 'CDデビュー後初、ツアー全公演を完走', kana: 'しーでぃーでびゅーごはつ、つあーぜんこうえんをかんそう' },
+      { text: '通常盤はツアーのドキュメンタリーを収録', kana: 'つうじょうばんはつあーのどきゅめんたりーをしゅうろく', editions: ['通常盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'sixtones-2023-kansei-in-dome', groupName: 'SixTONES', title: '慣声の法則 in DOME', releaseDate: '2023-11-01',
@@ -192,6 +217,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17639897', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17639895', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「グループとして初の単独ドーム公演」「東京ドームにて行われたツアーファイナルを完全映像化」
+    highlights: [
+      { text: 'グループ初の単独ドーム公演を完全映像化', kana: 'ぐるーぷはつのたんどくどーむこうえんをかんぜんえいぞうか' },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'sixtones-2024-vvs', groupName: 'SixTONES', title: 'VVS', releaseDate: '2024-10-16',
@@ -203,6 +233,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17969300', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17969298', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「SixTONES初の4大ドームツアー」「360度センターステージで生バンドを携える」
+    highlights: [
+      { text: '初の4大ドームツアー、360度ステージ', kana: 'はじめてのよんだいどーむつあー、さんびゃくろくじゅうどすてーじ' },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'sixtones-2025-young-old', groupName: 'SixTONES', title: 'YOUNG OLD', releaseDate: '2025-10-29',
@@ -214,6 +249,12 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '18377649', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '18377815', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：「SixTONES初の5大ドームツアー」「東京公演の最終日を映像化」、初回盤は特典CDに「全楽曲をライブ音源として収録」
+    highlights: [
+      { text: '初の5大ドームツアー、東京公演最終日', kana: 'はじめてのごだいどーむつあー、とうきょうこうえんさいしゅうび' },
+      { text: '初回盤はライブ音源CDが付く', kana: 'しょかいばんはらいぶおんげんしーでぃーがつく', editions: ['初回盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
 
   // ── M!LK（M!LK 公式サイト） ──
@@ -226,6 +267,11 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17114929', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17114931', format: 'DVD', edition: '通常盤' },
     ],
+    // 公式ページ：初回限定盤 DISC2「Documentary of LIVE 2022 NEXT WINNER」・特製フォトブックレット（全56ページ）
+    highlights: [
+      { text: '初回限定盤はドキュメンタリーとフォトブック', kana: 'しょかいげんていばんはどきゅめんたりーとふぉとぶっく', editions: ['初回限定盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'milk-2024-hero', groupName: 'M!LK', title: 'M!LK CONCERT TOUR 2024「HERO」', releaseDate: '2024-10-30',
@@ -236,6 +282,12 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '17986873', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17986874', format: 'DVD', edition: '通常盤', spec: '2枚組' },
     ],
+    // 公式ページ：初回限定盤 特製フォトブックレット（全100ページ）・DISC2 ドキュメンタリー、通常盤 メンバー5人それぞれのマルチアングル映像
+    highlights: [
+      { text: '初回限定盤は100ページのフォトブック付き', kana: 'しょかいげんていばんはひゃくぺーじのふぉとぶっくつき', editions: ['初回限定盤'] },
+      { text: '通常盤はメンバーごとのマルチアングル映像', kana: 'つうじょうばんはめんばーごとのまるちあんぐるえいぞう', editions: ['通常盤'] },
+    ],
+    highlightsCheckedAt: '2026-12-02',
   },
   {
     id: 'milk-2024-i-can-drink', groupName: 'M!LK', title: '10th Anniversary M!LK ARENA TOUR 2024「I CAN DRINK!」', releaseDate: '2025-06-11',
@@ -246,5 +298,13 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { productNumber: '18217749', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '18217747', format: 'DVD', edition: '通常盤', spec: '2枚組' },
     ],
+    // 公式ページ（/musics/19795）：初回限定盤「ツアー全公演に密着したドキュメンタリー収録（約85分）」、通常盤 メンバー5人それぞれのマルチアングル映像。作品名「10th Anniversary」
+    highlights: [
+      { text: '初回限定盤は全公演密着ドキュメンタリー', kana: 'しょかいげんていばんはぜんこうえんみっちゃくどきゅめんたりー', editions: ['初回限定盤'] },
+      { text: '通常盤はメンバーごとのマルチアングル映像', kana: 'つうじょうばんはめんばーごとのまるちあんぐるえいぞう', editions: ['通常盤'] },
+      { text: '10周年のアリーナツアーを映像化', kana: 'じゅっしゅうねんのありーなつあーをえいぞうか' },
+    ],
+    highlightSourceUrl: 'https://www.sd-milk.com/musics/19795',
+    highlightsCheckedAt: '2026-12-02',
   },
 ];

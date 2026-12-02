@@ -149,7 +149,7 @@ describe('推しグッズ発見3選のテンプレート・台本・投稿文', 
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-cta']);
     expect(plan.segments[0].title).toBe('M!LK推し\nこれ全部知ってる？\n推しグッズ発見3選');
     expect(plan.lines[0].text).toBe('M!LK推し、これ全部知ってる？推しグッズ発見3選！');
-    expect(plan.lines.slice(1, 4).map((l) => l.text)).toEqual(['まずは、限定カバーの写真集', '次は、初回限定盤のCD・アルバム', '最後は、カレンダー']);
+    expect(plan.lines.slice(1, 4).map((l) => l.text)).toEqual(['まずは、限定カバーの写真集', '次は、Blu-ray付きのCD', '最後は、カレンダー']);
     for (const l of plan.lines) expect(l.kana).not.toMatch(/[一-龯A-Za-z0-9]/);
     expect(plan.segments[4]).toMatchObject({ title: '知らなかった推しグッズは\nあった？\n他のグッズもまとめてチェック！', sub: 'プロフィールのリンクから\nチェック！' });
     expect(plan.title).toBe('M!LK推し、これ全部知ってる？推しグッズ発見3選');
@@ -158,7 +158,7 @@ describe('推しグッズ発見3選のテンプレート・台本・投稿文', 
     // 商品名は画面だけ（小見出し）
     expect(plan.segments[1].label).toBe('① M!LK PHOTOBOOK');
   });
-  it('読み上げが短すぎる商品だけ確認できた名前を補う（「〇〇の」→ メンバー個人は「メンバー〇〇の」）。長い文はそのまま。画面の長さは同じ', () => {
+  it('確認できた名前を補った文（「〇〇の」）は、読み上げの目安に入るときに使う。画面の長さは同じ', () => {
     const picks: GoodsPickItem[] = [
       { ...PICKS[0], relation: 'グループの作品' },
       { ...PICKS[1], relation: 'グループの作品' },
@@ -168,8 +168,8 @@ describe('推しグッズ発見3選のテンプレート・台本・投稿文', 
     const plan = buildSitePlan({ templateId: 'site_goods_discovery', target: target(picks), cta: 'discovery', readings: r });
     const base = buildSitePlan({ templateId: 'site_goods_discovery', target: target(), cta: 'discovery', readings: r });
     if (!plan.ok || !base.ok) throw new Error('plan');
-    expect(plan.lines.slice(1, 4).map((l) => l.text)).toEqual(['まずは、M!LKの限定カバーの写真集', '次は、初回限定盤のCD・アルバム', '最後は、メンバー山中柔太朗のカレンダー']);
-    expect(plan.lines[3].kana).toBe('さいごは、めんばーやまなかじゅうたろうのかれんだー');
+    expect(plan.lines.slice(1, 4).map((l) => l.text)).toEqual(['まずは、M!LKの限定カバーの写真集', '次は、M!LKのBlu-ray付きのCD', '最後は、山中柔太朗のカレンダー']);
+    expect(plan.lines[3].kana).toBe('さいごは、やまなかじゅうたろうのかれんだー');
     for (const l of plan.lines.slice(1, 4)) expect(estimateSiteSeconds(l.kana)).toBeLessThanOrEqual(GOODS_DISCOVERY_SPEECH.max);
     // 画面の長さ（区間）は補う前と同じ
     expect(plan.segments.map((s) => s.slotSeconds)).toEqual(base.segments.map((s) => s.slotSeconds));

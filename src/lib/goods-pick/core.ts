@@ -15,6 +15,7 @@
 //   - 並び順 … 関連の強さ → 信頼性 → 種類の優先順位（labels.ts GOODS_CATEGORY_PRIORITY）→ 関連の種類（本人名入り→期別→グループ）→ calcDisplayScore
 // 自動選定: 関連の強い商品から種類の優先順位で1件ずつ → 残りを並び順のまま（同じ種類は最大2件・メンバー個人の商品は1人1件・合計2件まで）。
 // 最大5件。足りなくても関係の弱い商品で埋めない（3〜4件のまま）。既存のお買い物診断（最大4件）の選定処理は変えない（このファイルは別の関数）。
+import { goodsNarrationRichness } from './narration';
 import type { ProductCategory, RakutenItem } from '@/types/rakuten';
 import { classifyProductForDisplay, dedupeProducts, type DisplaySectionLabel } from '@/lib/product-curation';
 import { calcDisplayScore, calcDisplayTier, type PersonDisplayContext } from '@/lib/product-display-score';
@@ -331,7 +332,7 @@ function betterRepresentative(a: Ranked, b: Ranked): boolean {
 
 /**
  * 候補を並べる（同じ商品・同じ作品をまとめた順）。
- * 関連の強さ → 信頼性 → 種類の優先順位 → 関連の種類（グループが対象ならグループの作品が先）→ 表示スコア
+ * 関連の強さ → 信頼性 → 種類の優先順位 → 紹介できる特徴の多さ → 関連の種類（グループが対象ならグループの作品が先）→ 表示スコア
  */
 export function rankGoodsCandidates(list: readonly Ranked[], groupTarget: boolean): GoodsPickCandidate[] {
   // 同じ作品（同じ商品ID・商品ページ・公演・正規化した名前）を1つにまとめ、代表を選ぶ
@@ -366,6 +367,8 @@ export function rankGoodsCandidates(list: readonly Ranked[], groupTarget: boolea
       STRENGTH_RANK[a.strength] - STRENGTH_RANK[b.strength] ||
       (a.c.trust === b.c.trust ? 0 : a.c.trust === 'verified' ? -1 : 1) ||
       categoryRank(a.c.category) - categoryRank(b.c.category) ||
+      // 同じ種類の中では、紹介できる特徴（登録した特徴・商品名に明記された語）が多い商品を先に（台本が種類の名前だけにならないように）
+      goodsNarrationRichness(b.c) - goodsNarrationRichness(a.c) ||
       tierRank(a.c.tier) - tierRank(b.c.tier) ||
       b.c.score - a.c.score ||
       a.c.id.localeCompare(b.c.id),

@@ -12,7 +12,8 @@ import { countFollowMora } from './video-follow-reel';
 import { LIVE_PERFORMANCES } from './live-archive/catalog';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
-import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, goodsFeatureNarration, type GoodsCategory } from './goods-pick/labels';
+import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
+import { goodsNarrationOptions, type GoodsNarrationOption } from './goods-pick/narration';
 
 export const SITE_TEMPLATE_CATEGORY = 'site_referral' as const;
 export const SITE_CATEGORY_LABEL = 'サイト誘導';
@@ -498,7 +499,6 @@ export function pickLiveHistory(entries: readonly LiveHistoryPick[], max = LIVE_
 
 const EDITION_KANA: Record<LiveHistoryItem['edition'], string> = { 初回盤: 'しょかいばん', 初回限定盤: 'しょかいげんていばん', 通常盤: 'つうじょうばん' };
 const COUNT_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち'];
-const SHURUI_KANA = ['', 'いっしゅるい', 'にしゅるい', 'さんしゅるい', 'よんしゅるい', 'ごしゅるい', 'ろくしゅるい', 'ななしゅるい', 'はっしゅるい'];
 
 /**
  * 商品のまとまりの特徴（台本の1文。確認済みの情報だけ：盤・枚数・同梱物・形式・販売形態の数）。
@@ -521,27 +521,46 @@ export function liveHighlightOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): { 
   return null;
 }
 
-export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items'>, usedKinds: ReadonlySet<string>): { kind: string; text: string; kana: string } {
-  const items = pick.items;
-  const special = items.filter((i) => i.edition !== '通常盤');
-  const fk = (f: LiveHistoryItem['format']) => (f === 'DVD' ? 'でぃーぶいでぃー' : 'ぶるーれい');
+/** 収録公演の会場の読み（読みを確かめた会場だけ。無い会場は読まない） */
+const LIVE_VENUE_KANA: Record<string, string> = {
+  東京ドーム: 'とうきょうどーむ',
+  横浜アリーナ: 'よこはまありーな',
+  京セラドーム大阪: 'きょうせらどーむおおさか',
+};
+const KANA_MONTH = ['', 'いちがつ', 'にがつ', 'さんがつ', 'しがつ', 'ごがつ', 'ろくがつ', 'しちがつ', 'はちがつ', 'くがつ', 'じゅうがつ', 'じゅういちがつ', 'じゅうにがつ'];
+const KANA_DAY: Record<number, string> = { 1: 'ついたち', 2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか', 14: 'じゅうよっか', 20: 'はつか', 24: 'にじゅうよっか' };
+const kanaDay = (d: number) => KANA_DAY[d] ?? `${d >= 20 ? `${KANA_DIGITS[Math.floor(d / 10)]}じゅう` : d >= 10 ? 'じゅう' : ''}${['', 'いち', 'に', 'さん', 'よっ', 'ご', 'ろく', 'しち', 'はち', 'く'][d % 10]}にち`;
+
+/** 収録公演（掲載リストの recorded）を読める形にする。「2022年2月13日公演」「東京ドーム公演」「2024年4月22日 東京ドーム公演」。読めない会場は null */
+export function liveRecordedNarration(recorded: string | undefined): { text: string; kana: string } | null {
+  const m = /^(?:(\d{4})年(\d{1,2})月(\d{1,2})日)?\s*(.*?)公演$/.exec((recorded ?? '').trim());
+  if (!m) return null;
+  const [, y, mo, d, venue] = m;
+  if (venue && !LIVE_VENUE_KANA[venue]) return null;
+  if (!y && !venue) return null;
+  const date = y ? { text: `${y}年${Number(mo)}月${Number(d)}日`, kana: `${liveYearKana(Number(y))}${KANA_MONTH[Number(mo)]}${kanaDay(Number(d))}` } : null;
+  if (date && !liveYearKana(Number(y))) return null;
+  if (venue) return { text: `${date ? `${date.text}の` : ''}${venue}公演を収録`, kana: `${date ? `${date.kana}の` : ''}${LIVE_VENUE_KANA[venue]}こうえんをしゅうろく` };
+  return { text: `${date!.text}の公演を収録`, kana: `${date!.kana}のこうえんをしゅうろく` };
+}
+
+/**
+ * 特徴の登録（highlights）が無い作品の一文。販売形態（Blu-rayとDVDから選べる等）は読まない（画面の形式の印・販売形態の行で見せる）。
+ * 収録公演 → 盤のフォトブック → 盤の枚数 → 発売年のライブ映像、の順（確認できる掲載リストの値だけ。前の作品と同じ種類は避ける）
+ */
+export function liveFeatureOf(pick: Pick<LiveHistoryPick, 'items' | 'recorded' | 'releaseDate'>, usedKinds: ReadonlySet<string>): { kind: string; text: string; kana: string } {
+  const special = pick.items.filter((i) => i.edition !== '通常盤');
   const cands: Array<{ kind: string; text: string; kana: string }> = [];
-  const hasDvd = items.some((i) => i.format === 'DVD');
-  const hasBd = items.some((i) => i.format === 'Blu-ray');
-  if (hasDvd && hasBd) {
-    if (items.length >= 2 && items.length <= 8) cands.push({ kind: 'variety', text: `Blu-rayとDVD、${items.length}種類から選べる`, kana: `ぶるーれいとでぃーぶいでぃー、${SHURUI_KANA[items.length]}からえらべる` });
-    cands.push({ kind: 'formats', text: 'Blu-rayとDVDから選べる', kana: 'ぶるーれいとでぃーぶいでぃーからえらべる' });
-  }
+  const rec = liveRecordedNarration(pick.recorded);
+  if (rec) cands.push({ kind: 'recorded', ...rec });
   const photo = special.find((i) => /photo\s*book/i.test(i.spec ?? ''));
   if (photo) cands.push({ kind: 'photobook', text: `${photo.edition}はフォトブック付き`, kana: `${EDITION_KANA[photo.edition]}はふぉとぶっくつき` });
   const discs = special.map((i) => ({ i, n: Number(/(\d)枚組/.exec(i.spec ?? '')?.[1] ?? 0) })).filter((x) => x.n >= 2 && x.n <= 8).sort((a, b) => b.n - a.n)[0];
-  if (discs) cands.push({ kind: 'discs', text: `${discs.i.format}の${discs.i.edition}は${discs.n}枚組`, kana: `${fk(discs.i.format)}の${EDITION_KANA[discs.i.edition]}は${COUNT_KANA[discs.n]}まいぐみ` });
-  if (!(hasDvd && hasBd) && items.length >= 2 && items.length <= 8) {
-    const f = items[0].format;
-    cands.push({ kind: 'variety', text: `${f}、${items.length}種類から選べる`, kana: `${fk(f)}、${SHURUI_KANA[items.length]}からえらべる` });
-  }
-  if (items.length === 1) cands.push({ kind: 'single', text: `${items[0].format}の${items[0].edition}`, kana: `${fk(items[0].format)}の${EDITION_KANA[items[0].edition]}` });
-  return cands.find((c) => !usedKinds.has(c.kind)) ?? cands[0];
+  if (discs) cands.push({ kind: 'discs', text: `${discs.i.edition}はディスク${discs.n}枚組`, kana: `${EDITION_KANA[discs.i.edition]}はでぃすく${COUNT_KANA[discs.n]}まいぐみ` });
+  const y = Number(pick.releaseDate.slice(0, 4));
+  const yk = liveYearKana(y);
+  if (yk) cands.push({ kind: 'release', text: `${y}年に発売されたライブ映像`, kana: `${yk}にはつばいされたらいぶえいぞう` });
+  return cands.find((c) => !usedKinds.has(c.kind)) ?? cands.find((c) => c.kind === 'release') ?? cands[0] ?? { kind: 'release', text: 'ライブの模様を映像化', kana: 'らいぶのもようをえいぞうか' };
 }
 
 /**
@@ -752,6 +771,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   );
   const name = target.name;
   const drafts: Draft[] = [];
+  // 推しグッズ5選: 商品の区間の紹介文の候補（尺に合わせて短い候補に替える）
+  const goodsChoices: Array<{ di: number; head: { text: string; kana: string }; options: GoodsNarrationOption[]; idx: number }> = [];
   const hook = (text: string, kana: string, sub?: string, title?: string, note?: string) => drafts.push({ key: 'hook', text, kana, title: title ?? text.replace(/、/, '、\n'), sub, ...(note ? { note } : {}) });
   const sale = target.sale ? saleVideoConfigOf(target.sale.id) : null;
   if (isSaleSiteTemplateId(templateId) && (!target.sale || !sale)) return { ok: false, missing: ['開催前・開催中のセールがありません（セールの設定を確認してください）'] };
@@ -955,22 +976,20 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         undefined,
         `${name}推し必見！\nチェックしたい推しグッズ${n}選\nあなたはいくつ持ってる？`,
       );
-      // 確認できた特徴（初回盤・フォトブック付き等）は読みを用意した語だけ、最大 GOODS_PICK_NARRATED_FEATURES 件まで読む（尺を24秒以内に保つ）
-      let narrated = 0;
+      // 商品ごとの紹介文（登録した特徴 → 名前＋商品名に明記された語 → 種類。goods-pick/narration.ts）。
+      // 同じ文が続かないように選び、尺が24秒を超えるときは読みの長い商品から短い候補に替える（下の goodsChoices）
+      const usedTexts = new Set<string>();
       picks.forEach((p, i) => {
         const no = i + 1;
         const last = n > 1 && no === n;
-        const head = last ? '最後は、' : `${no}つ目は、`;
-        const headKana = last ? 'さいごは、' : `${GOODS_ORDINAL_KANA[no]}は、`;
-        const feat = narrated < GOODS_PICK_NARRATED_FEATURES ? goodsFeatureNarration(p.feature) : null;
-        if (feat) narrated++;
-        drafts.push({
-          key: steps[i],
-          label: p.title,
-          text: `${head}${feat ? `${feat.text}の` : ''}${p.category}`,
-          kana: `${headKana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`,
-          sub: p.category,
-        });
+        // 順番は画面の「01/05」で見せ、読み上げは商品の紹介に使う（5件を24秒に収めるため。最後だけ「最後は、」）
+        const head = last ? { text: '最後は、', kana: 'さいごは、' } : { text: '', kana: '' };
+        const whoName = goodsDiscoveryWhoOf(p, target);
+        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null);
+        const idx = Math.max(0, options.findIndex((o) => !usedTexts.has(o.text)));
+        usedTexts.add(options[idx].text);
+        goodsChoices.push({ di: drafts.length, head, options, idx });
+        drafts.push({ key: steps[i], label: p.title, text: `${head.text}${options[idx].text}`, kana: `${head.kana}${options[idx].kana}`, sub: p.category });
       });
       break;
     }
@@ -993,21 +1012,19 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         { text: '次は、', kana: 'つぎは、' },
         { text: '最後は、', kana: 'さいごは、' },
       ];
+      // 商品ごとの紹介文（登録した特徴 → 名前＋商品名に明記された語 → 種類。goods-pick/narration.ts）。
+      // 読み上げの長さの目安（GOODS_DISCOVERY_SPEECH）に入る、情報の多い文を選ぶ（短すぎると商品の画面の後半が無音、長すぎると次の画面にかかる）。
+      // 「激レア」「入手困難」など確認できないことは言わない。同じ文は続けない
+      const usedTexts = new Set<string>();
       picks.forEach((p, i) => {
-        const feat = goodsFeatureNarration(p.feature);
-        const text = `${heads[i].text}${feat ? `${feat.text}の` : ''}${p.category}`;
-        const kana = `${heads[i].kana}${feat ? `${feat.kana}の` : ''}${GOODS_CATEGORY_KANA[p.category]}`;
-        // 読み上げが短すぎると商品の画面の後半が無音になる（1.2倍で「最後は、カレンダー」は約1.2秒）。
-        // そのときだけ、確認できた名前（グループの作品はグループ名・メンバー個人の商品はそのメンバー・人物が対象の本人名入りは本人）を「〇〇の」で、
-        // まだ短ければメンバー個人の商品は「メンバー〇〇の」で補う。目安（GOODS_DISCOVERY_SPEECH）に入った最初の文、
-        // 入らなければ長すぎない（余白0.5秒以上）中で一番長い文を使う。推測の情報は足さない
-        const who = goodsDiscoveryWhoOf(p, target);
-        const rest = { text: text.slice(heads[i].text.length), kana: kana.slice(heads[i].kana.length) };
-        const options = [{ text, kana }];
-        if (who) options.push({ text: `${heads[i].text}${who}の${rest.text}`, kana: `${heads[i].kana}${k(who)}の${rest.kana}` });
-        if (who && p.member) options.push({ text: `${heads[i].text}メンバー${who}の${rest.text}`, kana: `${heads[i].kana}めんばー${k(who)}の${rest.kana}` });
-        const fits = options.filter((o) => estimateSiteSeconds(o.kana) <= GOODS_DISCOVERY_SPEECH.max);
-        const use = fits.find((o) => estimateSiteSeconds(o.kana) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[fits.length - 1] ?? options[0];
+        const whoName = goodsDiscoveryWhoOf(p, target);
+        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null)
+          .filter((o) => !usedTexts.has(o.text))
+          .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text }));
+        const sec = (o: { kana: string }) => estimateSiteSeconds(o.kana);
+        const fits = options.filter((o) => sec(o) <= GOODS_DISCOVERY_SPEECH.max);
+        const use = fits.find((o) => sec(o) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[0] ?? options[options.length - 1];
+        usedTexts.add(use.body);
         drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
       });
       break;
@@ -1029,6 +1046,25 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
           ? `トップページ「配信サービスから探す」`
           : `検索ワード：${name}`;
   drafts.push({ key: 'cta', text: cta.text, kana: cta.kana, title: cta.title, sub: keyword });
+  // 推しグッズ5選: 音声なしの見積もりが上限（SITE_MAX_SECONDS）を超えるときだけ、読みの長い商品から順に短い候補（名前・商品名の語を外す）に替える
+  if (goodsChoices.length > 0) {
+    const kindOf = (d: Draft): SiteSegmentKind => (d.key === 'hook' ? 'hook' : d.key === 'cta' ? 'cta' : 'step');
+    const total = () => allocateSiteSlots(drafts.map((d) => ({ kind: kindOf(d) })), drafts, templateId).reduce((a, b) => a + b, 0);
+    while (total() > siteMaxSecondsFor(templateId) + 1e-9) {
+      // 替える順: 名前を添えた文（名前を外す）→ 情報の少ない文（商品名の語 → 種類だけ）→ 登録した特徴は最後。同じなら読みの長い商品から
+      const c = goodsChoices
+        .filter((x) => x.idx < x.options.length - 1)
+        .sort(
+          (a, b) =>
+            Number(b.options[b.idx].who) - Number(a.options[a.idx].who) ||
+            a.options[a.idx].level - b.options[b.idx].level ||
+            estimateSiteSeconds(drafts[b.di].kana) - estimateSiteSeconds(drafts[a.di].kana),
+        )[0];
+      if (!c) break;
+      c.idx++;
+      drafts[c.di] = { ...drafts[c.di], text: `${c.head.text}${c.options[c.idx].text}`, kana: `${c.head.kana}${c.options[c.idx].kana}` };
+    }
+  }
 
   // 区間の ID・順番は 冒頭 → 手順 → 締め（oshi-video-maker の parseSiteInput と同じ）
   const expected = ['hook', ...steps, 'cta'];
@@ -1088,8 +1124,6 @@ export const SALE_SITE_TIMING: Record<SaleSiteTemplateId, number[]> = {
  */
 export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, ctaMin: 3.0 } as const;
 /** 推しグッズ5選の区間の長さ（音声なし・秒）: 商品は1つ2.8秒以上（5件でも24秒に収める）・冒頭3.2〜5.0秒・締め3.0秒以上 */
-/** 推しグッズ5選で特徴を読み上げる商品の数の上限（5件すべてで読むと24秒を超えるため） */
-export const GOODS_PICK_NARRATED_FEATURES = 2;
 export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
 /**
  * 推しグッズ発見3選の商品の読み上げの長さの目安（秒・1.2倍の見積もり）。商品の画面 3.6秒・声は0.15秒後から → 読み終わり後の余白 0.5〜1.0秒

@@ -6938,3 +6938,26 @@ D案の台本が「Blu-rayとDVD、2種類から選べる」等の販売形態�
 - 盤を限った特徴は、動画で紹介する盤（購入できる盤）にその盤があるときだけ読む。
 - Worker（oshi-video-maker）の変更は不要（画面の黄色の一文は台本の文から作られる）。
 - 楽天の商品画像は、利用条件を確認できないため従来どおり使わない（`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false` のまま）。
+
+---
+
+## Task 212：D/A/B の台本を「商品そのものの紹介」に（作品の特徴の登録・グッズの紹介文・自動選定）（2026-12-02・ブランチ feat/product-centric-script・本番反映なし）
+
+### 目的
+D案（ライブDVD・Blu-ray紹介）・A案（推しグッズ5選）・B案（推しグッズ発見3選）の台本を、販売形態の説明や種類の名前だけではなく、商品ごとに違う紹介にする。確認できない情報は推測しない。
+
+### 変更したファイル
+- `src/lib/live-archive/catalog.ts`：Snow Man「ON」・SixTONES 6作品・M!LK 3作品の特徴を公式ページで確認して登録（`highlights`・`highlightSourceUrl`・`highlightsCheckedAt`。盤だけの特徴は `editions`）。掲載リストの全14作品に登録済み。
+- `src/lib/video-site-reel.ts`：
+  - D案：特徴が未登録の作品の文（`liveFeatureOf`）から販売形態（「Blu-rayとDVDから選べる」等）を外し、収録公演（`liveRecordedNarration`。読みを確かめた会場だけ）→ 盤のフォトブック → 盤の枚数 → 発売年のライブ映像、の順に。
+  - A案：商品ごとの紹介文（`goodsNarrationOptions`）。順番は画面の「01/05」で見せ、読み上げは紹介文（最後だけ「最後は、」）。上限24秒を超えるときは、名前 → 商品名の語 → の順に短い文へ替え、登録した特徴は最後まで残す。
+  - B案：同じ紹介文から、読み上げの長さの目安（GOODS_DISCOVERY_SPEECH）に入る情報の多い文を選ぶ。
+- `src/lib/goods-pick/narration.ts`（新規）：商品名に明記された語から種類ごとの言葉（ソロ写真集・新装版・◯年◯月号の雑誌・Blu-ray付きのCD・ベストアルバム・劇場版/映画・豪華版・ディレクターズカット版・BOX・◯年◯月始まりのカレンダー・ペンライト等）。読みを用意した語だけ。登録した特徴（`GOODS_HIGHLIGHTS`、ライブ映像は掲載リストのその盤の特徴）を優先。`goodsNarrationRichness`。
+- `src/lib/goods-pick/highlights.ts`（新規）：商品ごとの特徴の登録（商品ID → 文・読み・出典URL・確認日）。現時点は0件。
+- `src/lib/goods-pick/core.ts`・`discovery.ts`：自動選定の並びで、同じ種類の中では紹介できる特徴の多い商品を先に。
+- テスト：`goods-narration.test.ts`（新規）・`video-site-live-history.test.ts`・`goods-pick.test.ts`・`goods-discovery.test.ts`。
+
+### 注意点
+- 楽天APIの呼び出しは増えていない（商品名・掲載リスト・登録だけ）。価格・在庫の確認・台本確定後の差し替え禁止は変えていない。
+- 登録の追加は、公式ページで確認した内容と出典URL・確認日を書くこと（テストが24文字以内・ひらがなの読み・出典URL を確認）。
+- 商品画像は利用制限を維持（`LIVE_HISTORY_SHOW_PRODUCT_IMAGES=false`）。許可が出たら設定を変えるだけで、Worker が掲載画面のあとに商品画像を大きく見せる（oshi-video-maker 側の変更）。

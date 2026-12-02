@@ -20,6 +20,7 @@ import {
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   liveFeatureOf,
+  liveRecordedNarration,
   liveFormatsLabel,
   liveHistoryCta,
   liveItemLabel,
@@ -122,29 +123,28 @@ describe('形式の表記・特徴', () => {
     expect(liveFormatsLabel([P('x', 'X', '2020-01-01', [DVD])]).text).toBe('DVD');
     expect(liveFormatsLabel([P('x', 'X', '2020-01-01', [BD, BD_FIRST])]).text).toBe('Blu-ray');
   });
-  it('特徴は確認済みの情報だけ・同じ種類を続けない（DVD と Blu-ray の両方なら形式の文を先に → フォトブック → 枚組）', () => {
+  it('特徴の登録が無い作品: 販売形態は読まず、収録公演 → フォトブック → 枚組 → 発売年の順（確認済みの情報だけ・同じ種類を続けない）', () => {
     const used = new Set<string>();
-    const f = FOUR.slice(0, 3).map((p) => {
+    const f = FOUR.map((p) => {
       const x = liveFeatureOf(p, used);
       used.add(x.kind);
       return x.text;
     });
-    expect(f).toEqual(['Blu-rayとDVD、3種類から選べる', 'Blu-rayとDVDから選べる', '初回限定盤はフォトブック付き']);
-    expect(liveFeatureOf(P('x', 'X', '2020-01-01', [DVD]), new Set()).text).toBe('DVDの通常盤');
+    expect(f).toEqual(['2019年1月1日の公演を収録', '初回限定盤はフォトブック付き', '初回限定盤はディスク3枚組', '2024年に発売されたライブ映像']);
+    for (const t of f) expect(t).not.toMatch(/Blu-rayとDVD|種類から選べる|DVDの|Blu-rayの/);
+    expect(liveFeatureOf(P('x', 'X', '2020-01-01', [DVD]), new Set()).kana).toBe('にせんにじゅうねんにはつばいされたらいぶえいぞう');
   });
-  it('文は紹介する（購入できる）販売形態と一致: 複数あるのに1つだけ言わない・購入できない初回限定盤の特徴は言わない', () => {
-    // Blu-ray 通常盤と DVD 通常盤（2枚組）だけ購入できる公演: どの順番でも「Blu-rayの通常盤」だけにはならない
-    const two = P('h', 'HERO', '2024-10-30', [BD, { format: 'DVD', edition: '通常盤', spec: '2枚組' }]);
-    for (const used of [new Set<string>(), new Set(['variety']), new Set(['variety', 'formats'])]) {
-      const x = liveFeatureOf(two, used);
-      expect(x.text).toMatch(/Blu-rayとDVD/);
-    }
-    // 1形式で複数: 「Blu-ray、2種類から選べる」。1つだけのときだけ「{形式}の{盤}」
-    expect(liveFeatureOf(P('y', 'Y', '2020-01-01', [BD_FIRST, BD]), new Set(['photobook'])).text).toBe('Blu-ray、2種類から選べる');
-    expect(liveFeatureOf(P('z', 'Z', '2020-01-01', [BD]), new Set()).text).toBe('Blu-rayの通常盤');
-    // 初回限定盤が items に無ければフォトブック・枚組は言わない
-    const normal = liveFeatureOf(P('n', 'N', '2020-01-01', [BD, DVD]), new Set(['variety', 'formats']));
+  it('収録公演の読み: 日付・読みを確かめた会場だけ。読めない会場は使わない', () => {
+    expect(liveRecordedNarration('2024年4月22日 東京ドーム公演')).toEqual({ text: '2024年4月22日の東京ドーム公演を収録', kana: 'にせんにじゅうよねんしがつにじゅうににちのとうきょうどーむこうえんをしゅうろく' });
+    expect(liveRecordedNarration('東京ドーム公演')?.text).toBe('東京ドーム公演を収録');
+    expect(liveRecordedNarration('2022年2月13日公演')?.kana).toBe('にせんにじゅうにねんにがつじゅうさんにちのこうえんをしゅうろく');
+    expect(liveRecordedNarration('2023年7月2日 バンテリンドーム ナゴヤ公演')).toBeNull();
+    expect(liveRecordedNarration(undefined)).toBeNull();
+  });
+  it('文は紹介する（購入できる）販売形態と一致: 購入できない初回限定盤の特徴は言わない', () => {
+    const normal = liveFeatureOf(P('n', 'N', '2020-01-01', [BD, DVD]), new Set());
     expect(normal.text).not.toMatch(/フォトブック|枚組/);
+    expect(normal.text).toBe('2020年に発売されたライブ映像');
   });
   it('並び順「01/03」・販売形態の表記はサイトと同じ', () => {
     expect(liveOrderLabel(1, 3)).toBe('01/03');
@@ -165,7 +165,7 @@ describe('台本・区間', () => {
     expect(plan.segments[0].title).toBe('Snow Man推し必見！\nライブDVD・Blu-ray 4選\nあなたは何本持ってる？');
     expect(plan.segments.slice(1, 5).map((s) => s.label)).toEqual(['① LIVE 2019', '② LIVE 2020', '③ LIVE 2023「HERO」', '④ LIVE 2024']);
     expect(plan.segments[1].sub).toBe('2019年5月1日発売');
-    expect(plan.lines[1]).toMatchObject({ text: '1本目、Blu-rayとDVD、3種類から選べる', kana: 'いっぽんめ、ぶるーれいとでぃーぶいでぃー、さんしゅるいからえらべる' });
+    expect(plan.lines[1]).toMatchObject({ text: '1本目、2019年1月1日の公演を収録', kana: 'いっぽんめ、にせんじゅうくねんいちがつついたちのこうえんをしゅうろく' });
     expect(plan.lines[4].text.startsWith('最後の1本、')).toBe(true);
     // 発売年を読むだけの台本にしない
     for (const l of plan.lines.slice(1, 5)) expect(l.text).not.toMatch(/^\D*\d{4}年発売$/);
@@ -181,7 +181,7 @@ describe('台本・区間', () => {
     expect(plan.lines[0].text).toBe('M!LK推し必見！ライブDVD・Blu-ray3選！');
     expect(plan.lines[0].kana).toContain('さんせん');
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-cta']);
-    expect(plan.lines[3].text).toBe('最後の1本、初回限定盤はフォトブック付き');
+    expect(plan.lines[3].text).toBe('最後の1本、初回限定盤はディスク3枚組');
     expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
   });
   it('DVD だけの商品構成なら「ライブDVD」・締めも「気になったDVDは」', () => {
