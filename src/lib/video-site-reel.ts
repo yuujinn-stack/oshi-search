@@ -13,7 +13,8 @@ import { LIVE_PERFORMANCES } from './live-archive/catalog';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
 import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
-import { goodsNarrationOptions, type GoodsNarrationOption } from './goods-pick/narration';
+import { goodsNarrationOptions, goodsReadableName, type GoodsNarrationExtras, type GoodsNarrationOption } from './goods-pick/narration';
+import type { GoodsWorkFact } from './goods-pick/work-facts';
 
 export const SITE_TEMPLATE_CATEGORY = 'site_referral' as const;
 export const SITE_CATEGORY_LABEL = 'サイト誘導';
@@ -142,13 +143,23 @@ export const SITE_TARGET_SECONDS = 20;
  */
 export const LIVE_HISTORY_MAX_SECONDS = 32;
 export const LIVE_HISTORY_TARGET_SECONDS = { min: 17, max: 25 } as const;
-/** テンプレートごとの長さの上限（D案だけ32秒） */
+/**
+ * 推しグッズ5選（A案）だけの長さ（2026-12-03 決定。oshi-video-maker の SITE_GOODS_PICK_MAX_SECONDS と同じ）。
+ * 5商品それぞれの特徴を読み上げるため30秒まで。B案・既存テンプレートは SITE_MAX_SECONDS のまま
+ */
+export const GOODS_PICK_MAX_SECONDS = 30;
+export const GOODS_PICK_TARGET_SECONDS = { min: 17, max: 28 } as const;
+/** テンプレートごとの長さの上限（D案だけ32秒・A案だけ30秒） */
 export function siteMaxSecondsFor(templateId?: string): number {
-  return templateId === LIVE_HISTORY_TEMPLATE_ID ? LIVE_HISTORY_MAX_SECONDS : SITE_MAX_SECONDS;
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) return LIVE_HISTORY_MAX_SECONDS;
+  if (templateId === GOODS_PICK_TEMPLATE_ID) return GOODS_PICK_MAX_SECONDS;
+  return SITE_MAX_SECONDS;
 }
 /** テンプレートごとの長さの目安（秒） */
 export function siteTargetSecondsFor(templateId?: string): { min: number; max: number } {
-  return templateId === LIVE_HISTORY_TEMPLATE_ID ? LIVE_HISTORY_TARGET_SECONDS : { min: 15, max: SITE_TARGET_SECONDS };
+  if (templateId === LIVE_HISTORY_TEMPLATE_ID) return LIVE_HISTORY_TARGET_SECONDS;
+  if (templateId === GOODS_PICK_TEMPLATE_ID) return GOODS_PICK_TARGET_SECONDS;
+  return { min: 15, max: SITE_TARGET_SECONDS };
 }
 export const SITE_MORA_PER_SECOND = 8;
 
@@ -332,6 +343,8 @@ export interface GoodsPickItem {
   feature?: string;
   /** グループが対象のときのメンバー個人の商品の、そのメンバー（推しグッズ発見3選の読み上げで使う。Worker は使わない） */
   member?: string;
+  /** 映画・ドラマの映像作品が推しサーチの作品データと結びついたときの出演・公開年（台本の読み上げで使う。Worker は使わない） */
+  work?: GoodsWorkFact;
   /** 商品画像（利用許諾を確認できた画像だけ。区分と一緒に入れる） */
   imageUrl?: string;
   imageRights?: Exclude<LiveImageRights, 'unverified'>;
@@ -773,6 +786,26 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const drafts: Draft[] = [];
   // 推しグッズ5選: 商品の区間の紹介文の候補（尺に合わせて短い候補に替える）
   const goodsChoices: Array<{ di: number; head: { text: string; kana: string }; options: GoodsNarrationOption[]; idx: number }> = [];
+  // 推しグッズ（A案・B案）の紹介文の追加の材料（推測しない）:
+  //   出演 … 作品データと結びついた映像作品（p.work）。人物は「{名前}出演」、グループはメンバー全員なら「{グループ}全員出演」、
+  //          2人以上なら「{グループ}のN人が出演」、1人ならそのメンバー（読みが無ければ使わない）
+  //   読める名前 … CDの商品名から取り出した名前に、登録読み・かなだけの読みがあるときだけ
+  const goodsExtrasOf = (p: GoodsPickItem): GoodsNarrationExtras => {
+    let cast: GoodsNarrationExtras['cast'] = null;
+    const w = p.work;
+    if (w && w.cast.length > 0) {
+      if (target.kind === 'person') cast = w.cast.includes(name) ? { text: `${name}出演`, kana: `${k(name)}しゅつえん` } : null;
+      else if (w.castAll) cast = { text: `${name}全員出演`, kana: `${k(name)}ぜんいんしゅつえん` };
+      else if (w.cast.length >= 2) cast = { text: `${name}の${w.cast.length}人が出演`, kana: `${k(name)}の${ninKana(w.cast.length)}がしゅつえん` };
+      else {
+        const r = siteReadingOf(w.cast[0], readings);
+        cast = r ? { text: `${w.cast[0]}出演`, kana: `${r}しゅつえん` } : null;
+      }
+    }
+    const rn = goodsReadableName(p.title, p.category);
+    const rk = rn ? siteReadingOf(rn, readings) : null;
+    return { cast, named: rn && rk ? { text: rn, kana: rk } : null };
+  };
   const hook = (text: string, kana: string, sub?: string, title?: string, note?: string) => drafts.push({ key: 'hook', text, kana, title: title ?? text.replace(/、/, '、\n'), sub, ...(note ? { note } : {}) });
   const sale = target.sale ? saleVideoConfigOf(target.sale.id) : null;
   if (isSaleSiteTemplateId(templateId) && (!target.sale || !sale)) return { ok: false, missing: ['開催前・開催中のセールがありません（セールの設定を確認してください）'] };
@@ -985,7 +1018,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         // 順番は画面の「01/05」で見せ、読み上げは商品の紹介に使う（5件を24秒に収めるため。最後だけ「最後は、」）
         const head = last ? { text: '最後は、', kana: 'さいごは、' } : { text: '', kana: '' };
         const whoName = goodsDiscoveryWhoOf(p, target);
-        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null);
+        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p));
         const idx = Math.max(0, options.findIndex((o) => !usedTexts.has(o.text)));
         usedTexts.add(options[idx].text);
         goodsChoices.push({ di: drafts.length, head, options, idx });
@@ -1018,7 +1051,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       const usedTexts = new Set<string>();
       picks.forEach((p, i) => {
         const whoName = goodsDiscoveryWhoOf(p, target);
-        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null)
+        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p))
           .filter((o) => !usedTexts.has(o.text))
           .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
         const sec = (o: { kana: string }) => estimateSiteSeconds(o.kana);
@@ -1052,15 +1085,18 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     const kindOf = (d: Draft): SiteSegmentKind => (d.key === 'hook' ? 'hook' : d.key === 'cta' ? 'cta' : 'step');
     const total = () => allocateSiteSlots(drafts.map((d) => ({ kind: kindOf(d) })), drafts, templateId).reduce((a, b) => a + b, 0);
     while (total() > siteMaxSecondsFor(templateId) + 1e-9) {
-      // 替える順: 名前を添えた文（名前を外す）→ 情報の少ない文（商品名の語 → 種類だけ）→ 登録した特徴は最後。同じなら読みの長い商品から
+      // 替える順（情報が減らない替え方から）: 名前を外す・同じ情報量の短い文（例「目黒蓮出演の映画」）→ 情報量が1段下がる文 →
+      // 種類の名前だけにするのは最後。同じなら読みの長い商品から
+      const cost = (x: (typeof goodsChoices)[number]) => {
+        const cur = x.options[x.idx];
+        const next = x.options[x.idx + 1];
+        if (next.level === 1 && !next.who) return 100 + (3 - cur.level);
+        if (cur.who && !next.who && next.level === cur.level) return 0;
+        return next.level === cur.level ? 1 : 10 * (cur.level - next.level);
+      };
       const c = goodsChoices
         .filter((x) => x.idx < x.options.length - 1)
-        .sort(
-          (a, b) =>
-            Number(b.options[b.idx].who) - Number(a.options[a.idx].who) ||
-            a.options[a.idx].level - b.options[b.idx].level ||
-            estimateSiteSeconds(drafts[b.di].kana) - estimateSiteSeconds(drafts[a.di].kana),
-        )[0];
+        .sort((a, b) => cost(a) - cost(b) || estimateSiteSeconds(drafts[b.di].kana) - estimateSiteSeconds(drafts[a.di].kana))[0];
       if (!c) break;
       c.idx++;
       drafts[c.di] = { ...drafts[c.di], text: `${c.head.text}${c.options[c.idx].text}`, kana: `${c.head.kana}${c.options[c.idx].kana}` };

@@ -5,10 +5,13 @@
 //   ②商品名に明記された語（ソロ・新装版・◯年◯月号・劇場版・豪華版・Blu-ray付き 等。読みを用意した語だけ）③商品の種類、だけ。
 // - 販売形態（初回盤・通常盤）だけの文にしない。種類ごとに「何の商品か」が分かる文にする。
 // - 読みを用意していない語（商品名そのもの・雑誌名など）は読まない（画面の商品名で見せる）。
+//   商品名から取り出した作品名・曲名は、登録読み（発音の登録）・かなだけの名前のときだけ読む（goodsReadableName）。
+// - 映画・ドラマの映像作品は、推しサーチの作品データ（公開中の出演作品）と結びついたとき、出演と公開年を読む（work-facts.ts。役名・あらすじは使わない）。
 
 import { LIVE_PERFORMANCES } from '../live-archive/catalog';
 import { GOODS_HIGHLIGHTS } from './highlights';
 import { GOODS_CATEGORY_KANA, type GoodsCategory } from './labels';
+import type { GoodsWorkFact } from './work-facts';
 
 export type GoodsNarrationPart = { text: string; kana: string };
 /** 紹介文の候補。level = 情報の多さ（3 登録した特徴・2 商品名の語・1 種類だけ）、who = 名前を添えた文か */
@@ -129,16 +132,75 @@ export function goodsRegisteredHighlight(id: string): GoodsNarrationPart | null 
 /** 種類の名前（読み上げ用。種類の一覧の表記のまま） */
 export const goodsCategoryPart = (category: GoodsCategory): GoodsNarrationPart => ({ text: category === '映像作品（DVD・Blu-ray）' ? '映像作品' : category, kana: GOODS_CATEGORY_KANA[category] });
 
+/** 映像作品の商品名に明記された版（BOX・豪華版・ディレクターズカット版）。作品データと結びついた文に添える */
+function videoEditionPart(title: string): GoodsNarrationPart | null {
+  const t = title.normalize('NFKC');
+  if (/コンプリート\s?BOX/i.test(t)) return { text: 'コンプリートBOX', kana: 'こんぷりーとぼっくす' };
+  if (/Blu-ray\s?BOX/i.test(t)) return { text: 'Blu-ray BOX', kana: 'ぶるーれいぼっくす' };
+  if (/DVD-?\s?BOX/i.test(t)) return { text: 'DVD-BOX', kana: 'でぃーぶいでぃーぼっくす' };
+  if (/ディレクターズカット/.test(t)) return { text: 'ディレクターズカット版', kana: 'でぃれくたーずかっとばん' };
+  if (/豪華版/.test(t)) return { text: '豪華版', kana: 'ごうかばん' };
+  return null;
+}
+
+/** 字幕の1行に収まる長さ（登録した特徴と同じ24文字） */
+const GOODS_LINE_MAX = 24;
+
+/**
+ * 作品データと結びついた映像作品の紹介文（情報の多い順）。cast = 出演の言葉（例「目黒蓮出演」「Snow Man全員出演」）。
+ * 例「目黒蓮出演、2022年公開の映画」「Snow Man全員出演映画のコンプリートBOX」
+ */
+export function goodsWorkNarrations(work: Pick<GoodsWorkFact, 'kind' | 'year'>, cast: GoodsNarrationPart, title: string): GoodsNarrationPart[] {
+  const yk = work.year ? yearKana(work.year) : null;
+  const short = work.kind === 'movie' ? { text: '映画', kana: 'えいが' } : { text: 'ドラマ', kana: 'どらま' };
+  const dated = work.year && yk ? (work.kind === 'movie' ? { text: `${work.year}年公開の映画`, kana: `${yk}こうかいのえいが` } : { text: `${work.year}年のドラマ`, kana: `${yk}のどらま` }) : null;
+  const ed = videoEditionPart(title);
+  const out: GoodsNarrationPart[] = [];
+  if (ed && dated) out.push({ text: `${cast.text}、${dated.text}の${ed.text}`, kana: `${cast.kana}、${dated.kana}の${ed.kana}` });
+  if (ed) out.push({ text: `${cast.text}${short.text}の${ed.text}`, kana: `${cast.kana}${short.kana}の${ed.kana}` });
+  if (dated) out.push({ text: `${cast.text}、${dated.text}`, kana: `${cast.kana}、${dated.kana}` });
+  out.push({ text: `${cast.text}の${short.text}`, kana: `${cast.kana}の${short.kana}` });
+  return out.filter((o) => o.text.length <= GOODS_LINE_MAX);
+}
+
+/**
+ * 商品名から取り出した、読み上げに使える名前の候補（CDの曲名・作品名）。【】・かっこ書きを外した名前。
+ * 読むかどうかは呼び出し側が登録読み・かなだけの名前で決める（読みが無ければ読まない）
+ */
+export function goodsReadableName(title: string, category: GoodsCategory): string | null {
+  if (category !== 'CD・アルバム') return null;
+  const t = title.normalize('NFKC').replace(/【[^】]*】/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length >= 2 && t.length <= 16 ? t : null;
+}
+
+/** 紹介文の追加の材料（buildSitePlan が読みを付けて渡す） */
+export interface GoodsNarrationExtras {
+  /** 作品データで確認できた出演の言葉（例「目黒蓮出演」）。商品が作品データと結びついたときだけ */
+  cast?: GoodsNarrationPart | null;
+  /** 読める名前（goodsReadableName に登録読み・かなだけの読みが付いたもの） */
+  named?: GoodsNarrationPart | null;
+}
+
 /**
  * 紹介文の候補（情報の多い順）。who は確認できた関連の名前（読みつき）。
- * 1. 登録した特徴 2. 名前＋商品名の語 3. 商品名の語 4. 名前＋種類 5. 種類
+ * 1. 登録した特徴 2. 作品データの出演・公開年 3. 読める名前＋商品名の語 4. 名前＋商品名の語 5. 商品名の語 6. 名前＋種類 7. 種類
  */
-export function goodsNarrationOptions(item: { id: string; title: string; category: GoodsCategory; feature?: string | null }, who: GoodsNarrationPart | null): GoodsNarrationOption[] {
+export function goodsNarrationOptions(
+  item: { id: string; title: string; category: GoodsCategory; feature?: string | null; work?: Pick<GoodsWorkFact, 'kind' | 'year'> | null },
+  who: GoodsNarrationPart | null,
+  extras: GoodsNarrationExtras = {},
+): GoodsNarrationOption[] {
   const out: GoodsNarrationOption[] = [];
   const hl = goodsRegisteredHighlight(item.id);
   if (hl) out.push({ ...hl, level: 3, who: false });
+  if (item.work && extras.cast) for (const w of goodsWorkNarrations(item.work, extras.cast, item.title)) out.push({ ...w, level: 3, who: false });
   // 商品名に明記された特徴（goodsFeatureOf が商品名から取ったもの）も同じ規則で読む
   const phrase = goodsTitlePhrase(`${item.title} ${item.feature ?? ''}`, item.category);
+  if (extras.named) {
+    const n = { text: `「${extras.named.text}」`, kana: extras.named.kana };
+    const o = phrase ? { text: `${n.text}、${phrase.text}`, kana: `${n.kana}、${phrase.kana}` } : { text: `${n.text}のCD`, kana: `${n.kana}のしーでぃー` };
+    if (o.text.length <= GOODS_LINE_MAX) out.push({ ...o, level: 2, who: false });
+  }
   if (phrase && who) out.push({ text: `${who.text}の${phrase.text}`, kana: `${who.kana}の${phrase.kana}`, level: 2, who: true });
   if (phrase) out.push({ ...phrase, level: 2, who: false });
   const cat = goodsCategoryPart(item.category);
@@ -147,8 +209,9 @@ export function goodsNarrationOptions(item: { id: string; title: string; categor
   return out.filter((o, i) => out.findIndex((x) => x.text === o.text) === i);
 }
 
-/** 紹介できる特徴の多さ（自動選定の優先に使う）: 登録した特徴 2・商品名の語 1・なし 0 */
-export function goodsNarrationRichness(item: { id: string; title: string; category: GoodsCategory; feature?: string | null }): number {
+/** 紹介できる特徴の多さ（自動選定の優先に使う）: 登録した特徴・作品データの出演 2・商品名の語 1・なし 0 */
+export function goodsNarrationRichness(item: { id: string; title: string; category: GoodsCategory; feature?: string | null; work?: Pick<GoodsWorkFact, 'cast'> | null }): number {
   if (goodsRegisteredHighlight(item.id)) return 2;
+  if (item.work && item.work.cast.length > 0) return 2;
   return goodsTitlePhrase(`${item.title} ${item.feature ?? ''}`, item.category) ? 1 : 0;
 }

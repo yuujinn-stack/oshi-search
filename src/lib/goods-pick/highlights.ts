@@ -16,4 +16,9 @@ export interface GoodsHighlight {
   checkedAt: string;
 }
 
-export const GOODS_HIGHLIGHTS: Readonly<Record<string, GoodsHighlight>> = {};
+export const GOODS_HIGHLIGHTS: Readonly<Record<string, GoodsHighlight>> = {
+  // Snow Man（公式: MENT RECORDING のディスコグラフィ）。初回盤Aの映像特典は、DVD収録か視聴シリアルかが公式ページで判別できないため書かない
+  'cd-17044827': { text: '6枚目のシングル、2022年3月発売', kana: 'ろくまいめのしんぐる、にせんにじゅうにねんさんがつはつばい', sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1018859', checkedAt: '2026-12-03' },
+  'cd-17159234': { text: '7枚目のシングル、2022年7月発売', kana: 'ななまいめのしんぐる、にせんにじゅうにねんしちがつはつばい', sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1019131', checkedAt: '2026-12-03' },
+  'cd-17463428': { text: '3枚目のアルバム、初回盤Aは全13曲', kana: 'さんまいめのあるばむ、しょかいばんえーはぜんじゅうさんきょく', sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1019682', checkedAt: '2026-12-03' },
+};

@@ -1,4 +1,8 @@
 import 'server-only';
+import { and, eq, inArray } from 'drizzle-orm';
+import { db } from '@/db/client';
+import { works as worksTable } from '@/db/schema';
+import { matchGoodsWork, type GoodsWorkFact, type GoodsWorkRow } from '@/lib/goods-pick/work-facts';
 import { getPersonWithConfigMerged } from '@/lib/persons';
 import { getPersonMeta } from '@/lib/person-meta';
 import { getAllStoredProductsOrThrow } from '@/lib/product-store';
@@ -79,19 +83,46 @@ type GoodsCandidatesLoaded = {
 
 const keyOfCandidate = (c: GoodsPickCandidate) => purchaseKeyOf(c.url, c.id);
 
+/**
+ * 映画・ドラマの映像作品の候補に、推しサーチの作品データ（公開中の出演作品）で確認できた出演・公開年を付ける（DB は読み取り1回。楽天APIなし）。
+ * 結びつけ方は src/lib/goods-pick/work-facts.ts（作品名の完全一致だけ。推測しない）。読み込みに失敗したら付けない（台本は商品名の語で作る）
+ */
+async function attachWorkFacts(list: Array<{ title: string; category: string; work?: GoodsWorkFact }>, people: string[], groupTarget: boolean): Promise<void> {
+  const videos = list.filter((c) => c.category === '映像作品（DVD・Blu-ray）');
+  if (videos.length === 0 || people.length === 0) return;
+  let rows: GoodsWorkRow[];
+  try {
+    rows = await db
+      .select({ id: worksTable.id, personName: worksTable.personName, title: worksTable.title, type: worksTable.type, releaseYear: worksTable.releaseYear })
+      .from(worksTable)
+      .where(and(inArray(worksTable.personName, people), eq(worksTable.status, 'auto_published'), eq(worksTable.deleted, false), inArray(worksTable.type, ['movie', 'tv'])));
+  } catch (e) {
+    console.error('[goods-target] 作品データの読み込みに失敗（出演・公開年は付けない）:', String(e).slice(0, 200));
+    return;
+  }
+  for (const c of videos) {
+    const w = matchGoodsWork(c.title, rows, people, groupTarget);
+    if (w) c.work = w;
+  }
+}
+
 export async function loadGoodsCandidates(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick'): Promise<GoodsCandidatesLoaded | null> {
   let list: Awaited<ReturnType<typeof personCandidates>> = [];
   const stock: StockIndex = new Map();
+  let people: string[] = [];
   if (kind === 'person') {
     list = await personCandidates(name, stock);
     if (!list) return null;
+    people = [name];
   } else {
     const g = await loadGroupShownMembers(name);
     if (!g) return null;
     const all = [];
     for (const m of g.members) all.push(...((await personCandidates(m, stock)) ?? []));
     list = all;
+    people = g.members;
   }
+  await attachWorkFacts(list ?? [], people, kind === 'group');
   const rankedAll = rankGoodsCandidates(list ?? [], kind === 'group');
   // 購入可能かの確認: 保存済みの販売状況（価格・在庫の定期更新の結果）で、購入できると確認できた商品だけを選定の対象にする
   // （先に除く＝自動選定・候補の一覧・手動の選択が同じ商品の範囲になる。除いた商品の代わりは元の選定の関数が残りから選ぶ）
@@ -161,6 +192,7 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
         ...(c.edition ? { edition: c.edition } : {}),
         ...(c.relation ? { relation: c.relation } : {}),
         ...(c.feature ? { feature: c.feature } : {}),
+        ...(c.work ? { work: c.work } : {}),
         ...(img ? { imageUrl: img, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS as 'display' | 'edit' } : {}),
         ...(LIVE_HISTORY_SHOW_PRICE && c.price > 0 ? { price: c.price } : {}),
         purchaseCheckedAt: checkedAtOf(c),

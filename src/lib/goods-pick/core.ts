@@ -16,6 +16,7 @@
 // 自動選定: 関連の強い商品から種類の優先順位で1件ずつ → 残りを並び順のまま（同じ種類は最大2件・メンバー個人の商品は1人1件・合計2件まで）。
 // 最大5件。足りなくても関係の弱い商品で埋めない（3〜4件のまま）。既存のお買い物診断（最大4件）の選定処理は変えない（このファイルは別の関数）。
 import { goodsNarrationRichness } from './narration';
+import type { GoodsWorkFact } from './work-facts';
 import type { ProductCategory, RakutenItem } from '@/types/rakuten';
 import { classifyProductForDisplay, dedupeProducts, type DisplaySectionLabel } from '@/lib/product-curation';
 import { calcDisplayScore, calcDisplayTier, type PersonDisplayContext } from '@/lib/product-display-score';
@@ -82,6 +83,8 @@ export interface GoodsPickCandidate {
   variants: number;
   /** グループが対象のときのメンバー個人の商品の、そのメンバー（それ以外は null） */
   member: string | null;
+  /** 映画・ドラマの映像作品が推しサーチの作品データと結びついたときの出演・公開年（サーバーが付ける。結びつかなければ無し） */
+  work?: GoodsWorkFact;
   /** 保存中の価格（価格を出す設定のときだけ使う） */
   price: number;
 }
