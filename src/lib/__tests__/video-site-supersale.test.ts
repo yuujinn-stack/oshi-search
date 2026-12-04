@@ -108,6 +108,16 @@ describe('楽天スーパーSALE の台本', () => {
     expect(superSaleCategoryWords(PICKS).map((w) => w.text)).toEqual(['ライブ映像', 'CD']);
     expect(superSaleCategoryWords([PICKS[0], { category: 'ライブDVD・Blu-ray' }, { category: '写真集' }]).map((w) => w.text)).toEqual(['歴代ライブ映像', '写真集']);
   });
+  it('長さの上限は32秒（目安は18〜22秒のまま）。他のテンプレートの上限は変えない', () => {
+    expect(siteMaxSecondsFor(SUPERSALE_TEMPLATE_ID)).toBe(32);
+    expect(siteMaxSecondsFor('site_bf_goods')).toBe(24);
+    expect(siteMaxSecondsFor('site_goods_discovery')).toBe(24);
+    expect(siteMaxSecondsFor('site_goods_pick')).toBe(30);
+    expect(siteMaxSecondsFor('site_live_history')).toBe(32);
+    // 台本の見積もり（音声なし）は従来どおり目安の範囲（上限が延びても台本は長くしない）
+    const plan = buildSitePlan({ templateId: SUPERSALE_TEMPLATE_ID, target: target(BEFORE, PICKS), cta: 'supersale', readings });
+    expect(plan.ok && plan.totalSeconds).toBeLessThanOrEqual(24);
+  });
   it('区間の長さ: 商品は1つ2.9秒以上・締め3.8秒以上', () => {
     const plan = buildSitePlan({ templateId: SUPERSALE_TEMPLATE_ID, target: target(BEFORE, PICKS), cta: 'supersale', readings });
     if (!plan.ok) throw new Error('plan');

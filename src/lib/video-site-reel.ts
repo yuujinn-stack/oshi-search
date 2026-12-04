@@ -171,10 +171,16 @@ export const LIVE_HISTORY_TARGET_SECONDS = { min: 17, max: 25 } as const;
  */
 export const GOODS_PICK_MAX_SECONDS = 30;
 export const GOODS_PICK_TARGET_SECONDS = { min: 17, max: 28 } as const;
-/** テンプレートごとの長さの上限（D案だけ32秒・A案だけ30秒） */
+/**
+ * 楽天スーパーSALE だけの長さの上限（2026-12-04 決定。oshi-video-maker の SITE_SUPERSALE_MAX_SECONDS と同じ）。
+ * 目安は SUPERSALE_TARGET_SECONDS のまま。CapCut の読み上げが長いときだけ、読み上げに合わせて32秒まで延ばす（短ければ延ばさない）
+ */
+export const SUPERSALE_MAX_SECONDS = 32;
+/** テンプレートごとの長さの上限（D案・楽天スーパーSALE は32秒・A案は30秒） */
 export function siteMaxSecondsFor(templateId?: string): number {
   if (templateId === LIVE_HISTORY_TEMPLATE_ID) return LIVE_HISTORY_MAX_SECONDS;
   if (templateId === GOODS_PICK_TEMPLATE_ID) return GOODS_PICK_MAX_SECONDS;
+  if (templateId === SUPERSALE_TEMPLATE_ID) return SUPERSALE_MAX_SECONDS;
   return SITE_MAX_SECONDS;
 }
 /** テンプレートごとの長さの目安（秒） */
@@ -184,7 +190,7 @@ export function siteTargetSecondsFor(templateId?: string): { min: number; max: n
   if (templateId === SUPERSALE_TEMPLATE_ID) return SUPERSALE_TARGET_SECONDS;
   return { min: 15, max: SITE_TARGET_SECONDS };
 }
-/** 楽天スーパーSALE の長さの目安（上限は既存と同じ24秒。oshi-video-maker の siteProduce の目安と同じ） */
+/** 楽天スーパーSALE の長さの目安（上限は SUPERSALE_MAX_SECONDS の32秒。oshi-video-maker の siteProduce の目安と同じ） */
 export const SUPERSALE_TARGET_SECONDS = { min: 17, max: 22 } as const;
 export const SITE_MORA_PER_SECOND = 8;
 
