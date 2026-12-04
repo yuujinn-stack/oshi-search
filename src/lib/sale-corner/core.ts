@@ -90,6 +90,32 @@ export function toSaleCorner(c: SaleCornerConfig): SaleCorner | null {
   };
 }
 
+/** URL の比較用（https・ホスト・パスだけ。末尾の / とクエリ・ハッシュは無視） */
+function urlKey(v: string): string | null {
+  try {
+    const u = new URL(v.trim());
+    return `${u.protocol}//${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 管理画面の楽天イベント（人物・グループページの案内）に使う、楽天アフィリエイトのページ用リンク。
+ * 公式URLが同じで、開催期間内（終了前）で、有効な affiliateUrl を持つ特設コーナーの設定があるときだけ返す。
+ * 無ければ null（呼び出し側は管理画面のエントリー／公式URLを使う）。リンクを組み立てることはしない
+ */
+export function saleAffiliateFor(officialUrl: string, configs: SaleCornerConfig[], nowMs: number): { url: string; saleId: string } | null {
+  const key = urlKey(officialUrl);
+  if (!key) return null;
+  for (const cfg of configs) {
+    const c = toSaleCorner(cfg);
+    if (!c || c.outboundLinkType !== 'affiliate' || nowMs >= c.endsAt) continue;
+    if (urlKey(c.officialUrl) === key) return { url: c.outboundUrl, saleId: c.id };
+  }
+  return null;
+}
+
 /** 表示時点の状態。告知前・終了後（終了日時ちょうど以降）は null＝表示しない */
 export function salePhaseAt(c: Pick<SaleCorner, 'startsAt' | 'endsAt' | 'announceFrom'>, nowMs: number): SalePhase | null {
   if (nowMs >= c.endsAt) return null;

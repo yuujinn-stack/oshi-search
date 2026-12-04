@@ -28,6 +28,8 @@ export interface PublicCampaign {
   /** 楽天公式のエントリーページ（無ければ公式ページ） */
   url: string;
   isEntry: boolean;
+  /** 楽天公式のキャンペーンページ（特設コーナー設定のアフィリエイトリンクとの照合に使う） */
+  officialUrl: string;
   eventType: RakutenEventType;
   entryRequired: EntryRequired;
   /** 管理画面で入力した参加条件（空白を詰めたもの。無ければ null） */
@@ -56,6 +58,7 @@ export function publicCampaigns(events: CampaignSource[], nowMs: number): Public
       endsAt: e.endsAt,
       url: isEntry ? String(e.entryUrl) : String(e.officialUrl),
       isEntry,
+      officialUrl: String(e.officialUrl),
       eventType: e.eventType,
       entryRequired: e.entryRequired ?? 'unknown',
       conditions: normalizeText(e.conditions),
@@ -158,4 +161,24 @@ export function campaignPeriodLabel(c: Pick<PublicCampaign, 'startsAt' | 'endsAt
 export function statusAt(c: Pick<PublicCampaign, 'startsAt' | 'endsAt'>, nowMs: number): CampaignStatus | null {
   if (nowMs >= c.endsAt) return null;
   return nowMs < c.startsAt ? 'upcoming' : 'active';
+}
+
+// ── 人物・グループページの楽天キャンペーン案内 ─────────────────────────────────
+// 出すのは楽天市場の買いまわり（お買い物マラソン・楽天スーパーSALE・ブラックフライデー。管理画面の種類で判定）の開催中のものを1件だけ
+// （終了の早いもの）。開始前・終了後は出さない。同じページのライブ映像特集の枠からは同じイベントを外す（1ページに1回）。
+
+/** 人物・グループページの案内に出すキャンペーン。無ければ null */
+export function pageCampaignOf(campaigns: PublicCampaign[], nowMs: number): PublicCampaign | null {
+  for (const c of campaigns) {
+    if (statusAt(c, nowMs) !== 'active') continue;
+    if (liveCampaignKindOf(c.eventType) !== 'market_kaimawari') continue;
+    return { ...c, status: 'active' };
+  }
+  return null;
+}
+
+/** ライブ映像特集の枠から、ページの案内に出したイベントを外す（同じID・同じリンク先） */
+export function withoutCampaign(campaigns: PublicCampaign[], shown: Pick<PublicCampaign, 'id' | 'url'> | null): PublicCampaign[] {
+  if (!shown) return campaigns;
+  return campaigns.filter((c) => c.id !== shown.id && c.url !== shown.url);
 }

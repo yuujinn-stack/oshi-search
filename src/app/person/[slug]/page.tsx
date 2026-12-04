@@ -75,7 +75,12 @@ import PersonLiveArchiveSection from '@/components/live-archive/PersonLiveArchiv
 import BuybackEntryCta from '@/components/oshikatsu/BuybackEntryCta';
 import FashionEntryCta from '@/components/oshikatsu/FashionEntryCta';
 import { liveArchiveGroupsForPerson, pickSpreadPerformances } from '@/lib/live-archive/core';
-import { loadLiveArchive, loadLiveArchiveCampaigns } from '@/lib/live-archive/data';
+import { loadLiveArchive } from '@/lib/live-archive/data';
+import { loadPublicCampaigns } from '@/lib/rakuten-campaign/data';
+import { liveArchiveCampaigns, pageCampaignOf, withoutCampaign } from '@/lib/rakuten-campaign/core';
+import { SALE_CORNERS } from '@/lib/sale-corner/config';
+import { saleAffiliateFor } from '@/lib/sale-corner/core';
+import RakutenCampaignBanner from '@/components/site/RakutenCampaignBanner';
 import './person-graphic.css';
 
 // 人物ページのデザイン「C. Graphic Pop」用フォント（person-graphic.css の --pp-* を上書き）。
@@ -329,8 +334,10 @@ export default async function PersonPage({ params }: Props) {
   // 卒業・脱退など過去の所属は対象にしない（在籍していない時期の公演を本人に結びつけない）
   const liveArchiveGroups = liveArchiveGroupsForPerson(currentGroups.map((m) => m.groupName));
   // 「〇〇の過去ライブ映像を発掘」コーナー：所属グループのメンバーの商品データから、確認済みの公演を3つまで（読めなければ出さない）
-  // 楽天のイベント情報（管理画面で公開・公式確認済み・開催中のものだけ。対象グループのメンバーのときだけ読む。読めなければ出さない）
-  const liveCampaignsPromise = liveArchiveGroups.length ? loadLiveArchiveCampaigns(Date.now()) : Promise.resolve([]);
+  // 楽天のイベント情報（管理画面 /admin/rakuten-events で公開・公式確認済み・未終了のもの。読めなければ出さない）。
+  // ページの案内（楽天市場の買いまわり・開催中の1件）とライブ映像特集の枠で共有する
+  const campaignsNow = Date.now();
+  const publicCampaignsPromise = loadPublicCampaigns(campaignsNow);
   const liveArchives = await Promise.all(liveArchiveGroups.map(async (g) => {
     const memberNames = personsInGroup(g, allPersons, recordsByPerson).map((p) => p.name);
     const entries = await loadLiveArchive(g, memberNames, Date.now()).catch((err) => {
@@ -340,7 +347,11 @@ export default async function PersonPage({ params }: Props) {
     });
     return { groupName: g, entries: pickSpreadPerformances(entries, 3) };
   }));
-  const liveCampaigns = await liveCampaignsPromise;
+  const publicCampaignList = await publicCampaignsPromise;
+  const pageCampaign = pageCampaignOf(publicCampaignList, campaignsNow);
+  const pageCampaignAffiliate = pageCampaign ? saleAffiliateFor(pageCampaign.officialUrl, SALE_CORNERS, campaignsNow) : null;
+  // 同じイベントを1ページに2回出さない（ページの案内に出したものはライブ映像特集の枠から外す）
+  const liveCampaigns = liveArchiveGroups.length ? withoutCampaign(liveArchiveCampaigns(publicCampaignList, campaignsNow), pageCampaign) : [];
   const displayOrders = displayOrdersResult.status === 'fulfilled' ? displayOrdersResult.value : {};
   const inactiveSlugs: Set<string> = terminatedSlugs.status === 'fulfilled' ? terminatedSlugs.value : new Set();
   const redisError =
@@ -914,6 +925,18 @@ export default async function PersonPage({ params }: Props) {
               campaigns={i === 0 ? liveCampaigns : []}
             />
           ))}
+
+          {/* ━━━ 楽天キャンペーン開催中の案内（管理画面で公開した楽天市場の買いまわり。終了後は出さない）。
+              出演作・配信サービス・ライブ映像の後、関連商品の直前に置く ━━━ */}
+          {pageCampaign && (
+            <RakutenCampaignBanner
+              campaign={pageCampaign}
+              affiliate={pageCampaignAffiliate}
+              pageType="person"
+              pageId={name}
+              style={{ marginBottom: '24px' }}
+            />
+          )}
 
           {/* ━━━ 関連商品ピックアップ（プレビュー） ━━━ */}
           <FeaturedProductsSection

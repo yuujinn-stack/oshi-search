@@ -7000,3 +7000,23 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - GA4: sale_corner_view / sale_corner_click（cta・group_name）/ rakuten_campaign_click（link_type）/ affiliate_click（コーナー経由のセッションだけ sale_id）。sale_id が `rakuten-blackfriday-2026` と `rakuten-supersale-2026-12` で分かれる。GA4 の探索で使うには sale_id がカスタムディメンション登録済みである必要あり
 - キャッシュ: トップは1時間ごとの再生成。開始・終了の切り替えはクライアントが端末時刻で即時に行う（JS 無効の場合は最大1時間残る）
 - 公式ページの照合（2026-12-04）: 期間・エントリー必要・1ショップ税込1,000円以上・一部対象外ショップあり
+
+## Task 214：人物・グループページに楽天キャンペーン開催中の案内（管理画面の楽天イベント＋特設コーナー設定の affiliateUrl）（2026-12-04・ブランチ feat/rakuten-supersale-corner）
+
+### 目的
+楽天スーパーSALE（以降のマラソン・BF も同じ）を、トップだけでなく人物ページ・グループページでも案内する。イベントの公開・期間は管理画面 /admin/rakuten-events、会場ボタンのアフィリエイトリンクは Task 213 の特設コーナー設定（`affiliateUrl`）を使う。
+
+### 変更ファイル
+- `src/lib/rakuten-campaign/core.ts`: `PublicCampaign.officialUrl` を追加。`pageCampaignOf`（楽天市場の買いまわり〔marathon・super_sale・black_friday〕の開催中を1件）、`withoutCampaign`（同じイベントをライブ映像特集の枠から外す）
+- 新規 `src/lib/rakuten-campaign/data.ts`: `loadPublicCampaigns`（公開・公式確認済み・未終了のイベントを1回読む。失敗時は空）
+- 新規 `src/lib/rakuten-campaign/banner.ts`: ボタンのリンク（アフィリエイト → 管理画面のエントリーURL → 公式URL）と GA4（既存 `rakuten_campaign_click`。placement `person_campaign_banner` / `group_campaign_banner`、link_type affiliate/entry/official、アフィリエイト時は sale_id）
+- `src/lib/sale-corner/core.ts`: `saleAffiliateFor`（公式URLが同じ・終了前・有効な affiliateUrl を持つ特設コーナー設定のリンクだけ返す）
+- 新規 `src/components/site/RakutenCampaignBanner.tsx`: 案内（PR表記はアフィリエイトのときだけ・rel sponsored。終了時刻ちょうど／1分ごと／タブ復帰で端末時刻を確認し終了後は非表示）
+- `src/app/person/[slug]/page.tsx`・`src/app/groups/[groupSlug]/page.tsx`: 案内を関連商品（ピックアップ）の直前に配置。楽天イベントの読み込みを案内とライブ映像特集の枠で共有（対象外グループでも1クエリ・LIMIT 20）
+- テスト: 新規 `rakuten-campaign-banner.test.ts`、`live-archive.test.ts`（読み込みの共有に合わせて期待値を更新）
+
+### 設計上の判断・注意点
+- 表示の条件は既存の公開ページと同じ（管理画面で公開・公式URL＋最終確認日時あり・リンク先が楽天公式）。開催前は出さない。ページは force-dynamic のため、管理画面での公開・非公開はすぐ反映される
+- 1ページに同じイベントは1回だけ（ライブ映像特集の「楽天のイベント情報」からは外す。books_media は従来どおり特集の枠に出る）。/groups/[slug]/live の一覧ページは変更なし
+- アフィリエイトのページ用リンクは楽天アフィリエイトで発行したものを `SALE_CORNERS[].affiliateUrl` に貼るだけ（トップの会場ボタンと人物・グループページの案内の両方が切り替わる）。2026-12-04 時点では受け取った URL が公式ページ（https://event.rakuten.co.jp/campaign/supersale/）でアフィリエイトリンクではなかったため未設定（公式URL／エントリーURLで表示）
+- 管理画面の日時は分単位のため、スーパーSALE の終了 01:59 は 01:59:00 で非表示になる（トップの特設コーナーは 01:59:59 まで）

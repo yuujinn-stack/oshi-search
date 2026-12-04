@@ -482,6 +482,7 @@ describe('人物ページのコーナーの楽天イベント案内', () => {
     id: 11, name: '楽天お買い物マラソン', typeLabel: 'お買い物マラソン', status: 'active',
     startsAt: now - H, endsAt: now + 24 * H,
     url: 'https://event.rakuten.co.jp/campaign/point-up/marathon/entry/', isEntry: true,
+    officialUrl: 'https://event.rakuten.co.jp/campaign/point-up/marathon/',
     eventType: 'marathon', entryRequired: 'required', conditions: '楽天カードで支払い', ...over,
   });
   const entries = () => buildLiveArchive('M!LK', indexByBooksNumber(
@@ -526,14 +527,16 @@ describe('人物ページのコーナーの楽天イベント案内', () => {
     expect(html.indexOf('楽天のイベント情報')).toBeLessThan(html.indexOf('ライブ映像をすべて見る'));
     const page = read('src/app/person/[slug]/page.tsx');
     expect(page).toContain('campaigns={i === 0 ? liveCampaigns : []}');
-    expect(page).toContain('liveArchiveGroups.length ? loadLiveArchiveCampaigns(Date.now())');
+    // 楽天イベントの読み込みはページの案内（RakutenCampaignBanner）と共有し、案内に出したイベントは特集の枠から外す
+    expect(page).toContain('liveArchiveGroups.length ? withoutCampaign(liveArchiveCampaigns(publicCampaignList, campaignsNow), pageCampaign)');
   });
 
   it('グループページ・一覧ページも同じ案内（特集用の抽出）を使う', () => {
+    expect(read('src/app/groups/[groupSlug]/live/page.tsx')).toContain('loadLiveArchiveCampaigns(');
+    expect(read('src/app/groups/[groupSlug]/page.tsx'))
+      .toContain('liveArchiveGroup ? withoutCampaign(liveArchiveCampaigns(publicCampaignList, campaignsNow), pageCampaign)');
     for (const f of ['src/app/groups/[groupSlug]/page.tsx', 'src/app/groups/[groupSlug]/live/page.tsx']) {
-      const page = read(f);
-      expect(page).toContain('loadLiveArchiveCampaigns(');
-      expect(page.match(/<RakutenCampaignBox/g)).toHaveLength(1);
+      expect(read(f).match(/<RakutenCampaignBox/g)).toHaveLength(1);
     }
     expect(read('src/lib/live-archive/data.ts')).toContain('liveArchiveCampaigns(publicCampaigns(');
     // 一覧ページ・グループページとも商品一覧（LiveArchiveBrowser）の下に置く

@@ -45,8 +45,12 @@ import RakutenCampaignBox from '@/components/live-archive/RakutenCampaignBox';
 import BuybackEntryCta from '@/components/oshikatsu/BuybackEntryCta';
 import FashionEntryCta from '@/components/oshikatsu/FashionEntryCta';
 import { liveArchiveGroupOf } from '@/lib/live-archive/core';
-import { liveArchiveFromStored, loadLiveArchiveCampaigns } from '@/lib/live-archive/data';
-import type { PublicCampaign } from '@/lib/rakuten-campaign/core';
+import { liveArchiveFromStored } from '@/lib/live-archive/data';
+import { loadPublicCampaigns } from '@/lib/rakuten-campaign/data';
+import { liveArchiveCampaigns, pageCampaignOf, withoutCampaign } from '@/lib/rakuten-campaign/core';
+import { SALE_CORNERS } from '@/lib/sale-corner/config';
+import { saleAffiliateFor } from '@/lib/sale-corner/core';
+import RakutenCampaignBanner from '@/components/site/RakutenCampaignBanner';
 
 export const dynamic = 'force-dynamic';
 
@@ -382,9 +386,11 @@ export default async function GroupsPage({ params }: Props) {
   const genre = members[0]?.genre;
 
   // ── 全メンバーのデータ + PersonMeta + 終了済みVODスラグ を並列取得 ──
-  // 過去のライブ映像特集の対象グループ（src/lib/live-archive/catalog.ts）だけ、楽天のキャンペーン枠のイベントも読む
+  // 楽天のイベント情報（管理画面 /admin/rakuten-events で公開・公式確認済み・未終了のもの）。ページの案内（楽天市場の買いまわり・
+  // 開催中の1件）と、過去のライブ映像特集の対象グループ（src/lib/live-archive/catalog.ts）のキャンペーン枠で共有する
   const liveArchiveGroup = liveArchiveGroupOf(groupName);
-  const [memberDataList, personMetaMap, terminatedSlugs, liveCampaigns, imageMode] = await Promise.all([
+  const campaignsNow = Date.now();
+  const [memberDataList, personMetaMap, terminatedSlugs, publicCampaignList, imageMode] = await Promise.all([
     Promise.all(
       members.map(async (m) => {
         const [works, storedProducts, verdicts] = await Promise.all([
@@ -397,10 +403,15 @@ export default async function GroupsPage({ params }: Props) {
     ),
     getAllPersonMetas().catch(() => ({} as Record<string, PersonMeta>)),
     getInactiveProviderSlugs(),
-    liveArchiveGroup ? loadLiveArchiveCampaigns(Date.now()) : Promise.resolve([] as PublicCampaign[]),
+    loadPublicCampaigns(campaignsNow),
     // 作品画像の表示方式（失敗時は従来画像表示。例外は投げない）
     getWorkImageDisplayMode(),
   ]);
+
+  const pageCampaign = pageCampaignOf(publicCampaignList, campaignsNow);
+  const pageCampaignAffiliate = pageCampaign ? saleAffiliateFor(pageCampaign.officialUrl, SALE_CORNERS, campaignsNow) : null;
+  // 同じイベントを1ページに2回出さない（ページの案内に出したものはライブ映像特集の枠から外す）
+  const liveCampaigns = liveArchiveGroup ? withoutCampaign(liveArchiveCampaigns(publicCampaignList, campaignsNow), pageCampaign) : [];
 
   // ── メンバー分類 ──────────────────────────────────────────────────────────────
   // 状態は「このグループとの所属」の状態（src/lib/group-membership.ts）。所属履歴の行が無い人物は
@@ -1024,6 +1035,12 @@ export default async function GroupsPage({ params }: Props) {
 
           {/* ━━━ ライブ参戦服を探す（ライブ映像コーナーの下。ファッションレンタル比較への控えめな案内） ━━━ */}
           <FashionEntryCta placement="group_page" />
+
+          {/* ━━━ 楽天キャンペーン開催中の案内（管理画面で公開した楽天市場の買いまわり。終了後は出さない）。
+              配信・ライブ映像の後、関連商品の直前に置く ━━━ */}
+          {pageCampaign && (
+            <RakutenCampaignBanner campaign={pageCampaign} affiliate={pageCampaignAffiliate} pageType="group" pageId={groupGaId} />
+          )}
 
           {/* ━━━ 6. 関連商品 ━━━ */}
           <section>
