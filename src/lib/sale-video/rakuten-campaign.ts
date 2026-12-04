@@ -5,7 +5,8 @@
 //   同時に複数が対象になるときは、開催中 → 開始の早い順で1件だけ使う。
 // ・トップページの特設コーナー（src/lib/sale-corner/config.ts の SALE_CORNERS）とは別。ここに追加しても公開サイトの表示は変わらない。
 // ・日時は日本時間（+09:00 付きの ISO 8601）。終了日時ちょうど以降は台本の生成・ジョブの作成・Worker の生成をすべて止める。
-//   開催前に作った台本（開始日時の告知）は、開催が始まったら使えない（作り直す）。判定は sale-video/core.ts の checkSaleVideoState。
+// ・動画はすべて「開催中に投稿する動画」（2026-12-04 決定）。開催前でも開催中向けの台本・テロップ・投稿文を作り（開催前の告知版は作らない）、
+//   開始の前後で台本・テロップは変わらない。管理画面には投稿可能期間（開始〜終了）を出し、開催前に投稿しないよう明記する。
 //
 // 書いてよい内容（誇大表示・未確認の断定をしないため）:
 // - イベント名・日時・ポイントの訴求・条件は楽天の公式ページ（officialUrl）で実際に確認した内容だけ。確認した日を officialCheckedAt に書く
@@ -65,7 +66,7 @@ export const RAKUTEN_CAMPAIGN_VIDEOS: RakutenCampaignVideoConfig[] = [
       suffix: '倍',
       narration: { text: '買いまわりでポイント最大10倍！', kana: 'かいまわりでぽいんとさいだいじゅうばい！' },
     },
-    conditions: ['要エントリー', '1ショップ税込1,000円以上などの条件あり'],
+    conditions: ['要エントリー・購入金額などの条件あり'],
     note: '※倍率は通常分を含む最大値・獲得上限あり。一部対象外ショップあり',
     captionNotes: [
       '※ポイントアップにはエントリーや1ショップ税込1,000円以上の購入などの条件があります（倍率は通常分を含む最大値・獲得ポイントに上限あり）。',
@@ -86,8 +87,10 @@ export interface RakutenCampaignState {
   endsAt: string;
   officialUrl: string;
   officialCheckedAt: string;
-  /** 冒頭の帯（開催前「12/4 20:00 START」・開催中「開催中 12/11 1:59まで」） */
+  /** 冒頭の帯（「12/11 午前1:59まで」） */
   badge: string;
+  /** 投稿可能期間（管理画面の表示。「2026/12/4 20:00〜12/11 1:59」） */
+  postableLabel: string;
   /** 締めの期限（「12/11 午前1:59まで」） */
   untilLabel: string;
   /** 期間（「12/4 20:00〜12/11 1:59」） */
@@ -146,7 +149,8 @@ function stateOf(c: RakutenCampaignVideoConfig, phase: RakutenCampaignPhase): Ra
     endsAt: c.endsAt,
     officialUrl: c.officialUrl,
     officialCheckedAt: c.officialCheckedAt,
-    badge: phase === 'upcoming' ? `${s.month}/${s.day} ${hm(s)} START` : `開催中 ${e.month}/${e.day} ${hm(e)}まで`,
+    badge: campaignUntilLabel(c.endsAt),
+    postableLabel: `${new Date(Date.parse(c.startsAt) + 9 * 3600 * 1000).getUTCFullYear()}/${s.month}/${s.day} ${hm(s)}〜${e.month}/${e.day} ${hm(e)}`,
     untilLabel: campaignUntilLabel(c.endsAt),
     periodLabel: campaignPeriodLabel(c.startsAt, c.endsAt),
     appeal: c.appeal,
@@ -176,9 +180,15 @@ export function campaignConfigProblem(c: RakutenCampaignVideoConfig): string | n
 export function pickRakutenCampaign(nowMs: number, list: RakutenCampaignVideoConfig[] = RAKUTEN_CAMPAIGN_VIDEOS): RakutenCampaignState | null {
   const found = list
     .filter((c) => !campaignConfigProblem(c) && nowMs < Date.parse(c.endsAt))
-    .map((c) => ({ c, phase: (nowMs >= Date.parse(c.startsAt) ? 'active' : 'upcoming') as RakutenCampaignPhase }))
-    .sort((a, b) => (a.phase === b.phase ? Date.parse(a.c.startsAt) - Date.parse(b.c.startsAt) : a.phase === 'active' ? -1 : 1));
-  return found.length ? stateOf(found[0].c, found[0].phase) : null;
+    .map((c) => ({ c, started: nowMs >= Date.parse(c.startsAt) }))
+    .sort((a, b) => (a.started === b.started ? Date.parse(a.c.startsAt) - Date.parse(b.c.startsAt) : a.started ? -1 : 1));
+  // 文言は常に開催中向け（phase='active'）。開催前でも作れる（投稿は投稿可能期間に行う）
+  return found.length ? stateOf(found[0].c, 'active') : null;
+}
+
+/** いまが投稿可能期間（開始〜終了）か（管理画面の表示用。台本・ジョブの作成は止めない） */
+export function isCampaignPostable(state: Pick<RakutenCampaignState, 'startsAt' | 'endsAt'>, nowMs: number): boolean {
+  return nowMs >= Date.parse(state.startsAt) && nowMs < Date.parse(state.endsAt);
 }
 
 export function rakutenCampaignConfigOf(id: string, list: RakutenCampaignVideoConfig[] = RAKUTEN_CAMPAIGN_VIDEOS): RakutenCampaignVideoConfig | null {
@@ -199,7 +209,7 @@ export function checkRakutenCampaignState(state: Pick<RakutenCampaignState, 'id'
   const e = Date.parse(state.endsAt);
   if (!Number.isFinite(s) || !Number.isFinite(e)) return { ok: false, reason: `${state.name}の日時が不正です。` };
   if (nowMs >= e) return { ok: false, reason: `${state.name}は終了したため、この動画は作成できません。` };
-  const now: RakutenCampaignPhase = nowMs >= s ? 'active' : 'upcoming';
-  if (now !== state.phase) return { ok: false, reason: `${state.name}の開催状態が変わりました（${state.phase === 'upcoming' ? '開催前' : '開催中'} → ${now === 'upcoming' ? '開催前' : '開催中'}）。管理画面で台本を作り直してください。` };
+  // 開催中向けの台本だけ使う（開始の前後で台本は変わらない。開催前の告知版の台本は作り直し）
+  if (state.phase !== 'active') return { ok: false, reason: `開催前向けの台本です（開催中向けに変更済み）。管理画面で台本を作り直してください。` };
   return { ok: true };
 }

@@ -295,13 +295,15 @@ export default function SiteReelPicker({
             <span className="font-bold">開催前・開催中の楽天のキャンペーンの設定がありません。終了後・未設定の動画は作成できません（次回は src/lib/sale-video/rakuten-campaign.ts に1件追加。公式ページで確認した内容だけ）。</span>
           ) : (
             <>
-              <span className="font-bold">{campaign.name}（{campaign.phase === 'active' ? '開催中' : '開催前'}）</span>
-              <span className="ml-2">{campaign.periodLabel}（日本時間）・冒頭の帯「{campaign.badge}」</span>
+              <span className="font-bold">{campaign.name}・投稿可能期間：{campaign.postableLabel}（日本時間）</span>
+              {Date.now() < Date.parse(campaign.startsAt) && (
+                <span className="block mt-1 font-bold text-red-700">まだ開催前です。動画は開催中向けの内容のため、{campaign.postableLabel.split('〜')[0]} より前には投稿しないでください（台本・動画の作成はできます）。</span>
+              )}
               <span className="block mt-1">
                 訴求：{campaign.appeal.lead}で{campaign.appeal.prefix}{campaign.appeal.number}{campaign.appeal.suffix}（{campaign.conditions.join('・')}）・公式確認 {campaign.officialCheckedAt}
               </span>
               <span className="block mt-1 text-red-800">
-                冒頭・ポイントの文は開催状態で変わります（開催前に作った台本は開催が始まると生成できません）。終了後は生成できません。商品ごとの値引き・価格は出しません。
+                動画・投稿文はすべて開催中に投稿する内容です（開始の前後で台本は変わりません）。終了後は生成できません。商品ごとの値引き・価格は出しません。
               </span>
             </>
           )}
