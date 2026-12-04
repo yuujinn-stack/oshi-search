@@ -2,7 +2,7 @@
 // サーバー（トップページの描画）とクライアント（開いたままのページでの切り替え）の両方で同じ関数を使う。
 // 日本時間の計算は +9時間の固定オフセットで行い、実行環境のタイムゾーンに依存しない（ハイドレーションの不一致を防ぐ）。
 import { isOfficialRakutenUrl } from '@/lib/rakuten-event/core';
-import type { SaleCornerConfig } from './config';
+import type { SaleCornerConfig, SaleCornerTheme } from './config';
 
 export type SalePhase = 'upcoming' | 'active';
 
@@ -17,6 +17,32 @@ export interface SaleCorner {
   announceFrom: number | null;
   officialUrl: string;
   conditionsNote: string;
+  theme: SaleCornerTheme;
+  categoriesNote: string | null;
+  officialCtaLabel: string;
+  /** 公式会場ボタンのリンク先（有効な affiliateUrl があればそれ、無ければ officialUrl） */
+  outboundUrl: string;
+  outboundLinkType: 'affiliate' | 'official';
+  showCountdown: boolean;
+}
+
+/** BF（最初の設定）の見た目。theme を省略した設定はこの配色 */
+export const DEFAULT_SALE_THEME: SaleCornerTheme = { background: '#0A0A0A', accent: '#FF5A00', onAccent: '#0A0A0A', text: '#FFFFFF' };
+export const DEFAULT_OFFICIAL_CTA_LABEL = '楽天市場の公式セール会場へ';
+
+const CSS_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+/**
+ * 楽天アフィリエイトのページ用リンクとして使えるか（https・hb.afl.rakuten.co.jp/hgc/<識別子>/・遷移先 pc が楽天公式の https ページ）。
+ * 形式だけの確認で、リンクを組み立てることはしない
+ */
+export function isRakutenPageAffiliateUrl(v: unknown): boolean {
+  if (typeof v !== 'string' || v.length > 2000) return false;
+  let u: URL;
+  try { u = new URL(v.trim()); } catch { return false; }
+  if (u.protocol !== 'https:' || u.hostname !== 'hb.afl.rakuten.co.jp' || u.username || u.password) return false;
+  if (!/^\/hgc\/[^/]+\/?$/.test(u.pathname)) return false;
+  return isOfficialRakutenUrl(u.searchParams.get('pc'));
 }
 
 export type SaleCtaKind = 'oshi_shopping' | 'group_page' | 'live_archive';
@@ -43,6 +69,8 @@ export function toSaleCorner(c: SaleCornerConfig): SaleCorner | null {
   if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) return null;
   if (announceFrom !== null && (!Number.isFinite(announceFrom) || announceFrom > startsAt)) return null;
   if (!isOfficialRakutenUrl(c.officialUrl)) return null;
+  const theme = c.theme && Object.values(c.theme).every((v) => CSS_COLOR.test(v)) ? c.theme : DEFAULT_SALE_THEME;
+  const useAffiliate = isRakutenPageAffiliateUrl(c.affiliateUrl);
   return {
     id: c.id,
     title: c.title,
@@ -53,6 +81,12 @@ export function toSaleCorner(c: SaleCornerConfig): SaleCorner | null {
     announceFrom,
     officialUrl: c.officialUrl,
     conditionsNote: c.conditionsNote,
+    theme,
+    categoriesNote: c.categoriesNote?.trim() || null,
+    officialCtaLabel: c.officialCtaLabel?.trim() || DEFAULT_OFFICIAL_CTA_LABEL,
+    outboundUrl: useAffiliate ? c.affiliateUrl!.trim() : c.officialUrl,
+    outboundLinkType: useAffiliate ? 'affiliate' : 'official',
+    showCountdown: c.showCountdown === true,
   };
 }
 
@@ -109,6 +143,23 @@ export function salePeriodLabel(c: Pick<SaleCorner, 'startsAt' | 'endsAt'>): str
   return `${shortTime(c.startsAt)}〜${shortTime(c.endsAt)}`;
 }
 
+/**
+ * カウントダウン（開始前は開始まで・開催中は終了まで）。分単位で切り捨て、1分未満は「まもなく」。
+ * 表示する時刻はクライアントの時刻（サーバーの描画には出さない＝ハイドレーションの不一致を防ぐ）
+ */
+export function saleCountdownLabel(c: Pick<SaleCorner, 'startsAt' | 'endsAt'>, phase: SalePhase, nowMs: number): string | null {
+  const target = phase === 'active' ? c.endsAt : c.startsAt;
+  const rest = target - nowMs;
+  if (rest <= 0) return null;
+  const head = phase === 'active' ? '終了まで' : '開始まで';
+  const totalMin = Math.floor(rest / 60_000);
+  if (totalMin < 1) return `${head} まもなく`;
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  const m = totalMin % 60;
+  return `${head} あと${d ? `${d}日` : ''}${d || h ? `${h}時間` : ''}${m}分`;
+}
+
 /** 表示する導線（お買い物診断 → グループごとにグループページ・ライブ映像）。GA4 の position はこの順 */
 export function saleCornerLinks(groups: SaleCornerGroupLinks[]): SaleCornerLink[] {
   const out: SaleCornerLink[] = [{ kind: 'oshi_shopping', href: '/oshi-shopping', label: '推し活お買い物診断' }];
@@ -152,14 +203,14 @@ export function saleCornerCtaClickEvent(c: Pick<SaleCorner, 'id'>, phase: SalePh
   }];
 }
 
-export function saleCornerOfficialClickEvent(c: Pick<SaleCorner, 'id'>, phase: SalePhase): GaEvent {
+export function saleCornerOfficialClickEvent(c: Pick<SaleCorner, 'id'> & Partial<Pick<SaleCorner, 'outboundLinkType'>>, phase: SalePhase): GaEvent {
   return [SALE_CORNER_GA_EVENTS.officialClick, {
     // 既存の rakuten_campaign_click と同じ項目名（campaign_id は GA4 の予約パラメータのため使わない）。
     // 管理画面のイベントではないため rakuten_event_id は無く、sale_id で区別する
     sale_id: c.id,
     campaign_status: phase,
     campaign_kind: 'market_kaimawari',
-    link_type: 'official',
+    link_type: c.outboundLinkType ?? 'official',
     placement: SALE_CORNER_PLACEMENT,
   }];
 }

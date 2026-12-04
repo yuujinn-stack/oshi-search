@@ -6977,3 +6977,26 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 ### 注意点
 - 楽天APIの呼び出しは増えていない。価格非表示・画像利用制限・購入可能確認と期限・台本確定後の差し替え禁止は変えていない。
 - 上限秒数はサイトとWorkerの両方で同時に変えること。
+
+## Task 213：トップの楽天セール特設コーナーを 2026年12月の楽天スーパーSALE に切り替え（BF の特設コーナーを再利用）（2026-12-04・worktree `~/dev/oshi-search-supersale-corner`・ブランチ feat/rakuten-supersale-corner・commit/push/本番反映なし）
+
+### 目的
+開催中の楽天スーパーSALE（2026-12-04 20:00〜12-11 01:59 JST）を、Task の BF 特設コーナー（`src/lib/sale-corner/*`・`SaleCorner.tsx`）の設定追加だけで早期公開する。新しい仕組みは作らない。
+
+### 変更ファイル
+- `src/lib/sale-corner/config.ts`: `SALE_CORNERS` に `rakuten-supersale-2026-12` を追加。任意項目 `theme`（配色）・`categoriesNote`（探せる商品の種類）・`officialCtaLabel`（会場ボタン文言）・`affiliateUrl`（楽天アフィリエイトのページ用リンク。未設定）・`showCountdown` を追加。省略時は BF と同じ見た目・文言
+- `src/lib/sale-corner/core.ts`: 上記の検証（色は #RGB/#RRGGBB だけ、不正なら既定色）・`isRakutenPageAffiliateUrl`（hb.afl.rakuten.co.jp/hgc/…/?pc=<楽天公式 https>。組み立てはしない）・`saleCountdownLabel`・公式会場クリックの `link_type` を official/affiliate で出し分け
+- `src/components/site/SaleCorner.tsx`: 配色を設定から。取扱カテゴリの一文、カウントダウン（ハイドレーション後だけ・30秒ごと）、グループはスマホ2列／PC最大4列、ライブ映像は「過去のライブDVD・Blu-ray」として別行、会場ボタンをアクセント色の主ボタンに、注意書きに「価格・在庫・ポイント・対象条件は楽天市場の商品ページで確認」を追加。グループ導線に「掲載中の商品です（セール対象とは限りません）」
+- 新規 `src/lib/sale-corner/attribution.ts`: コーナーの推しサーチ内導線のクリックで sessionStorage に `{sale_id, until=終了日時}` を残す
+- `src/lib/rakuten-click-track.ts`: 上記の目印があれば既存の GA4 `affiliate_click` に `sale_id` を付ける（イベントは増やさない）
+- テスト: `sale-corner.test.ts`（スーパーSALE の設定・境界・カウントダウン・アフィリエイトURL検証・GA4・描画）、新規 `sale-corner-attribution.test.ts`、`rakuten-click-track.test.ts`（sale_id 付与）
+
+### 設計上の判断・注意点
+- 終了は公式 01:59。「1:59台を含む」ため `endsAt` を `01:59:59.999+09:00`（その瞬間から非表示）。BF は従来どおり 01:59:00 で終了
+- 公式会場のアフィリエイト: 既存のアフィリエイトリンク生成は楽天APIが返す商品の affiliateUrl を使うだけで、特集ページ用のリンクを作る機能は無い → 公式URL（event.rakuten.co.jp/campaign/supersale/）を使用。楽天アフィリエイトの管理画面でページ用リンクを作れば `affiliateUrl` に貼るだけで切り替わる（GA4 の link_type が affiliate になる）
+- 商品の正確性: コーナーに商品・価格・割引率・ポイント倍率は出さない。管理画面の楽天イベント（rakuten_events）にスーパーSALE・確認済み商品の登録が無いため（2026-12-04 DB読み取り）、確認済みのセール対象商品の枠は作っていない
+- 対象グループ: 指示の優先候補8グループの順。DB で全グループに公開メンバー・商品があることを確認（商品数 乃木坂46 21,328・King & Prince 3,502・Snow Man 3,418・SixTONES 2,884・BE:FIRST 2,130・なにわ男子 1,921・M!LK 1,654・FRUITS ZIPPER 500）。人気検索・閲覧数（Redis）はローカルから読めず未確認のため並べ替えていない
+- 人物ページ・グループページ: BF のときもトップだけ（人物・グループページの楽天案内は管理画面の楽天イベントで動く RakutenCampaignBox で別の仕組み）。今回も変更なし
+- GA4: sale_corner_view / sale_corner_click（cta・group_name）/ rakuten_campaign_click（link_type）/ affiliate_click（コーナー経由のセッションだけ sale_id）。sale_id が `rakuten-blackfriday-2026` と `rakuten-supersale-2026-12` で分かれる。GA4 の探索で使うには sale_id がカスタムディメンション登録済みである必要あり
+- キャッシュ: トップは1時間ごとの再生成。開始・終了の切り替えはクライアントが端末時刻で即時に行う（JS 無効の場合は最大1時間残る）
+- 公式ページの照合（2026-12-04）: 期間・エントリー必要・1ショップ税込1,000円以上・一部対象外ショップあり

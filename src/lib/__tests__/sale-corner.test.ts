@@ -3,8 +3,8 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { SALE_CORNERS, type SaleCornerConfig } from '@/lib/sale-corner/config';
 import {
-  nextSaleBoundary, pickSaleCorner, saleCornerCtaClickEvent, saleCornerLinks, saleCornerOfficialClickEvent,
-  saleCornerViewEvent, salePeriodLabel, salePhaseAt, toSaleCorner, upcomingLabel,
+  isRakutenPageAffiliateUrl, nextSaleBoundary, pickSaleCorner, saleCornerCtaClickEvent, saleCornerLinks, saleCornerOfficialClickEvent,
+  saleCornerViewEvent, saleCountdownLabel, salePeriodLabel, salePhaseAt, toSaleCorner, upcomingLabel,
 } from '@/lib/sale-corner/core';
 import SaleCorner from '@/components/site/SaleCorner';
 
@@ -158,5 +158,148 @@ describe('サーバー描画（最初の HTML はサーバーで決めた状態�
     expect(html).not.toContain('<img');
     expect(html.match(/target="_blank"/g)).toHaveLength(1);
     expect(html).toContain('エントリー');
+  });
+});
+
+// ── 楽天スーパーSALE（2026年12月）────────────────────────────────────────────
+const ss = toSaleCorner(SALE_CORNERS.find((c) => c.id === 'rakuten-supersale-2026-12')!)!;
+
+describe('楽天スーパーSALE（2026-12）の設定', () => {
+  it('公式ページで確認した日時（日本時間・1:59台を含む）と公式URL', () => {
+    expect(ss.startsAt).toBe(Date.UTC(2026, 11, 4, 11, 0));
+    expect(ss.endsAt).toBe(Date.UTC(2026, 11, 10, 16, 59, 59, 999));
+    expect(ss.officialUrl).toBe('https://event.rakuten.co.jp/campaign/supersale/');
+    expect(salePeriodLabel(ss)).toBe('12/4 20:00〜12/11 1:59');
+  });
+
+  it('見出し・配色・ボタン文言・カウントダウン', () => {
+    expect(ss.title).toBe('楽天スーパーSALE');
+    expect(ss.lead).toBe('推しグッズをお得に探そう！');
+    expect(ss.categoriesNote).toContain('写真集・CD・ライブDVD・Blu-ray');
+    expect(ss.officialCtaLabel).toBe('楽天スーパーSALE会場・エントリー');
+    expect(ss.theme).toEqual({ background: '#8A0E16', accent: '#E3B341', onAccent: '#3A0306', text: '#FFFFFF' });
+    expect(ss.showCountdown).toBe(true);
+    // アフィリエイトのページ用リンクは未設定 → 公式URL
+    expect(ss.outboundUrl).toBe(ss.officialUrl);
+    expect(ss.outboundLinkType).toBe('official');
+  });
+
+  it('対象グループ（指示の優先候補・重複なし）', () => {
+    const groups = SALE_CORNERS.find((c) => c.id === ss.id)!.groups;
+    expect(groups).toEqual(['SixTONES', 'M!LK', 'なにわ男子', 'Snow Man', 'BE:FIRST', 'King & Prince', '乃木坂46', 'FRUITS ZIPPER']);
+    expect(new Set(groups).size).toBe(groups.length);
+  });
+
+  it('割引率・値下げ額・ポイント倍率を書かない', () => {
+    const text = JSON.stringify(SALE_CORNERS.find((c) => c.id === ss.id));
+    for (const ng of ['%', '％', '倍', '円引', '値下げ', '割引', 'セール価格', '対象商品']) expect(text).not.toContain(ng);
+    expect(ss.conditionsNote).toContain('エントリー');
+  });
+
+  it('BF は従来どおりの見た目・文言（省略時の既定値）', () => {
+    expect(bf.theme).toEqual({ background: '#0A0A0A', accent: '#FF5A00', onAccent: '#0A0A0A', text: '#FFFFFF' });
+    expect(bf.officialCtaLabel).toBe('楽天市場の公式セール会場へ');
+    expect(bf.categoriesNote).toBeNull();
+    expect(bf.showCountdown).toBe(false);
+  });
+});
+
+describe('楽天スーパーSALE の表示切り替え（日本時間）', () => {
+  it('開催前（告知の設定なし＝公開時点から告知）・開始・終了', () => {
+    expect(salePhaseAt(ss, jst('2026-12-04T19:59:59.999'))).toBe('upcoming');
+    expect(salePhaseAt(ss, jst('2026-12-04T20:00:00'))).toBe('active');
+    expect(salePhaseAt(ss, jst('2026-12-11T01:59:00'))).toBe('active');
+    expect(salePhaseAt(ss, jst('2026-12-11T01:59:59.998'))).toBe('active');
+    expect(salePhaseAt(ss, jst('2026-12-11T02:00:00'))).toBeNull();
+  });
+  it('UTC で日付がずれる時刻でも日本時間で判定', () => {
+    expect(salePhaseAt(ss, Date.parse('2026-12-04T10:59:59Z'))).toBe('upcoming');
+    expect(salePhaseAt(ss, Date.parse('2026-12-04T11:00:00Z'))).toBe('active');
+    expect(salePhaseAt(ss, Date.parse('2026-12-10T17:00:00Z'))).toBeNull();
+  });
+  it('トップに載るのは1件だけ（BF 終了後は スーパーSALE、終了後は無し）', () => {
+    expect(pickSaleCorner(SALE_CORNERS, jst('2026-12-05T12:00:00'))?.id).toBe('rakuten-supersale-2026-12');
+    expect(pickSaleCorner(SALE_CORNERS, jst('2026-11-20T00:00:00'))?.id).toBe('rakuten-blackfriday-2026');
+    expect(pickSaleCorner(SALE_CORNERS, jst('2026-12-11T02:00:00'))).toBeNull();
+  });
+});
+
+describe('カウントダウン', () => {
+  it('開催中は終了まで（分単位で切り捨て）', () => {
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-04T20:00:00'))).toBe('終了まで あと6日5時間59分');
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-10T01:00:00'))).toBe('終了まで あと1日0時間59分');
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-11T00:30:00'))).toBe('終了まで あと1時間29分');
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-11T01:50:00'))).toBe('終了まで あと9分');
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-11T01:59:30'))).toBe('終了まで まもなく');
+    expect(saleCountdownLabel(ss, 'active', jst('2026-12-11T02:00:00'))).toBeNull();
+  });
+  it('開始前は開始まで', () => {
+    expect(saleCountdownLabel(ss, 'upcoming', jst('2026-12-04T18:00:00'))).toBe('開始まで あと2時間0分');
+  });
+});
+
+describe('公式会場ボタンのアフィリエイトURL（設定されたものを検証するだけ・組み立てない）', () => {
+  const base = SALE_CORNERS.find((c) => c.id === 'rakuten-supersale-2026-12')!;
+  const pc = encodeURIComponent('https://event.rakuten.co.jp/campaign/supersale/');
+  it('楽天アフィリエイトのページ用リンク（遷移先が楽天公式）なら使う', () => {
+    const url = `https://hb.afl.rakuten.co.jp/hgc/abc.def/?pc=${pc}`;
+    expect(isRakutenPageAffiliateUrl(url)).toBe(true);
+    const c = toSaleCorner({ ...base, affiliateUrl: url })!;
+    expect(c.outboundUrl).toBe(url);
+    expect(c.outboundLinkType).toBe('affiliate');
+    expect(saleCornerOfficialClickEvent(c, 'active')[1]).toMatchObject({ link_type: 'affiliate', sale_id: base.id });
+  });
+  it('形式が違う・遷移先が楽天以外・http は使わず公式URLに戻す', () => {
+    for (const bad of [
+      'https://example.com/?pc=' + pc,
+      `http://hb.afl.rakuten.co.jp/hgc/abc/?pc=${pc}`,
+      `https://hb.afl.rakuten.co.jp/hgc/abc/?pc=${encodeURIComponent('https://example.com/')}`,
+      'https://hb.afl.rakuten.co.jp/hgc/abc/',
+      'https://a.r10.to/xyz',
+    ]) {
+      expect(isRakutenPageAffiliateUrl(bad)).toBe(false);
+      expect(toSaleCorner({ ...base, affiliateUrl: bad })!.outboundUrl).toBe(base.officialUrl);
+    }
+  });
+  it('不正な配色は既定の配色に戻す', () => {
+    expect(toSaleCorner({ ...base, theme: { ...base.theme!, accent: 'red;}' } })!.theme.accent).toBe('#FF5A00');
+  });
+});
+
+describe('楽天スーパーSALE の GA4（sale_id でブラックフライデーと区別）', () => {
+  it('表示・導線・公式会場', () => {
+    expect(saleCornerViewEvent(ss, 'active')[1]).toMatchObject({ sale_id: 'rakuten-supersale-2026-12' });
+    const link = { kind: 'group_page' as const, href: '/groups/sixtones', label: 'SixTONES', groupName: 'SixTONES' };
+    expect(saleCornerCtaClickEvent(ss, 'active', link, 2)).toEqual(['sale_corner_click', {
+      sale_id: 'rakuten-supersale-2026-12', sale_phase: 'active', cta: 'group_page', link_url: '/groups/sixtones',
+      position: 2, placement: 'home_sale_corner', group_name: 'SixTONES',
+    }]);
+    expect(saleCornerOfficialClickEvent(ss, 'active')).toEqual(['rakuten_campaign_click', {
+      sale_id: 'rakuten-supersale-2026-12', campaign_status: 'active', campaign_kind: 'market_kaimawari',
+      link_type: 'official', placement: 'home_sale_corner',
+    }]);
+  });
+});
+
+describe('楽天スーパーSALE のサーバー描画', () => {
+  const SS_LINKS = saleCornerLinks([
+    { groupName: 'SixTONES', groupHref: '/groups/sixtones', liveHref: '/groups/sixtones/live' },
+    { groupName: 'なにわ男子', groupHref: '/groups/naniwa', liveHref: null },
+  ]);
+  const html = renderToString(createElement(SaleCorner, { corner: ss, links: SS_LINKS, initialPhase: 'active' }));
+  it('見出し・取扱カテゴリ・期間・会場ボタン・注意書き', () => {
+    for (const t of ['楽天スーパーSALE開催中', '推しグッズをお得に探そう！', '写真集・CD・ライブDVD・Blu-ray', '12/4 20:00〜12/11 1:59',
+      '楽天スーパーSALE会場・エントリー', 'セール対象とは限りません', '価格・在庫・ポイント・対象条件']) expect(html).toContain(t);
+    expect(html).toContain('href="https://event.rakuten.co.jp/campaign/supersale/" target="_blank" rel="noopener noreferrer"');
+    expect(html).toContain('#8A0E16');
+  });
+  it('カウントダウンはサーバーの HTML に含めない（ハイドレーションの不一致を防ぐ）', () => {
+    expect(html).not.toContain('終了まで');
+  });
+  it('楽天の商品リンク・画像は無し、新しいタブは公式会場だけ', () => {
+    expect(html).not.toContain('hb.afl.rakuten.co.jp');
+    expect(html).not.toContain('<img');
+    expect(html.match(/target="_blank"/g)).toHaveLength(1);
+    for (const href of ['/oshi-shopping', '/groups/sixtones', '/groups/sixtones/live', '/groups/naniwa']) expect(html).toContain(`href="${href}"`);
   });
 });

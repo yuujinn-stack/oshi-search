@@ -15,6 +15,7 @@
 // 右クリック＝コンテキストメニューの表示は計測しない）。通常クリック・Ctrl/Cmd+クリックは onClick 側で1回。
 import { sendGaEvent } from '@/lib/ga-event';
 import { productKeyOfLink } from '@/lib/rakuten-affiliate-link';
+import { currentSaleAttribution } from '@/lib/sale-corner/attribution';
 
 export type RakutenPageType = 'home' | 'person' | 'group' | 'work' | 'photobooks' | 'oshi_shopping' | 'live_archive';
 export type RakutenLinkElement = 'image' | 'title' | 'cta' | 'card';
@@ -135,6 +136,8 @@ export function trackRakutenClick(info: RakutenClickInfo): boolean {
     }
   }
 
-  sendGaEvent('affiliate_click', rakutenClickGaParams(info));
+  // トップの楽天セール特設コーナーから来たセッションなら sale_id を付ける（src/lib/sale-corner/attribution.ts。同じイベントのまま）
+  const saleId = currentSaleAttribution(now);
+  sendGaEvent('affiliate_click', saleId ? { ...rakutenClickGaParams(info), sale_id: saleId } : rakutenClickGaParams(info));
   return true;
 }

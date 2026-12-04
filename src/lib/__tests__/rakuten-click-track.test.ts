@@ -173,6 +173,27 @@ describe('trackRakutenClick', () => {
     expect(trackRakutenAuxClick({ button: 2 }, info)).toBe(false);
     expect(trackRakutenAuxClick({ button: 1 }, info)).toBe(true);
   });
+
+  test('楽天セール特設コーナー経由のセッションでは affiliate_click に sale_id を付ける（イベントは1つのまま）', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      location: { hostname: 'oshi-search.jp' }, gtag: gtagMock,
+      sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } },
+    });
+    trackRakutenClick({ ...base, placement: 'sale_attr_none' });
+    expect(gtagMock.mock.calls[0][2]).not.toHaveProperty('sale_id');
+
+    store.set('oshi_sale_corner_attr', JSON.stringify({ id: 'rakuten-supersale-2026-12', until: now + 60_000 }));
+    trackRakutenClick({ ...base, placement: 'sale_attr_on' });
+    expect(gtagMock).toHaveBeenCalledTimes(2);
+    expect(gtagMock.mock.calls[1][1]).toBe('affiliate_click');
+    expect(gtagMock.mock.calls[1][2]).toMatchObject({ affiliate_name: 'rakuten', sale_id: 'rakuten-supersale-2026-12' });
+
+    // セール終了後は付けない
+    now += 120_000;
+    trackRakutenClick({ ...base, placement: 'sale_attr_expired' });
+    expect(gtagMock.mock.calls[2][2]).not.toHaveProperty('sale_id');
+  });
 });
 
 describe('rakutenShopOf', () => {
