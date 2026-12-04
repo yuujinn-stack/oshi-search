@@ -199,10 +199,20 @@ export function rakutenCampaignConfigOf(id: string, list: RakutenCampaignVideoCo
  * 保存済みのイベントの情報が、いまも同じ開催状態か（ジョブ作成時・Worker の生成前）。
  * 設定から消えた・日時や訴求が変わった（作ってから公式情報を直した）ときも作り直しにする
  */
+/**
+ * 訴求が同じか（項目ごとに比べる。DB〔jsonb〕に保存するとキーの順番が変わるため、文字列化して比べない）。
+ * 値が1つでも違えば別（倍率・文言・読みの変更は作り直し）
+ */
+function sameAppeal(a: RakutenCampaignVideoConfig['appeal'], b: RakutenCampaignVideoConfig['appeal'] | undefined): boolean {
+  if (!b) return false;
+  return a.lead === b.lead && a.prefix === b.prefix && a.number === b.number && a.suffix === b.suffix
+    && a.narration.text === b.narration?.text && a.narration.kana === b.narration?.kana;
+}
+
 export function checkRakutenCampaignState(state: Pick<RakutenCampaignState, 'id' | 'name' | 'phase' | 'startsAt' | 'endsAt' | 'appeal' | 'conditions'>, nowMs: number, list: RakutenCampaignVideoConfig[] = RAKUTEN_CAMPAIGN_VIDEOS): { ok: true } | { ok: false; reason: string } {
   const c = rakutenCampaignConfigOf(state.id, list);
   if (!c) return { ok: false, reason: `${state.name}の設定がありません（確認済みの設定が無いため作れません）` };
-  if (c.startsAt !== state.startsAt || c.endsAt !== state.endsAt || JSON.stringify(c.appeal) !== JSON.stringify(state.appeal) || JSON.stringify(c.conditions) !== JSON.stringify(state.conditions)) {
+  if (c.startsAt !== state.startsAt || c.endsAt !== state.endsAt || !sameAppeal(c.appeal, state.appeal) || JSON.stringify(c.conditions) !== JSON.stringify(state.conditions)) {
     return { ok: false, reason: `${state.name}の設定（日時・訴求・条件）が変わりました。管理画面で台本を作り直してください。` };
   }
   const s = Date.parse(state.startsAt);

@@ -62,6 +62,16 @@ describe('楽天スーパーSALE のイベント設定', () => {
     expect(checkRakutenCampaignState({ ...s, appeal: { ...s.appeal, number: '20' } }, DURING).ok).toBe(false);
     expect(checkRakutenCampaignState({ ...s, phase: 'upcoming' }, DURING).ok).toBe(false);
   });
+  it('DB（jsonb）でキーの順番が変わった設定でも同じと判定する。値の変更は作り直し', () => {
+    const s = pickRakutenCampaign(BEFORE)!;
+    // jsonb は保存時にキーを並べ替える（短いキーが先）。中身は同じ
+    const stored = JSON.parse(JSON.stringify({ ...s, appeal: { lead: s.appeal.lead, number: s.appeal.number, prefix: s.appeal.prefix, suffix: s.appeal.suffix, narration: { kana: s.appeal.narration.kana, text: s.appeal.narration.text } } }));
+    expect(checkRakutenCampaignState(stored, DURING).ok).toBe(true);
+    expect(checkRakutenCampaignState({ ...stored, appeal: { ...stored.appeal, narration: { ...stored.appeal.narration, text: '買いまわりでポイント最大20倍！' } } }, DURING).ok).toBe(false);
+    expect(checkRakutenCampaignState({ ...stored, appeal: { ...stored.appeal, suffix: '%' } }, DURING).ok).toBe(false);
+    expect(checkRakutenCampaignState({ ...stored, conditions: ['要エントリー・購入金額などの条件あり'] }, DURING).ok).toBe(false);
+    expect(checkRakutenCampaignState({ ...stored, startsAt: '2026-12-04T19:00:00+09:00' }, DURING).ok).toBe(false);
+  });
 });
 
 describe('楽天スーパーSALE の台本', () => {
