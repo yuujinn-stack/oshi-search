@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { RakutenCampaignState } from '@/lib/sale-video/rakuten-campaign';
 import PersonCombobox, { type PersonOption } from '@/components/admin/PersonCombobox';
 import CopyButton from './CopyButton';
 import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
@@ -22,6 +23,9 @@ import {
   isGoodsPickTemplateId,
   isGoodsDiscoveryTemplateId,
   isGoodsTemplateId,
+  isSuperSaleTemplateId,
+  SUPERSALE_PICK_MAX,
+  SUPERSALE_PICK_MIN,
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   liveItemLabel,
@@ -116,7 +120,10 @@ export default function SiteReelPicker({
   // 推しグッズ5選（常設）: 対象は登録済みの人物・グループ。商品は候補から自動選定（手動で選び直し・並び替え可）。締めは固定の文
   // 推しグッズ発見3選（常設・B案）: 対象・候補の読み込み・選択は推しグッズ5選と同じ（選ぶ基準と件数=3件だけ違う）
   const isGoods = isGoodsTemplateId(templateId);
-  const goodsRange = isGoodsDiscoveryTemplateId(templateId) ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
+  // 楽天スーパーSALE 推し活商品紹介: 対象・商品の選び方は推しグッズ5選と同じ（2〜3件・候補はカテゴリ別に表示）。イベントは確認済みの設定から
+  const isSuperSale = isSuperSaleTemplateId(templateId);
+  const goodsRange = isGoodsDiscoveryTemplateId(templateId) ? { min: GOODS_DISCOVERY_COUNT, max: GOODS_DISCOVERY_COUNT } : isSuperSale ? { min: SUPERSALE_PICK_MIN, max: SUPERSALE_PICK_MAX } : { min: GOODS_PICK_MIN, max: GOODS_PICK_MAX };
+  const [campaign, setCampaign] = useState<RakutenCampaignState | null | undefined>(undefined);
   const fixedCta = isSale || isLiveHistory || isGoods;
   const [goodsCands, setGoodsCands] = useState<GoodsCand[] | null>(null);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
@@ -142,6 +149,8 @@ export default function SiteReelPicker({
     if (templateId === 'site_shopping_diagnosis' || templateId === 'site_bf_shopping') void getJson<NonNullable<typeof shopping>>('/api/admin/video-jobs/site-candidates?kind=shoppingOptions').then(setShopping, fail);
     setSale(undefined);
     if (isSaleSiteTemplateId(templateId)) void getJson<{ sale: SaleStatus | null }>('/api/admin/video-jobs/site-candidates?kind=saleStatus').then((d) => setSale(d.sale), fail);
+    setCampaign(undefined);
+    if (isSuperSaleTemplateId(templateId)) void getJson<{ campaign: RakutenCampaignState | null }>('/api/admin/video-jobs/site-candidates?kind=superSaleStatus').then((d) => setCampaign(d.campaign), fail);
     if (usesLiveCornerTarget(templateId)) void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
   }, [templateId]);
   useEffect(() => {
@@ -159,7 +168,7 @@ export default function SiteReelPicker({
   useEffect(() => {
     setGoodsCands(null);
     if (!isGoodsTemplateId(templateId) || !sel.name) return;
-    const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}${isGoodsDiscoveryTemplateId(templateId) ? '&mode=discovery' : ''}`;
+    const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}${isGoodsDiscoveryTemplateId(templateId) ? '&mode=discovery' : isSuperSaleTemplateId(templateId) ? '&mode=supersale' : ''}`;
     void getJson<{ candidates: GoodsCand[]; autoIds: string[] }>(`/api/admin/video-jobs/site-candidates?kind=goodsCandidates&${q}`).then(
       (d) => {
         setGoodsCands(d.candidates);
@@ -245,7 +254,7 @@ export default function SiteReelPicker({
   const speechScript = lines ? lines.map((l) => l.kana).join('\n') : '';
   const editLine = (id: string, key: 'text' | 'kana', v: string) => onChange({ ...value, lines: (value.lines ?? []).map((l) => (l.id === id ? { ...l, [key]: v } : l)) });
   const caption = value.title && value.target ? buildSiteCaption({ templateId, title: value.title, target: value.target, cta: value.cta }) : null;
-  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null, value.target?.liveHistory ?? null)?.text ?? (isSale ? '（台本を生成すると表示されます）' : '');
+  const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null, value.target?.liveHistory ?? null, value.target?.superSale ?? null)?.text ?? (isSale || isSuperSale ? '（台本を生成すると表示されます）' : '');
   const livePicks = isLiveHistory ? value.target?.liveHistory?.picks ?? null : null;
   const personList = (names: string[] | null) => (names ? persons.filter((p) => names.includes(p.name)) : persons);
   const selectedWork = castWorks?.find((w) => w.workId === sel.workId) ?? null;
@@ -272,6 +281,27 @@ export default function SiteReelPicker({
               <span className="ml-2">{formatJstRange(sale.startsAt, sale.endsAt)}（日本時間）・冒頭の帯「{sale.badge}」</span>
               <span className="block mt-1 text-red-800">
                 台本の冒頭は開催状態で変わります（開催前に作った台本は、開催が始まると生成できません）。セール終了後は生成できません。動画と投稿文には「{sale.prLabel}」を入れます。
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
+      {isSuperSale && (
+        <div className={`text-xs rounded p-2 border ${campaign ? 'bg-red-50 border-red-200 text-red-900' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
+          {campaign === undefined ? (
+            'イベントの設定を確認しています…'
+          ) : campaign === null ? (
+            <span className="font-bold">開催前・開催中の楽天のキャンペーンの設定がありません。終了後・未設定の動画は作成できません（次回は src/lib/sale-video/rakuten-campaign.ts に1件追加。公式ページで確認した内容だけ）。</span>
+          ) : (
+            <>
+              <span className="font-bold">{campaign.name}（{campaign.phase === 'active' ? '開催中' : '開催前'}）</span>
+              <span className="ml-2">{campaign.periodLabel}（日本時間）・冒頭の帯「{campaign.badge}」</span>
+              <span className="block mt-1">
+                訴求：{campaign.appeal.lead}で{campaign.appeal.prefix}{campaign.appeal.number}{campaign.appeal.suffix}（{campaign.conditions.join('・')}）・公式確認 {campaign.officialCheckedAt}
+              </span>
+              <span className="block mt-1 text-red-800">
+                冒頭・ポイントの文は開催状態で変わります（開催前に作った台本は開催が始まると生成できません）。終了後は生成できません。商品ごとの値引き・価格は出しません。
               </span>
             </>
           )}
@@ -346,6 +376,7 @@ export default function SiteReelPicker({
             {sel.name && (
               <GoodsPickList
                 range={goodsRange}
+                byCategory={isSuperSale}
                 candidates={goodsCands}
                 selected={sel.productIds ?? []}
                 onChange={(ids) => setSelection({ productIds: ids })}
@@ -691,7 +722,7 @@ export default function SiteReelPicker({
 type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; official?: string; variants?: number };
 
 /** 推しグッズ5選の商品の選択（候補から3〜5件。チェックで選び、上下で並び替え。選んだ順に動画で紹介する） */
-function GoodsPickList({ range, candidates, selected, onChange }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void }) {
+function GoodsPickList({ range, candidates, selected, onChange, byCategory = false }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void; byCategory?: boolean }) {
   const GOODS_PICK_MIN = range.min;
   const GOODS_PICK_MAX = range.max;
   if (!candidates) return <p className="text-xs text-gray-500">商品の候補を読み込んでいます…</p>;
@@ -738,18 +769,25 @@ function GoodsPickList({ range, candidates, selected, onChange }: { range: { min
       </div>
       <details>
         <summary className="cursor-pointer text-gray-600">候補から選び直す（関連の強い順・{candidates.length}件）</summary>
-        <ul className="mt-1 space-y-1">
-          {candidates.map((c) => (
-            <li key={c.id}>
-              <label className="cursor-pointer">
-                <input type="checkbox" className="mr-1" checked={selected.includes(c.id)} disabled={!selected.includes(c.id) && selected.length >= GOODS_PICK_MAX} onChange={() => toggle(c.id)} />
-                {c.title}
-                <span className="text-gray-500 ml-1">{info(c)}</span>
-                <a href={c.url} target="_blank" rel="noopener noreferrer sponsored" className="ml-1 underline text-gray-500">楽天</a>
-              </label>
-            </li>
-          ))}
-        </ul>
+        {(byCategory ? [...new Set(candidates.map((c) => c.category))] : [null]).map((cat) => (
+          <div key={cat ?? 'all'}>
+            {cat && <p className="mt-2 font-bold text-slate-700">{cat}</p>}
+            <ul className="mt-1 space-y-1">
+              {candidates
+                .filter((c) => cat === null || c.category === cat)
+                .map((c) => (
+                  <li key={c.id}>
+                    <label className="cursor-pointer">
+                      <input type="checkbox" className="mr-1" checked={selected.includes(c.id)} disabled={!selected.includes(c.id) && selected.length >= GOODS_PICK_MAX} onChange={() => toggle(c.id)} />
+                      {c.title}
+                      <span className="text-gray-500 ml-1">{info(c)}</span>
+                      <a href={c.url} target="_blank" rel="noopener noreferrer sponsored" className="ml-1 underline text-gray-500">楽天</a>
+                    </label>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ))}
       </details>
     </div>
   );

@@ -27,7 +27,8 @@ export const dynamic = 'force-dynamic';
  *   kind=cardWorks&name=     推し布教カードで選べる作品
  *   kind=saleStatus          期間限定セールのリール: いま使うセール（開催前・開催中。無ければ sale=null）
  *   kind=saleLive            期間限定セールのリール A・B: 過去のライブ映像のコーナーがあるグループと、その現在のメンバー
- *   kind=goodsCandidates&target=person|group&name=[&mode=discovery]  推しグッズ5選: 商品の候補（関連の強い順・最大15件）と自動選定（最大5件）。
+ *   kind=superSaleStatus  楽天スーパーSALE 推し活商品紹介: いま使うイベント（開催前・開催中）。無ければ null
+ *   kind=goodsCandidates&target=person|group&name=[&mode=discovery|supersale]  推しグッズ5選: 商品の候補（関連の強い順・最大15件）と自動選定（最大5件）。
  *     mode=discovery は推しグッズ発見3選（B案の並び・自動選定3件）。DB の読み取りのみ（楽天APIは呼ばない）
  */
 export async function GET(req: NextRequest) {
@@ -56,6 +57,11 @@ export async function GET(req: NextRequest) {
       }
       case 'saleStatus':
         return NextResponse.json({ sale: loadSaleVideoStatus() });
+      case 'superSaleStatus': {
+        // 楽天スーパーSALE 推し活商品紹介: いま使うイベント（開催前・開催中。無ければ null＝作れない）。設定ファイルの読み取りのみ
+        const { pickRakutenCampaign } = await import('@/lib/sale-video/rakuten-campaign');
+        return NextResponse.json({ campaign: pickRakutenCampaign(Date.now()) });
+      }
       case 'saleLive':
         return NextResponse.json(await loadSaleLiveCandidates());
       case 'goodsCandidates': {
@@ -63,7 +69,8 @@ export async function GET(req: NextRequest) {
         if (!name) return NextResponse.json({ error: '人物・グループを選んでください' }, { status: 400 });
         const { loadGoodsCandidatesConfirmed } = await import('@/server/video-jobs/goods-target');
         // 自動選定は購入できると確認できた商品だけ（楽天の公式APIで選んだ商品だけ確認。購入できない商品は候補からも外す）
-        const r = await loadGoodsCandidatesConfirmed(target, name, q.get('mode') === 'discovery' ? 'discovery' : 'pick');
+        const mode = q.get('mode');
+        const r = await loadGoodsCandidatesConfirmed(target, name, mode === 'discovery' ? 'discovery' : mode === 'supersale' ? 'supersale' : 'pick');
         if (!r) return NextResponse.json({ error: `登録されていない人物・グループです: ${name}` }, { status: 404 });
         return NextResponse.json({ candidates: r.candidates, autoIds: r.auto.map((c) => c.id) });
       }

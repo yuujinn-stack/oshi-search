@@ -319,7 +319,10 @@ describe('長さの上限（2026-12-02 決定）', () => {
     expect(siteTargetSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toEqual({ min: 17, max: 25 });
     expect(siteMaxSecondsFor('site_goods_pick')).toBe(30);
     expect(siteTargetSecondsFor('site_goods_pick')).toEqual({ min: 17, max: 28 });
-    for (const id of SITE_TEMPLATE_IDS.filter((x) => x !== LIVE_HISTORY_TEMPLATE_ID && x !== 'site_goods_pick')) {
+    // 楽天スーパーSALE 推し活商品紹介は上限24秒のまま・目安だけ指示の18〜22秒程度（2026-12-04）
+    expect(siteMaxSecondsFor('oshi-rakuten-supersale-v1')).toBe(24);
+    expect(siteTargetSecondsFor('oshi-rakuten-supersale-v1')).toEqual({ min: 17, max: 22 });
+    for (const id of SITE_TEMPLATE_IDS.filter((x) => x !== LIVE_HISTORY_TEMPLATE_ID && x !== 'site_goods_pick' && x !== 'oshi-rakuten-supersale-v1')) {
       expect(siteMaxSecondsFor(id), id).toBe(24);
       expect(siteTargetSecondsFor(id), id).toEqual({ min: 15, max: 20 });
     }

@@ -19,7 +19,7 @@ import { OSHI_CARD_SELECTION_INPUT_KIND, OSHI_FOLLOW_INPUT_KIND, OSHI_MEDIA_INPU
 import SiteReelPicker, { EMPTY_SITE_PICK, sitePickReady, siteTemplateInput, type SitePick } from './SiteReelPicker';
 import MediaReelPicker, { EMPTY_MEDIA_PICK, effectiveMediaGroup, mediaPickReady, mediaTemplateInput, type MediaPick } from './MediaReelPicker';
 import { MEDIA_JOB_NAME, MEDIA_SECTION_TITLE, MEDIA_TEMPLATE_CATEGORY, isMediaGroupTemplateId, isMediaTemplateId, parseMediaScriptReport } from '@/lib/video-media-reel';
-import { SALE_SITE_SECTION_TITLE, SITE_CTA_OPTIONS, SITE_TEMPLATE_CATEGORY, defaultSiteCtaKey, isSaleSiteTemplateId, isSiteTemplateId, siteMaxSecondsFor, type SiteLinks, type SiteTarget } from '@/lib/video-site-reel';
+import { SALE_SITE_SECTION_TITLE, SUPERSALE_SECTION_TITLE, isSuperSaleTemplateId, SITE_CTA_OPTIONS, SITE_TEMPLATE_CATEGORY, defaultSiteCtaKey, isSaleSiteTemplateId, isSiteTemplateId, siteMaxSecondsFor, type SiteLinks, type SiteTarget } from '@/lib/video-site-reel';
 import RegisteredGroupsPicker, { EMPTY_REGISTERED_PICK, registeredPickReady, registeredTemplateInput, type RegisteredPick } from './RegisteredGroupsPicker';
 import { REGISTERED_TEMPLATE_CATEGORY, REGISTERED_TEMPLATE_SPECS, isRegisteredTemplateId, type RegisteredCounts, type RegisteredSegment } from '@/lib/video-registered-groups';
 import FollowReelPicker, { EMPTY_FOLLOW_PICK, followPickReady, followTemplateInput, type FollowPick } from './FollowReelPicker';
@@ -1116,7 +1116,7 @@ export default function VideoMakerClient({
           ) : (
             <>
             <div className="grid gap-2 sm:grid-cols-2">
-              {templates.filter((t) => !isMediaListTemplate(t) && !isSaleListTemplate(t)).map((t) => (
+              {templates.filter((t) => !isMediaListTemplate(t) && !isSaleListTemplate(t) && !isSuperSaleListTemplate(t)).map((t) => (
                 <label
                   key={t.templateId}
                   className={`cursor-pointer rounded-lg border p-3 text-sm ${
@@ -1136,6 +1136,27 @@ export default function VideoMakerClient({
                 <p className="text-xs text-gray-500 mb-2">セールの開催前・開催中だけ作れます（終了後は作成できません）。A・B は過去のライブ映像のコーナーがある人物・グループ、C は人物を選びます。音声なしで作り、完成した動画の「詳細」から CapCut の WAV・SRT を取り込めます。</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {templates.filter(isSaleListTemplate).map((t) => (
+                    <label
+                      key={t.templateId}
+                      className={`cursor-pointer rounded-lg border p-3 text-sm ${
+                        templateId === t.templateId ? 'border-red-500 bg-red-50' : 'border-gray-200 hover:border-red-300'
+                      }`}
+                    >
+                      <input type="radio" name="vm-template" className="mr-2" checked={templateId === t.templateId} onChange={() => setTemplateId(t.templateId)} />
+                      <span className="font-bold text-slate-800">{t.name}</span>
+                      <span className="block text-xs text-gray-500 mt-1">{t.description}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* 楽天市場のキャンペーン（楽天スーパーSALE 推し活商品紹介）: 既存のテンプレートの下に分けて並べる（選び方は推しグッズ5選と同じ） */}
+            {templates.some(isSuperSaleListTemplate) && (
+              <div className="mt-4">
+                <h3 className="text-sm font-bold text-slate-700 mb-1">{SUPERSALE_SECTION_TITLE}</h3>
+                <p className="text-xs text-gray-500 mb-2">グループ・人物を選ぶと、登録済みで購入可能と確認できた商品を自動で選びます（手動で変更可）。イベントの開催前・開催中だけ作れます（終了後は作成できません）。音声なしで作り、完成した動画の「詳細」から CapCut の WAV・SRT を取り込めます。</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {templates.filter(isSuperSaleListTemplate).map((t) => (
                     <label
                       key={t.templateId}
                       className={`cursor-pointer rounded-lg border p-3 text-sm ${
@@ -2395,6 +2416,10 @@ function OshiCardJobOutputs({ job }: { job: VideoJob }) {
 /** 推しサーチ総合紹介動画（10種類）として一覧の別セクションに並べるテンプレート（このコードが知っている入力の種類・ID のときだけ） */
 function isSaleListTemplate(t: WorkerTemplate): boolean {
   return t.templateInputKind === OSHI_SITE_INPUT_KIND && isSaleSiteTemplateId(t.templateId);
+}
+
+function isSuperSaleListTemplate(t: WorkerTemplate): boolean {
+  return t.templateInputKind === OSHI_SITE_INPUT_KIND && isSuperSaleTemplateId(t.templateId);
 }
 
 function isMediaListTemplate(t: WorkerTemplate): boolean {

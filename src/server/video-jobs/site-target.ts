@@ -1,4 +1,5 @@
 import 'server-only';
+import { checkRakutenCampaignState } from '@/lib/sale-video/rakuten-campaign';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { videoGenerationJobs, works as worksTable } from '@/db/schema';
@@ -35,6 +36,7 @@ import {
   isGoodsPickTemplateId,
   isGoodsDiscoveryTemplateId,
   isGoodsTemplateId,
+  isSuperSaleTemplateId,
   isLiveHistoryTemplateId,
   liveFormatsLabel,
   liveVideoImageUrl,
@@ -210,7 +212,7 @@ export async function resolveSiteTarget(templateId: SiteTemplateId, sel: SiteSel
   if (isSaleSiteTemplateId(templateId)) return resolveSaleSiteTarget(templateId, sel, nowMs);
   if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs);
   // 推しグッズ5選（A案）: 商品の候補・選定は goods-target.ts（循環の読み込みを避けるため使うときに読む）
-  if (isGoodsTemplateId(templateId)) return (await import('./goods-target')).resolveGoodsPickTarget(sel, templateId);
+  if (isGoodsTemplateId(templateId)) return (await import('./goods-target')).resolveGoodsPickTarget(sel, templateId, nowMs);
   if (spec.target === 'group' && sel.kind !== 'group') throw new VideoJobError('このテンプレートはグループを選んでください。', 400);
   const names = await publicPersonNames();
   const needPerson = (n: string) => {
@@ -423,7 +425,7 @@ export async function resolveSiteJobInput(templateId: string, personName: string
   if (lines.length !== plan.segments.length || lines.some((l, i) => l.id !== plan.segments[i].id)) {
     throw new VideoJobError('台本が区間の構成と合いません（対象を変えたあとは「台本を生成」で作り直してください）。', 400);
   }
-  const cta = siteCtaOf(templateId, input.cta.key, target.sale, target.liveHistory);
+  const cta = siteCtaOf(templateId, input.cta.key, target.sale, target.liveHistory, target.superSale);
   if (!cta) throw new VideoJobError('締めの言葉の指定がテンプレートと合いません（台本を作り直してください）。', 400);
   if (lines[lines.length - 1].text !== cta.text) throw new VideoJobError(`締めの台本は「${cta.text}」のままにしてください（締めの言葉は1つ）。`, 400);
   // セールのリール: 冒頭の文はいまの開催状態の文（開催前に作った「始まります」の台本を開催中に使わない）
@@ -432,6 +434,16 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     for (const i of [0, 1]) {
       if (lines[i].text !== plan.lines[i].text) throw new VideoJobError(`冒頭の台本は「${plan.lines[i].text}」にしてください（セールの設定・開催状態に合わせた文。台本を作り直してください）。`, 400);
     }
+  }
+  // 楽天スーパーSALE: 冒頭・ポイントの訴求の文はいまの開催状態の文（開催前に作った「12月4日20時から」の台本を開催中に使わない）。
+  // ポイントの訴求は公式で確認した設定の文から変えない（手動の修正で倍率・条件を変えない）
+  if (isSuperSaleTemplateId(templateId)) {
+    const ss = target.superSale;
+    if (!ss) throw new VideoJobError('楽天のキャンペーンの情報がありません（台本を作り直してください）。', 400);
+    const c = checkRakutenCampaignState(ss, nowMs);
+    if (!c.ok) throw new VideoJobError(c.reason, 400);
+    if (lines[1].text !== plan.lines[1].text) throw new VideoJobError(`ポイントの訴求の台本は「${plan.lines[1].text}」のままにしてください（公式で確認した設定・開催状態の文）。`, 400);
+    if (!lines[0].text.includes(target.name) || !lines[0].text.includes(ss.name)) throw new VideoJobError(`冒頭の台本には「${target.name}」と「${ss.name}」を入れてください。`, 400);
   }
   // ライブDVD・Blu-ray紹介: 冒頭の「ライブ{形式}N選」の N・形式は実際に紹介する商品に合わせる（掲載が変わったら台本を作り直す）
   if (isLiveHistoryTemplateId(templateId)) {
@@ -497,6 +509,12 @@ export async function applySiteAudioSource(templateId: string, personName: strin
   if (source.personName !== personName) throw new VideoJobError(`元の動画（${source.personName}）と違う対象の音声は付けられません。`, 400);
   // セールのリール: 終了後・開催状態が変わった後は、音声付きの動画も作らない（元の動画の告知文が今の状態と合わない）
   const sourceSale = (source.templateInput as { siteTarget?: SiteTarget } | null)?.siteTarget?.sale;
+  if (isSuperSaleTemplateId(templateId)) {
+    const ss = (source.templateInput as { siteTarget?: SiteTarget } | null)?.siteTarget?.superSale;
+    if (!ss) throw new VideoJobError('元の動画のジョブに楽天のキャンペーンの情報がありません（作り直してください）。', 400);
+    const c = checkRakutenCampaignState(ss, Date.now());
+    if (!c.ok) throw new VideoJobError(c.reason, 400);
+  }
   if (isSaleSiteTemplateId(templateId)) {
     if (!sourceSale) throw new VideoJobError('元の動画のジョブにセールの情報がありません（作り直してください）。', 400);
     const c = checkSaleVideoState(sourceSale, Date.now());

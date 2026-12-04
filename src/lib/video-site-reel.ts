@@ -15,6 +15,12 @@ import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
 import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
 import { goodsNarrationOptions, goodsReadableName, type GoodsNarrationExtras, type GoodsNarrationOption } from './goods-pick/narration';
 import type { GoodsWorkFact } from './goods-pick/work-facts';
+import { type RakutenCampaignState } from './sale-video/rakuten-campaign';
+/** 「12/4 20:00」 */
+function campaignStartLabel(startsAt: string): string {
+  const d = new Date(Date.parse(startsAt) + 9 * 3600 * 1000);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
 
 export const SITE_TEMPLATE_CATEGORY = 'site_referral' as const;
 export const SITE_CATEGORY_LABEL = 'サイト誘導';
@@ -41,6 +47,8 @@ export const SITE_TEMPLATE_IDS = [
   'site_goods_pick',
   // 常設の「推しグッズ発見3選」（B案）。セール期間の制限なし
   'site_goods_discovery',
+  // 楽天スーパーSALE 推し活商品紹介 V1（楽天市場のキャンペーン期間だけ。イベントは src/lib/sale-video/rakuten-campaign.ts）
+  'oshi-rakuten-supersale-v1',
 ] as const;
 export type SiteTemplateId = (typeof SITE_TEMPLATE_IDS)[number];
 export const isSiteTemplateId = (id: unknown): id is SiteTemplateId => typeof id === 'string' && (SITE_TEMPLATE_IDS as readonly string[]).includes(id);
@@ -58,7 +66,18 @@ export const isGoodsPickTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMP
 export const GOODS_DISCOVERY_TEMPLATE_ID = 'site_goods_discovery' as const;
 export const isGoodsDiscoveryTemplateId = (id: unknown): id is typeof GOODS_DISCOVERY_TEMPLATE_ID => id === GOODS_DISCOVERY_TEMPLATE_ID;
 /** 推しグッズの商品紹介（A案・B案）。対象の選び方・商品の候補・管理画面の選択が同じ */
-export const isGoodsTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMPLATE_ID | typeof GOODS_DISCOVERY_TEMPLATE_ID => isGoodsPickTemplateId(id) || isGoodsDiscoveryTemplateId(id);
+/**
+ * 楽天スーパーSALE 推し活商品紹介 V1: 冒頭（推し＋イベント名）→ ポイントの訴求 → 推しサーチの実画面（検索・グループページ・商品）→
+ * 商品2〜3件（A案の自動選定・商品が主役の画面）→ 締め。商品は target.goodsPick（A案と同じ形）、イベントは target.superSale
+ */
+export const SUPERSALE_TEMPLATE_ID = 'oshi-rakuten-supersale-v1' as const;
+export const isSuperSaleTemplateId = (id: unknown): id is typeof SUPERSALE_TEMPLATE_ID => id === SUPERSALE_TEMPLATE_ID;
+export const SUPERSALE_PICK_MIN = 2;
+export const SUPERSALE_PICK_MAX = 3;
+export const SUPERSALE_SECTION_TITLE = '楽天市場キャンペーン（楽天スーパーSALE）';
+
+export const isGoodsTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMPLATE_ID | typeof GOODS_DISCOVERY_TEMPLATE_ID | typeof SUPERSALE_TEMPLATE_ID =>
+  isGoodsPickTemplateId(id) || isGoodsDiscoveryTemplateId(id) || isSuperSaleTemplateId(id);
 /** 過去のライブ映像のコーナー（#live-archive）がある人物・グループを対象にするテンプレート（対象の選び方・確認が同じ） */
 export const usesLiveCornerTarget = (id: unknown): boolean => id === 'site_bf_goods' || id === 'site_bf_live' || id === LIVE_HISTORY_TEMPLATE_ID;
 /** 紹介する公演の最大数（掲載が少ないグループは実際の数。「歴代ライブ映像N選」の N） */
@@ -122,6 +141,8 @@ export const SITE_TEMPLATE_STEPS = {
   site_goods_pick: ['first', 'second', 'third', 'fourth', 'fifth'],
   // 推しグッズ発見3選: 商品1つ=1区間（3件ちょうど）
   site_goods_discovery: ['first', 'second', 'third'],
+  // 楽天スーパーSALE: ポイントの訴求 → 推しサーチの実画面 → 商品1つ=1区間（2〜3件）
+  'oshi-rakuten-supersale-v1': ['points', 'search', 'first', 'second', 'third'],
 } as const satisfies Record<SiteTemplateId, readonly string[]>;
 export type SiteStep = (typeof SITE_TEMPLATE_STEPS)[SiteTemplateId][number];
 
@@ -131,6 +152,7 @@ export function siteStepsFor(templateId: SiteTemplateId, count = 3): readonly Si
   if (templateId === LIVE_HISTORY_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_live_history.slice(0, Math.min(LIVE_HISTORY_MAX_PICKS, Math.max(1, Math.floor(count))));
   if (templateId === GOODS_PICK_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_goods_pick.slice(0, Math.min(GOODS_PICK_MAX, Math.max(1, Math.floor(count))));
   if (templateId === GOODS_DISCOVERY_TEMPLATE_ID) return SITE_TEMPLATE_STEPS.site_goods_discovery.slice(0, Math.min(GOODS_DISCOVERY_COUNT, Math.max(1, Math.floor(count))));
+  if (templateId === SUPERSALE_TEMPLATE_ID) return SITE_TEMPLATE_STEPS[SUPERSALE_TEMPLATE_ID].slice(0, 2 + Math.min(SUPERSALE_PICK_MAX, Math.max(1, Math.floor(count))));
   return SITE_TEMPLATE_STEPS[templateId];
 }
 
@@ -159,8 +181,11 @@ export function siteMaxSecondsFor(templateId?: string): number {
 export function siteTargetSecondsFor(templateId?: string): { min: number; max: number } {
   if (templateId === LIVE_HISTORY_TEMPLATE_ID) return LIVE_HISTORY_TARGET_SECONDS;
   if (templateId === GOODS_PICK_TEMPLATE_ID) return GOODS_PICK_TARGET_SECONDS;
+  if (templateId === SUPERSALE_TEMPLATE_ID) return SUPERSALE_TARGET_SECONDS;
   return { min: 15, max: SITE_TARGET_SECONDS };
 }
+/** 楽天スーパーSALE の長さの目安（上限は既存と同じ24秒。oshi-video-maker の siteProduce の目安と同じ） */
+export const SUPERSALE_TARGET_SECONDS = { min: 17, max: 22 } as const;
 export const SITE_MORA_PER_SECOND = 8;
 
 export type SiteTargetKind = 'person' | 'group' | 'personOrGroup';
@@ -193,6 +218,7 @@ export const SITE_TEMPLATE_SPECS: Record<SiteTemplateId, SiteTemplateSpec> = {
   site_bf_shopping: { name: 'C 予算5,000円 × 推し活お買い物診断', hook: 'ブラックフライデー、予算5,000円なら何を探す？', target: 'person', feature: '推し活お買い物診断', guide: '実際の推し活お買い物診断で、推し（人物1人）→ 用途 → 予算「5,000円まで」→ 診断結果。診断は人物を1人選ぶ方式のため、グループは選べません（グループ名を入れるとメンバーを選ぶ画面になります）。価格は楽天から取得した時点の表示で、購入は楽天の商品ページ（外部サイト）です。' },
   site_live_history: { name: 'ライブDVD・Blu-ray紹介', hook: '{name}推し必見！ライブDVD・Blu-ray {n}選', target: 'personOrGroup', feature: null, guide: '推しサーチの過去のライブ映像特集に掲載中のライブDVD・Blu-rayを、公演ごとにまとめて発売日の古い順に最大4つ紹介します（同じ公演のDVD・Blu-ray・初回限定盤・通常盤は1つにまとめ、販売形態の違いをカードに並べます）。対象は特集のグループ（M!LK・Snow Man・SixTONES）と、その現在のメンバー。「N選」の N は実際に紹介する公演（商品のまとまり）の数で、DVD・Blu-ray の表記は実際の商品構成に合わせます。カードと台本は確認済みの情報（形式・盤・枚数・同梱物・収録公演）だけで、特典映像の内容は書きません。価格は表示しません（撮影時だけ隠します）。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
   site_goods_pick: { name: '推しグッズ5選', hook: '{name}推し必見！チェックしたい推しグッズ{n}選', target: 'personOrGroup', feature: null, guide: '推しサーチに掲載中の関連商品（楽天）から3〜5件を1つずつ紹介します。自動選定は人物ページ・お買い物診断と同じ公開条件（中古・まとめ買い・公式を名乗る商品名・手作り品・楽天以外を除く）で、関連の強い順に種類（写真集・CD・ライブDVD/Blu-ray・グッズ・映像作品・書籍/雑誌）が偏らないように選びます。同じ商品・同じ公演の別の盤は1つだけ。候補が足りなくても関係の無い商品で埋めません。手動で選び直し・並び替えもできます。発売日・販売形態はライブ映像特集で確認できた商品だけ表示し、推測しません。価格は表示しません。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
+  'oshi-rakuten-supersale-v1': { name: '楽天スーパーSALE 推し活商品紹介 V1', hook: '{name}推し、楽天スーパーSALEで何買う？', target: 'personOrGroup', feature: null, guide: '冒頭（推しの名前・イベント名・開催日時）→ ショップ買いまわりのポイント訴求（条件つき）→ 推しサーチの実画面（トップで検索 → グループ・人物のページ → 関連商品）→ 実際に登録・購入可能と確認できた商品2〜3件（自動選定は「推しグッズ5選」と同じ。同じ作品の盤違いは1つだけ・違う作品を優先。手動で選び直し・並び替え可）→ 締め（期限・プロフィールのリンク）。イベント名・日時・訴求・条件は楽天公式で確認した設定（src/lib/sale-video/rakuten-campaign.ts）だけ。開催前・開催中で文言が変わり、終了後は作れません。商品ごとの値引き・SALE バッジ・価格は出しません。楽天の商品画像は利用許諾を確認できるまで使いません。' },
   site_goods_discovery: { name: '推しグッズ発見3選', hook: '{name}推し、これ全部知ってる？推しグッズ発見3選', target: 'personOrGroup', feature: null, guide: '推しサーチに掲載中の関連商品（楽天ブックス）から、見落としやすい商品を3件紹介します。商品の候補・同じ作品のまとめ・信頼性・公式性の確認は「推しグッズ5選」と同じで、選ぶ基準だけ違います（写真集・書籍/雑誌・出演作品の映像・確認できた特徴のある商品を先に、「推しグッズ5選」で自動選定される商品はできるだけ避ける）。関連の弱い商品・公式性を確認できない人物写真集やグッズは自動では選びません。3件に満たなければ作れません（関係の無い商品で埋めません）。手動で選び直し・並び替えもできます。「激レア」「入手困難」など確認できないことは書きません。価格は表示しません。楽天の商品画像は利用許諾を確認できるまで使いません。動画と投稿文に「PR｜楽天アフィリエイト広告を含みます」を入れます。' },
 };
 
@@ -224,6 +250,19 @@ export const GOODS_DISCOVERY_CTA: SiteCtaText = {
   title: '知らなかった推しグッズは\nあった？\n他のグッズもまとめてチェック！',
   sub: LIVE_HISTORY_CTA_SUB,
 };
+/**
+ * 楽天スーパーSALE の締め（固定の文。開催前・開催中で画面の大きな文字だけ変える。開催前に「今がお得」とは言わない）。
+ * 期限（「12/11 午前1:59まで」）・推しサーチの名前・誘導は Worker がイベントの情報から描く
+ */
+export function superSaleCta(phase: RakutenCampaignState['phase']): SiteCtaText {
+  return {
+    // 読み上げ約3.6秒（9音/秒）。CapCut 1.2倍でも全体が約22秒に収まる長さ（基本ナレーションの「まだ持っていない〜」「プロフィールのリンクから推しサーチへ」を1文に）
+    text: 'まだ持ってない推しグッズは、プロフィールのリンクから推しサーチへ！',
+    kana: 'まだもってないおしぐっずは、ぷろふぃーるのりんくからおしさーちへ！',
+    title: phase === 'active' ? '推し活するなら、\n今がお得！' : '推し活するなら、\nこの機会に！',
+    sub: 'プロフィールのリンクから\nチェック！',
+  };
+}
 export function liveHistoryCta(formats: LiveFormatsLabel = LIVE_FORMATS_BOTH): SiteCtaText {
   return {
     text: `気になった${formats.text}は、推しサーチでチェック！`,
@@ -246,14 +285,15 @@ export function liveFormatsLabel(picks: ReadonlyArray<Pick<LiveHistoryPick, 'ite
  * profile / try = サイト誘導リールの締め（選べる）。sale = 期間限定セールのリールの締め（セールの設定の文。選べない）。
  * live = 歴代ライブ映像紹介の締め（LIVE_HISTORY_CTA。選べない）
  */
-export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale' | 'live' | 'goods' | 'discovery';
-export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale' || v === 'live' || v === 'goods' || v === 'discovery';
+export type SiteCtaKey = keyof typeof SITE_CTA_OPTIONS | 'sale' | 'live' | 'goods' | 'discovery' | 'supersale';
+export const isSiteCtaKey = (v: unknown): v is SiteCtaKey => v === 'profile' || v === 'try' || v === 'sale' || v === 'live' || v === 'goods' || v === 'discovery' || v === 'supersale';
 /** テンプレートの既定の締めの種類（セール・歴代ライブ映像紹介は固定。それ以外は基本の profile） */
 export function defaultSiteCtaKey(templateId: string): SiteCtaKey {
   if (isSaleSiteTemplateId(templateId)) return 'sale';
   if (isLiveHistoryTemplateId(templateId)) return 'live';
   if (isGoodsPickTemplateId(templateId)) return 'goods';
   if (isGoodsDiscoveryTemplateId(templateId)) return 'discovery';
+  if (isSuperSaleTemplateId(templateId)) return 'supersale';
   return 'profile';
 }
 
@@ -268,7 +308,14 @@ export interface SiteCtaText {
 const SALE_CTA_KIND: Record<SaleSiteTemplateId, 'goods' | 'live' | 'shopping'> = { site_bf_goods: 'goods', site_bf_live: 'live', site_bf_shopping: 'shopping' };
 
 /** テンプレートの締めの言葉。セールのリールはセールの設定の文だけ（profile/try は使わない）。合わないときは null */
-export function siteCtaOf(templateId: SiteTemplateId, key: SiteCtaKey, sale?: Pick<SaleVideoState, 'id'> | null, liveHistory?: Pick<SiteLiveHistory, 'picks'> | null): SiteCtaText | null {
+export function siteCtaOf(
+  templateId: SiteTemplateId,
+  key: SiteCtaKey,
+  sale?: Pick<SaleVideoState, 'id'> | null,
+  liveHistory?: Pick<SiteLiveHistory, 'picks'> | null,
+  superSale?: Pick<RakutenCampaignState, 'phase'> | null,
+): SiteCtaText | null {
+  if (isSuperSaleTemplateId(templateId)) return key === 'supersale' && superSale ? superSaleCta(superSale.phase) : null;
   if (isSaleSiteTemplateId(templateId)) {
     if (key !== 'sale' || !sale) return null;
     const c = saleVideoConfigOf(sale.id);
@@ -277,7 +324,7 @@ export function siteCtaOf(templateId: SiteTemplateId, key: SiteCtaKey, sale?: Pi
   if (isLiveHistoryTemplateId(templateId)) return key === 'live' ? liveHistoryCta(liveFormatsLabel(liveHistory?.picks ?? [])) : null;
   if (isGoodsPickTemplateId(templateId)) return key === 'goods' ? GOODS_PICK_CTA : null;
   if (isGoodsDiscoveryTemplateId(templateId)) return key === 'discovery' ? GOODS_DISCOVERY_CTA : null;
-  return key === 'sale' || key === 'live' || key === 'goods' || key === 'discovery' ? null : SITE_CTA_OPTIONS[key];
+  return key === 'sale' || key === 'live' || key === 'goods' || key === 'discovery' || key === 'supersale' ? null : SITE_CTA_OPTIONS[key];
 }
 
 /** 推し活お買い物診断の選択肢（サイトの表示文言。src/lib/oshi-shopping/params.ts と同じ値。読みはここで決める） */
@@ -321,6 +368,8 @@ export interface SiteTarget {
   goodsPick?: SiteGoodsPick | null;
   /** 推しグッズ発見3選: 紹介する商品（3件・選んだ順）と見せ方の設定（形は goodsPick と同じ。theme='pink'） */
   goodsDiscovery?: SiteGoodsPick | null;
+  /** 楽天スーパーSALE 推し活商品紹介: 楽天市場のキャンペーン（公式で確認した設定から。サーバーがジョブ作成時の日時で開催状態を決める）。商品は goodsPick（2〜3件） */
+  superSale?: RakutenCampaignState | null;
 }
 
 /**
@@ -446,7 +495,7 @@ export function siteProductManifestOf(templateId: string, target: SiteTarget | n
     if (!picks) return null;
     return { templateId, items: picks.map((p) => ({ id: p.id, title: p.title, category: 'ライブDVD・Blu-ray', productNumbers: p.items.map((i) => i.productNumber ?? '').sort() })) };
   }
-  if (templateId === GOODS_PICK_TEMPLATE_ID || templateId === GOODS_DISCOVERY_TEMPLATE_ID) {
+  if (templateId === GOODS_PICK_TEMPLATE_ID || templateId === GOODS_DISCOVERY_TEMPLATE_ID || templateId === SUPERSALE_TEMPLATE_ID) {
     const g = templateId === GOODS_DISCOVERY_TEMPLATE_ID ? target.goodsDiscovery : target.goodsPick;
     if (!g) return null;
     return { templateId, items: g.picks.map((p) => ({ id: p.id, title: p.title, category: p.category })) };
@@ -734,7 +783,7 @@ export function siteLinkPath(templateId: SiteTemplateId, target: SiteTarget): st
 
 export function buildSiteLinks(templateId: SiteTemplateId, target: SiteTarget): SiteLinks {
   const p = siteLinkPath(templateId, target);
-  const campaign = isSaleSiteTemplateId(templateId) && target.sale ? target.sale.id : SITE_UTM.campaign;
+  const campaign = isSaleSiteTemplateId(templateId) && target.sale ? target.sale.id : isSuperSaleTemplateId(templateId) && target.superSale ? target.superSale.id : SITE_UTM.campaign;
   return { pageUrl: new URL(p, SITE_ORIGIN).toString(), utmUrl: withSiteUtm(p, templateId, campaign), profileUrl: withSiteUtm('/', templateId, campaign) };
 }
 
@@ -780,7 +829,9 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         ? target.goodsPick?.picks.length ?? 0
         : isGoodsDiscoveryTemplateId(templateId)
           ? target.goodsDiscovery?.picks.length ?? 0
-          : target.persons?.length ?? 3,
+          : isSuperSaleTemplateId(templateId)
+            ? target.goodsPick?.picks.length ?? 0
+            : target.persons?.length ?? 3,
   );
   const name = target.name;
   const drafts: Draft[] = [];
@@ -1063,10 +1114,50 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       });
       break;
     }
+    case 'oshi-rakuten-supersale-v1': {
+      // 冒頭「{名前}推し／{イベント}で何買う？」（下に開催日時）→ ポイントの訴求（条件つき）→ 推しサーチの実画面 → 商品2〜3件 → 締め。
+      // イベント名・日時・訴求・条件は公式で確認した設定（target.superSale）だけ。商品ごとの値引き・セール対象は言わない
+      const ss = target.superSale;
+      const picks = target.goodsPick?.picks ?? [];
+      if (!ss) {
+        missing.push('開催前・開催中の楽天のキャンペーンの設定がありません（確認済みの設定が無いため作れません）');
+        break;
+      }
+      if (picks.length < SUPERSALE_PICK_MIN || picks.length > SUPERSALE_PICK_MAX) {
+        missing.push(`紹介する商品は${SUPERSALE_PICK_MIN}〜${SUPERSALE_PICK_MAX}件です（候補が足りない場合は作れません）`);
+        break;
+      }
+      hook(`${name}推し、${ss.name}で何買う？`, `${k(name)}おし、${ss.nameKana}でなにかう？`, ss.badge, `${name}推し\n${ss.name}で\n何買う？`);
+      const pt = ss.appeal.narration;
+      // 開催前の開始日時は冒頭の帯（「12/4 20:00 START」）で見せ、読み上げは「もうすぐ、」（24秒に収めるため。投稿が開始後にずれても誤りにならない）
+      const pl = ss.phase === 'active' ? { text: `今なら${pt.text}`, kana: `いまなら${pt.kana}` } : { text: `もうすぐ、${pt.text}`, kana: `もうすぐ、${pt.kana}` };
+      drafts.push({ key: 'points', label: ss.appeal.lead, text: pl.text, kana: pl.kana, title: `${ss.appeal.prefix}${ss.appeal.number}${ss.appeal.suffix}`, sub: ss.conditions.join('\n'), note: ss.note });
+      const words = superSaleCategoryWords(picks);
+      const what = words.length === 2 ? { text: `${words[0].text}や${words[1].text}`, kana: `${words[0].kana}や${words[1].kana}` } : words[0];
+      drafts.push({ key: 'search', label: '推しサーチで検索！', text: `推しサーチなら、${what.text}もまとめて探せる！`, kana: `おしさーちなら、${what.kana}もまとめてさがせる！`, title: '推しサーチで検索！', sub: name });
+      // 商品ごとの紹介文は推しグッズ発見3選と同じ選び方（登録した特徴 → 名前＋商品名に明記された語 → 種類）。
+      // 順番は画面の「01/03」で見せ、読み上げは商品の紹介だけ（形態の言葉だけで終わらないよう、公式で確認した特徴を優先）
+      const heads = picks.map(() => ({ text: '', kana: '' }));
+      const usedTexts = new Set<string>();
+      const productSteps = steps.slice(2);
+      picks.forEach((p, i) => {
+        const whoName = goodsDiscoveryWhoOf(p, target);
+        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p))
+          .filter((o) => !usedTexts.has(o.text))
+          .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
+        // 商品1つ約3秒に収まる文から、情報の多い文を選ぶ（公式で確認した特徴＝level 3 は約3秒まで使う）
+        const sec = (o: { kana: string }) => estimateSuperSaleSeconds(o.kana);
+        const fits = options.filter((o) => sec(o) <= SUPERSALE_SPEECH.max + (o.level === 3 ? 0.7 : 0));
+        const use = fits.find((o) => sec(o) >= SUPERSALE_SPEECH.min) ?? fits[0] ?? options[options.length - 1];
+        usedTexts.add(use.body);
+        drafts.push({ key: productSteps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
+      });
+      break;
+    }
   }
   if (missing.length > 0) return { ok: false, missing };
 
-  const cta = siteCtaOf(templateId, opts.cta, target.sale, target.liveHistory);
+  const cta = siteCtaOf(templateId, opts.cta, target.sale, target.liveHistory, target.superSale);
   if (!cta) return { ok: false, missing: [isSaleSiteTemplateId(templateId) ? '締めの言葉はセールの設定の文です（台本を作り直してください）' : '締めの言葉を選んでください'] };
   const keyword = cta.sub
     ? cta.sub
@@ -1123,8 +1214,29 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     ? name
     : templateId === 'site_vod_service_search' ? `${target.provider!.name}・${name}` : templateId === 'site_work_cast_search' ? target.work!.title : templateId === 'site_three_person_search' ? (target.persons ?? []).map((p) => p.name).join('・') : name;
   // 歴代ライブ映像紹介の冒頭の文には名前が入っているため、動画タイトルは「{名前}推しの歴代ライブ映像N選」
-  const title = (isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
+  const title = (isSuperSaleTemplateId(templateId) ? `${name}推し、${target.superSale?.name ?? ''}で何買う？` : isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
   return { ok: true, segments, lines, title, unresolved: [...unresolved], links: buildSiteLinks(templateId, target), totalSeconds };
+}
+
+/** 楽天スーパーSALE の「推しサーチなら、〇〇や〇〇など」に入れる種類の言葉（実際に紹介する商品の種類だけ。登録の無い種類は言わない） */
+const SUPERSALE_CATEGORY_WORD: Record<GoodsCategory, { text: string; kana: string }> = {
+  'ライブDVD・Blu-ray': { text: 'ライブ映像', kana: 'らいぶえいぞう' },
+  'CD・アルバム': { text: 'CD', kana: 'しーでぃー' },
+  '映像作品（DVD・Blu-ray）': { text: '出演作品のDVD', kana: 'しゅつえんさくひんのでぃーぶいでぃー' },
+  写真集: { text: '写真集', kana: 'しゃしんしゅう' },
+  カレンダー: { text: 'カレンダー', kana: 'かれんだー' },
+  '書籍・雑誌': { text: '雑誌・書籍', kana: 'ざっし、しょせき' },
+  関連グッズ: { text: 'グッズ', kana: 'ぐっず' },
+};
+/** 紹介する商品の種類の言葉（紹介順・重複なし・最大2つ）。ライブ映像が2件以上なら「歴代ライブ映像」 */
+export function superSaleCategoryWords(picks: ReadonlyArray<Pick<GoodsPickItem, 'category'>>): Array<{ text: string; kana: string }> {
+  const out: Array<{ text: string; kana: string }> = [];
+  const lives = picks.filter((p) => p.category === 'ライブDVD・Blu-ray').length;
+  for (const p of picks) {
+    const w = p.category === 'ライブDVD・Blu-ray' && lives >= 2 ? { text: '歴代ライブ映像', kana: 'れきだいらいぶえいぞう' } : SUPERSALE_CATEGORY_WORD[p.category];
+    if (w && !out.some((x) => x.text === w.text)) out.push(w);
+  }
+  return out.slice(0, 2);
 }
 
 /** 操作の区間の最短の長さ（読みが短くても画面を読める長さ。これ以上の待ち時間は作らない） */
@@ -1177,6 +1289,20 @@ export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member'
 export const GOODS_DISCOVERY_TIMING = { hookMin: 3.4, hookMax: 4.6, stepMin: 3.6, ctaMin: 3.6 } as const;
 
 /**
+ * 楽天スーパーSALE の区間の長さ（音声なし・秒）: 冒頭2.6〜3.4秒・ポイント3.0秒以上（条件を読める長さ）・実画面3.0秒以上・
+ * 商品は1つ3.2秒以上（商品名を読める長さ）・締め3.6秒以上（期限・推しサーチ・誘導を読める長さ）。読みが長い区間だけ延ばす
+ */
+export const SUPERSALE_TIMING = { hookMin: 2.8, hookMax: 3.6, pointsMin: 3.0, searchMin: 3.0, stepMin: 2.9, ctaMin: 3.8 } as const;
+/**
+ * 楽天スーパーSALE の読み上げの見積もり（CapCut 1.2倍相当 約9音/秒。macOS の読み上げでの代替確認は約8.4音/秒）。
+ * 音声付きの生成では実際の音声の長さで画面を決める（読み上げが収まらない区間は Worker が画面を延ばす。途中で切らない）
+ */
+export const SUPERSALE_MORA_PER_SECOND = 9;
+export const estimateSuperSaleSeconds = (kana: string) => Math.round((countFollowMora(kana) / SUPERSALE_MORA_PER_SECOND) * 100) / 100;
+/** 商品1つの読み上げの目安（秒・上の見積もり）。区間は読み上げ + 0.5秒（最短 2.9秒） */
+export const SUPERSALE_SPEECH = { min: 1.6, max: 2.4 } as const;
+
+/**
  * 区間の長さ（音声なし）: 読みの見積もり + 余白0.6秒。冒頭は2.6〜3.4秒、操作は2.6秒以上（画面を見せる）、締めは2.8秒以上。
  * 合計が15秒に満たないときだけ、操作の区間を順に3秒まで延ばす（読み終わったあとの無駄な待ち時間を作らない）
  */
@@ -1191,6 +1317,16 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
       // 冒頭の2区間は構成どおりの長さ（音声なしの見積もりでは延ばさない）
       if (s.kind === 'hook' || s.step === 'intro') return base;
       return r(Math.min(6, Math.max(base, est + 0.6)));
+    });
+  }
+  if (templateId && isSuperSaleTemplateId(templateId)) {
+    const t = SUPERSALE_TIMING;
+    return segments.map((s, i) => {
+      const est = estimateSuperSaleSeconds(lines[i]?.kana ?? '');
+      if (s.kind === 'hook') return r(Math.min(t.hookMax, Math.max(t.hookMin, est + 0.4)));
+      if (s.kind === 'cta') return r(Math.max(t.ctaMin, est + 0.6));
+      const min = s.step === 'points' ? t.pointsMin : s.step === 'search' ? t.searchMin : t.stepMin;
+      return r(Math.min(6, Math.max(min, est + 0.5)));
     });
   }
   if (templateId && (isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId))) {
@@ -1222,7 +1358,8 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
 export function checkSiteLines(segments: SiteSegment[], lines: SiteLine[], templateId?: SiteTemplateId): { total: number; overlong: string[]; tooLong: boolean } {
   const slots = allocateSiteSlots(segments, lines, templateId);
   const total = Math.round(slots.reduce((a, b) => a + b, 0) * 10) / 10;
-  const overlong = lines.filter((l, i) => estimateSiteSeconds(l.kana) > slots[i]).map((l) => l.id);
+  const est = templateId && isSuperSaleTemplateId(templateId) ? estimateSuperSaleSeconds : estimateSiteSeconds;
+  const overlong = lines.filter((l, i) => est(l.kana) > slots[i]).map((l) => l.id);
   return { total, overlong, tooLong: total > siteMaxSecondsFor(templateId) };
 }
 
@@ -1233,6 +1370,7 @@ export function buildSiteCaption(opts: { templateId: SiteTemplateId; title: stri
   if (isLiveHistoryTemplateId(opts.templateId)) return buildLiveHistoryCaption(opts.title, opts.target);
   if (isGoodsPickTemplateId(opts.templateId)) return buildGoodsPickCaption(opts.title, opts.target);
   if (isGoodsDiscoveryTemplateId(opts.templateId)) return buildGoodsDiscoveryCaption(opts.title, opts.target);
+  if (isSuperSaleTemplateId(opts.templateId)) return buildSuperSaleCaption(opts.title, opts.target);
   const what = spec.feature ? `推しサーチの「${spec.feature}」を実際に使ってみました。` : '推しサーチで実際に検索してみました。';
   const tags = ['#推しサーチ', '#推し活', ...(opts.target.kind === 'group' || opts.templateId === 'site_group_member_search' ? [`#${opts.target.name.replace(/[\s!！&＆・/]/g, '')}`] : [])].join(' ');
   return `${opts.title}\n\n${what}\n${siteCtaOf(opts.templateId, opts.cta)?.text ?? ''}\n\n${tags}`;
@@ -1350,6 +1488,50 @@ export function buildGoodsDiscoveryCaption(title: string, target: SiteTarget): s
   ]
     .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
     .join('\n');
+}
+
+/**
+ * 楽天スーパーSALE 推し活商品紹介の Instagram 投稿文案。先頭に PR 表記、開催期間・条件（公式で確認した設定）、紹介した商品の種類、
+ * プロフィールのリンクへの誘導、「すべての商品がセール価格になるわけではない」注記。商品ごとの値引き・価格は書かない
+ */
+export function buildSuperSaleCaption(title: string, target: SiteTarget): string {
+  const ss = target.superSale;
+  const picks = target.goodsPick?.picks ?? [];
+  const tag = target.name.replace(/[\s!！&＆・/]/g, '');
+  const words = superSaleCategoryWords(picks).map((w) => w.text);
+  if (!ss) return '';
+  return [
+    '【PR・アフィリエイト広告を含みます】',
+    '',
+    `${target.name}推し、${ss.name}で何買う？❤️`,
+    '',
+    ss.phase === 'active'
+      ? `${ss.name}開催中！${ss.appeal.lead}で${ss.appeal.prefix}${ss.appeal.number}${ss.appeal.suffix}！`
+      : `${ss.name}は${campaignStartLabel(ss.startsAt)}スタート！${ss.appeal.lead}で${ss.appeal.prefix}${ss.appeal.number}${ss.appeal.suffix}！`,
+    '',
+    `推しサーチなら、${target.name}の${words.join('や')}などをまとめて探せます🔍`,
+    // 商品名の宣伝の【…】・「(特典なし)」は外す（確認できない先着特典等を書かない。動画の表示と同じ）
+    ...picks.map((p) => `・【${p.category}】${superSaleDisplayTitle(p.title)}`),
+    '',
+    'まだ持っていない推しグッズを、この機会にチェックしてみてください！',
+    '',
+    '開催期間：',
+    `${ss.periodLabel}（日本時間）`,
+    '',
+    'プロフィールのリンクから推しサーチへ🔗',
+    '',
+    ...ss.captionNotes,
+    '',
+    [...(tag ? [`#${tag}`] : []), ...ss.hashtags, '#推し活', '#推しサーチ', '#PR'].join(' '),
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+}
+
+/** 投稿文・動画に出す商品名（表示だけ）: 宣伝の【…】・「(特典なし)」を外す（oshi-video-maker の goodsDisplayTitle と同じ） */
+export function superSaleDisplayTitle(title: string): string {
+  const t = title.replace(/【[^】]*】/g, ' ').replace(/[(（]\s*特典なし\s*[)）]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t || title;
 }
 
 /** 「11/19 20:00〜11/25 1:59」（+9時間固定で計算＝実行環境のTZに依存しない） */
