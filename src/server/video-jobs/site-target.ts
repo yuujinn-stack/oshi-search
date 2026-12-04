@@ -443,7 +443,7 @@ export async function resolveSiteJobInput(templateId: string, personName: string
     const c = checkRakutenCampaignState(ss, nowMs);
     if (!c.ok) throw new VideoJobError(c.reason, 400);
     if (lines[1].text !== plan.lines[1].text) throw new VideoJobError(`ポイントの訴求の台本は「${plan.lines[1].text}」のままにしてください（公式で確認した設定・開催状態の文）。`, 400);
-    if (!lines[0].text.includes(target.name) || !lines[0].text.includes(ss.name)) throw new VideoJobError(`冒頭の台本には「${target.name}」と「${ss.name}」を入れてください。`, 400);
+    if (!lines[0].text.includes(target.name)) throw new VideoJobError(`冒頭の台本には「${target.name}」を入れてください。`, 400);
   }
   // ライブDVD・Blu-ray紹介: 冒頭の「ライブ{形式}N選」の N・形式は実際に紹介する商品に合わせる（掲載が変わったら台本を作り直す）
   if (isLiveHistoryTemplateId(templateId)) {

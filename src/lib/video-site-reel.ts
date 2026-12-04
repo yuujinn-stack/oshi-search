@@ -69,6 +69,11 @@ export const SUPERSALE_TEMPLATE_ID = 'oshi-rakuten-supersale-v1' as const;
 export const isSuperSaleTemplateId = (id: unknown): id is typeof SUPERSALE_TEMPLATE_ID => id === SUPERSALE_TEMPLATE_ID;
 export const SUPERSALE_PICK_MIN = 2;
 export const SUPERSALE_PICK_MAX = 3;
+/**
+ * 楽天スーパーSALE の商品画像の扱い（このテンプレートだけ）。'display'＝推しサーチの商品掲載画面に表示された画像を撮影画面の中で表示（切り抜き・文字の重ね・加工なし）。
+ * 2026-12-04 ユーザーの判断で表示（楽天・権利者の許諾は未確認）。表示をやめるときは null にする（撮影で画像を隠し、文字中心の表示に戻る）
+ */
+export const SUPERSALE_IMAGE_RIGHTS: 'display' = 'display';
 export const SUPERSALE_SECTION_TITLE = '楽天市場キャンペーン（楽天スーパーSALE）';
 
 export const isGoodsTemplateId = (id: unknown): id is typeof GOODS_PICK_TEMPLATE_ID | typeof GOODS_DISCOVERY_TEMPLATE_ID | typeof SUPERSALE_TEMPLATE_ID =>
@@ -255,7 +260,7 @@ export function superSaleCta(): SiteCtaText {
     text: 'まだ持ってない推しグッズは、プロフィールのリンクから推しサーチへ！',
     kana: 'まだもってないおしぐっずは、ぷろふぃーるのりんくからおしさーちへ！',
     title: '推し活するなら、\n今がお得！',
-    sub: 'プロフィールのリンクから\n推しサーチへ！',
+    sub: 'プロフィールのリンクから\nチェック！',
   };
 }
 export function liveHistoryCta(formats: LiveFormatsLabel = LIVE_FORMATS_BOTH): SiteCtaText {
@@ -1123,7 +1128,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         break;
       }
       // 文言はすべて開催中に投稿する動画向け（開催前でも同じ台本。開始の前後で変わらない）
-      hook(`${name}推し、${ss.name}開催中！`, `${k(name)}おし、${ss.nameKana}かいさいちゅう！`, ss.badge, `${name}推し\n${ss.name}\n開催中！`);
+      // 冒頭: 「{名前}推し／推しグッズ買うなら／今がチャンス！」＋帯「{イベント}開催中」「12/11 午前1:59まで」
+      hook(`${name}推し、推しグッズ買うなら今がチャンス！`, `${k(name)}おし、おしぐっずかうならいまがちゃんす！`, `${ss.name}開催中\n${ss.badge}`, `${name}推し\n推しグッズ買うなら\n今がチャンス！`);
       const pt = ss.appeal.narration;
       const pl = { text: `今なら${pt.text}`, kana: `いまなら${pt.kana}` };
       drafts.push({ key: 'points', label: ss.appeal.lead, text: pl.text, kana: pl.kana, title: `${ss.appeal.prefix}${ss.appeal.number}${ss.appeal.suffix}`, sub: ss.conditions.join('\n'), note: ss.note });
@@ -1209,7 +1215,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     ? name
     : templateId === 'site_vod_service_search' ? `${target.provider!.name}・${name}` : templateId === 'site_work_cast_search' ? target.work!.title : templateId === 'site_three_person_search' ? (target.persons ?? []).map((p) => p.name).join('・') : name;
   // 歴代ライブ映像紹介の冒頭の文には名前が入っているため、動画タイトルは「{名前}推しの歴代ライブ映像N選」
-  const title = (isSuperSaleTemplateId(templateId) ? `${name}推し、${target.superSale?.name ?? ''}開催中！` : isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
+  const title = (isSuperSaleTemplateId(templateId) ? `${name}推し、推しグッズ買うなら今がチャンス！${target.superSale?.name ?? ''}開催中` : isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
   return { ok: true, segments, lines, title, unresolved: [...unresolved], links: buildSiteLinks(templateId, target), totalSeconds };
 }
 

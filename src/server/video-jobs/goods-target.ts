@@ -23,6 +23,7 @@ import {
   isSuperSaleTemplateId,
   SUPERSALE_PICK_MAX,
   SUPERSALE_PICK_MIN,
+  SUPERSALE_IMAGE_RIGHTS,
   type SiteSelection,
   type SiteTarget,
 } from '@/lib/video-site-reel';
@@ -218,7 +219,11 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
     goods.picks = goods.picks.map((p, i) => (picks[i].member ? { ...p, member: picks[i].member! } : p));
     target.goodsDiscovery = { ...goods, theme: 'pink' };
   }
-  else target.goodsPick = goods;
+  else if (superSale) {
+    // 楽天スーパーSALE だけ: 推しサーチの商品掲載画面の商品画像を表示して撮影する（2026-12-04 ユーザーの判断。楽天・権利者の許諾は未確認のまま運用。
+    // ほかのテンプレートは従来どおり画像を隠す）。画像は撮影画面の中だけで使い、画像のダウンロード・加工はしない（imageUrl は入れない）
+    target.goodsPick = { ...goods, showProductImages: true, picks: goods.picks.map((p) => ({ ...p, imageRights: SUPERSALE_IMAGE_RIGHTS })) };
+  } else target.goodsPick = goods;
   if (campaign) target.superSale = campaign;
   return target;
 }

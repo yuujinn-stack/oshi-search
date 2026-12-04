@@ -66,7 +66,7 @@ export const RAKUTEN_CAMPAIGN_VIDEOS: RakutenCampaignVideoConfig[] = [
       suffix: '倍',
       narration: { text: '買いまわりでポイント最大10倍！', kana: 'かいまわりでぽいんとさいだいじゅうばい！' },
     },
-    conditions: ['要エントリー・購入金額などの条件あり'],
+    conditions: ['要エントリー', '1ショップ税込1,000円以上などの条件あり'],
     note: '※倍率は通常分を含む最大値・獲得上限あり。一部対象外ショップあり',
     captionNotes: [
       '※ポイントアップにはエントリーや1ショップ税込1,000円以上の購入などの条件があります（倍率は通常分を含む最大値・獲得ポイントに上限あり）。',

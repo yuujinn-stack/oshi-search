@@ -40,7 +40,7 @@ describe('楽天スーパーSALE のイベント設定', () => {
     const c = RAKUTEN_CAMPAIGN_VIDEOS.find((x) => x.id === 'rakuten-supersale-2026-12')!;
     expect(c.startsAt).toBe('2026-12-04T20:00:00+09:00');
     expect(c.endsAt).toBe('2026-12-11T01:59:00+09:00');
-    expect(c.conditions).toEqual(['要エントリー・購入金額などの条件あり']);
+    expect(c.conditions).toEqual(['要エントリー', '1ショップ税込1,000円以上などの条件あり']);
   });
   it('開催前でも開催中向け（台本・帯は開始の前後で同じ）。終了後は使わない', () => {
     const before = pickRakutenCampaign(BEFORE)!;
@@ -65,17 +65,18 @@ describe('楽天スーパーSALE のイベント設定', () => {
 });
 
 describe('楽天スーパーSALE の台本', () => {
-  it('開催前に作っても開催中向け: 冒頭「開催中！」・ポイント「今なら」・締め「今がお得！」、条件は同じ画面', () => {
+  it('開催前に作っても開催中向け: 冒頭「今がチャンス！」＋帯「開催中」・ポイント「今なら」・締め「今がお得！」、条件は同じ画面', () => {
     const plan = buildSitePlan({ templateId: SUPERSALE_TEMPLATE_ID, target: target(BEFORE, PICKS), cta: defaultSiteCtaKey(SUPERSALE_TEMPLATE_ID), readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-points', '03-search', '04-first', '05-second', '06-third', '07-cta']);
-    expect(plan.lines[0].text).toBe('Snow Man推し、楽天スーパーSALE開催中！');
-    expect(plan.segments[0].title).toBe('Snow Man推し\n楽天スーパーSALE\n開催中！');
+    expect(plan.lines[0].text).toBe('Snow Man推し、推しグッズ買うなら今がチャンス！');
+    expect(plan.segments[0].title).toBe('Snow Man推し\n推しグッズ買うなら\n今がチャンス！');
+    expect(plan.segments[0].sub).toBe('楽天スーパーSALE開催中\n12/11 午前1:59まで');
     expect(plan.lines[1].text).toBe('今なら買いまわりでポイント最大10倍！');
-    expect(plan.segments[1].sub).toBe('要エントリー・購入金額などの条件あり');
+    expect(plan.segments[1].sub).toBe('要エントリー\n1ショップ税込1,000円以上などの条件あり');
     expect(plan.segments[6].title).toBe('推し活するなら、\n今がお得！');
-    expect(plan.segments[6].sub).toBe('プロフィールのリンクから\n推しサーチへ！');
+    expect(plan.segments[6].sub).toBe('プロフィールのリンクから\nチェック！');
     expect(plan.unresolved).toEqual([]);
     expect(plan.totalSeconds).toBeLessThanOrEqual(siteMaxSecondsFor(SUPERSALE_TEMPLATE_ID));
     for (const l of plan.lines) expect(l.kana).not.toMatch(/[A-Za-z0-9一-龥]/);
