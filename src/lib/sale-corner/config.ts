@@ -95,6 +95,10 @@ export const SALE_CORNERS: SaleCornerConfig[] = [
     theme: { background: '#8A0E16', accent: '#E3B341', onAccent: '#3A0306', text: '#FFFFFF' },
     categoriesNote: '写真集・CD・ライブDVD・Blu-rayなど、推しの商品を推しサーチで探せます',
     officialCtaLabel: '楽天スーパーSALE会場・エントリー',
+    // 楽天アフィリエイトで発行したページ用リンク（2026-12-04 ユーザー提供。遷移先 pc は officialUrl と同じ）。
+    // トップの会場ボタンと、人物・グループページの楽天キャンペーン案内（管理画面の同じ公式URLのイベント）の両方に使う
+    affiliateUrl:
+      'https://hb.afl.rakuten.co.jp/hgc/3cf44562.3011b864.3cf44563.85236c62/?pc=https%3A%2F%2Fevent.rakuten.co.jp%2Fcampaign%2Fsupersale%2F&link_type=hybrid_url&ut=eyJwYWdlIjoidXJsIiwidHlwZSI6Imh5YnJpZF91cmwiLCJjb2wiOjF9',
     showCountdown: true,
   },
 ];

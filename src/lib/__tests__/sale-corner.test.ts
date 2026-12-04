@@ -162,6 +162,7 @@ describe('サーバー描画（最初の HTML はサーバーで決めた状態�
 });
 
 // ── 楽天スーパーSALE（2026年12月）────────────────────────────────────────────
+const SS_AFF = 'https://hb.afl.rakuten.co.jp/hgc/3cf44562.3011b864.3cf44563.85236c62/?pc=https%3A%2F%2Fevent.rakuten.co.jp%2Fcampaign%2Fsupersale%2F&link_type=hybrid_url&ut=eyJwYWdlIjoidXJsIiwidHlwZSI6Imh5YnJpZF91cmwiLCJjb2wiOjF9';
 const ss = toSaleCorner(SALE_CORNERS.find((c) => c.id === 'rakuten-supersale-2026-12')!)!;
 
 describe('楽天スーパーSALE（2026-12）の設定', () => {
@@ -179,9 +180,10 @@ describe('楽天スーパーSALE（2026-12）の設定', () => {
     expect(ss.officialCtaLabel).toBe('楽天スーパーSALE会場・エントリー');
     expect(ss.theme).toEqual({ background: '#8A0E16', accent: '#E3B341', onAccent: '#3A0306', text: '#FFFFFF' });
     expect(ss.showCountdown).toBe(true);
-    // アフィリエイトのページ用リンクは未設定 → 公式URL
-    expect(ss.outboundUrl).toBe(ss.officialUrl);
-    expect(ss.outboundLinkType).toBe('official');
+    // 楽天アフィリエイトで発行したページ用リンク（遷移先は公式URL）
+    expect(ss.outboundUrl).toBe(SS_AFF);
+    expect(ss.outboundLinkType).toBe('affiliate');
+    expect(new URL(ss.outboundUrl).searchParams.get('pc')).toBe(ss.officialUrl);
   });
 
   it('対象グループ（指示の優先候補・重複なし）', () => {
@@ -191,7 +193,8 @@ describe('楽天スーパーSALE（2026-12）の設定', () => {
   });
 
   it('割引率・値下げ額・ポイント倍率を書かない', () => {
-    const text = JSON.stringify(SALE_CORNERS.find((c) => c.id === ss.id));
+    const { affiliateUrl: _aff, ...rest } = SALE_CORNERS.find((c) => c.id === ss.id)!;
+    const text = JSON.stringify(rest);
     for (const ng of ['%', '％', '倍', '円引', '値下げ', '割引', 'セール価格', '対象商品']) expect(text).not.toContain(ng);
     expect(ss.conditionsNote).toContain('エントリー');
   });
@@ -201,6 +204,7 @@ describe('楽天スーパーSALE（2026-12）の設定', () => {
     expect(bf.officialCtaLabel).toBe('楽天市場の公式セール会場へ');
     expect(bf.categoriesNote).toBeNull();
     expect(bf.showCountdown).toBe(false);
+    expect(bf.outboundLinkType).toBe('official');
   });
 });
 
@@ -276,7 +280,7 @@ describe('楽天スーパーSALE の GA4（sale_id でブラックフライデ�
     }]);
     expect(saleCornerOfficialClickEvent(ss, 'active')).toEqual(['rakuten_campaign_click', {
       sale_id: 'rakuten-supersale-2026-12', campaign_status: 'active', campaign_kind: 'market_kaimawari',
-      link_type: 'official', placement: 'home_sale_corner',
+      link_type: 'affiliate', placement: 'home_sale_corner',
     }]);
   });
 });
@@ -290,14 +294,15 @@ describe('楽天スーパーSALE のサーバー描画', () => {
   it('見出し・取扱カテゴリ・期間・会場ボタン・注意書き', () => {
     for (const t of ['楽天スーパーSALE開催中', '推しグッズをお得に探そう！', '写真集・CD・ライブDVD・Blu-ray', '12/4 20:00〜12/11 1:59',
       '楽天スーパーSALE会場・エントリー', 'セール対象とは限りません', '価格・在庫・ポイント・対象条件']) expect(html).toContain(t);
-    expect(html).toContain('href="https://event.rakuten.co.jp/campaign/supersale/" target="_blank" rel="noopener noreferrer"');
+    expect(html).toContain(`href="${SS_AFF.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer sponsored"`);
+    expect(html).toContain('>PR<');
     expect(html).toContain('#8A0E16');
   });
   it('カウントダウンはサーバーの HTML に含めない（ハイドレーションの不一致を防ぐ）', () => {
     expect(html).not.toContain('終了まで');
   });
-  it('楽天の商品リンク・画像は無し、新しいタブは公式会場だけ', () => {
-    expect(html).not.toContain('hb.afl.rakuten.co.jp');
+  it('楽天の商品リンク・画像は無し、新しいタブ・アフィリエイトリンクは会場ボタンだけ', () => {
+    expect(html.match(/hb\.afl\.rakuten\.co\.jp/g)).toHaveLength(1);
     expect(html).not.toContain('<img');
     expect(html.match(/target="_blank"/g)).toHaveLength(1);
     for (const href of ['/oshi-shopping', '/groups/sixtones', '/groups/sixtones/live', '/groups/naniwa']) expect(html).toContain(`href="${href}"`);

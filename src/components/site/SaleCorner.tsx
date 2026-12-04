@@ -225,7 +225,13 @@ export default function SaleCorner({ corner, links, initialPhase, className, sty
         }}
       >
         <span style={{ minWidth: 0 }}>
-          <span style={{ display: 'block', fontSize: 15, fontWeight: 900 }}>{corner.officialCtaLabel}</span>
+          <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 900 }}>
+            {/* 楽天アフィリエイトのリンクのときは PR を表示する */}
+            {corner.outboundLinkType === 'affiliate' && (
+              <span style={{ fontSize: 10, fontWeight: 800, lineHeight: 1.4, padding: '0 5px', border: `1px solid ${ON_ACCENT}`, borderRadius: 2 }}>PR</span>
+            )}
+            <span>{corner.officialCtaLabel}</span>
+          </span>
           <span style={{ display: 'block', fontSize: 11, fontWeight: 600, opacity: 0.85, wordBreak: 'break-all' }}>
             楽天のページ（{hostOf(corner.officialUrl)}）が新しいタブで開きます
           </span>

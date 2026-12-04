@@ -55,13 +55,17 @@ describe('人物・グループページに出すキャンペーン', () => {
 });
 
 describe('アフィリエイトリンクの照合（特設コーナー設定の affiliateUrl）', () => {
+  it('実際の設定: スーパーSALE は発行済みのリンクを使う', () => {
+    expect(saleAffiliateFor(OFFICIAL, SALE_CORNERS, NOW)).toEqual({ url: ssConfig.affiliateUrl, saleId: 'rakuten-supersale-2026-12' });
+    expect(saleAffiliateFor(OFFICIAL, SALE_CORNERS, jst('2026-12-11T02:00:00'))).toBeNull();
+  });
   it('公式URLが同じ・期間内・有効なリンクだけ', () => {
     expect(saleAffiliateFor(OFFICIAL, withAff, NOW)).toEqual({ url: PAGE_AFF, saleId: 'rakuten-supersale-2026-12' });
     expect(saleAffiliateFor('https://event.rakuten.co.jp/campaign/supersale', withAff, NOW)?.url).toBe(PAGE_AFF); // 末尾の / の違い
     expect(saleAffiliateFor('https://event.rakuten.co.jp/campaign/point-up/marathon/', withAff, NOW)).toBeNull();
     expect(saleAffiliateFor(OFFICIAL, withAff, jst('2026-12-11T02:00:00'))).toBeNull();
     expect(saleAffiliateFor(OFFICIAL, [{ ...ssConfig, affiliateUrl: 'https://example.com/' }], NOW)).toBeNull();
-    expect(saleAffiliateFor(OFFICIAL, [ssConfig.affiliateUrl ? { ...ssConfig, affiliateUrl: undefined } : ssConfig], NOW)).toBeNull();
+    expect(saleAffiliateFor(OFFICIAL, [{ ...ssConfig, affiliateUrl: undefined }], NOW)).toBeNull();
   });
 });
 

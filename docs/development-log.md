@@ -7020,3 +7020,11 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 1ページに同じイベントは1回だけ（ライブ映像特集の「楽天のイベント情報」からは外す。books_media は従来どおり特集の枠に出る）。/groups/[slug]/live の一覧ページは変更なし
 - アフィリエイトのページ用リンクは楽天アフィリエイトで発行したものを `SALE_CORNERS[].affiliateUrl` に貼るだけ（トップの会場ボタンと人物・グループページの案内の両方が切り替わる）。2026-12-04 時点では受け取った URL が公式ページ（https://event.rakuten.co.jp/campaign/supersale/）でアフィリエイトリンクではなかったため未設定（公式URL／エントリーURLで表示）
 - 管理画面の日時は分単位のため、スーパーSALE の終了 01:59 は 01:59:00 で非表示になる（トップの特設コーナーは 01:59:59 まで）
+
+### Task 214 追記：楽天スーパーSALE の会場ボタンを楽天アフィリエイトのリンクに（2026-12-04）
+- `src/lib/sale-corner/config.ts`: `rakuten-supersale-2026-12` に、楽天アフィリエイトで発行したページ用リンク（ユーザー提供・遷移先 pc は公式URL）を `affiliateUrl` として設定。形式の確認（`isRakutenPageAffiliateUrl`）を通ることを確認
+- 適用先: トップの会場ボタン（`outboundUrl`）と、人物・グループページの案内（管理画面のイベント id 7・公式URLが同じ → `saleAffiliateFor`）。どちらも rel に sponsored
+- `src/components/site/SaleCorner.tsx`: 会場ボタンがアフィリエイトのときだけ PR を表示（人物・グループページの案内は Task 214 で対応済み）
+- GA4: 既存の `rakuten_campaign_click` のまま `link_type=affiliate`・`sale_id`
+- 確認方法: アフィリエイトリンクへのテストクリックはしない（ブラウザで hb.afl へのリクエストを遮断し、クリックは遷移を取り消して計測だけ確認。hb.afl へのリクエスト0件）
+- 終了後（12/11 2:00 以降）はトップ・人物・グループページとも自動で非表示。次回は同じ項目に新しいリンクを貼るだけ
