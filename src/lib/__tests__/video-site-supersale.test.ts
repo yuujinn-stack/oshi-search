@@ -8,6 +8,8 @@ import {
   pickRakutenCampaign,
 } from '@/lib/sale-video/rakuten-campaign';
 import {
+  GOODS_PICK_LAYOUT,
+  LIVE_HISTORY_LAYOUT,
   SUPERSALE_TEMPLATE_ID,
   allocateSiteSlots,
   buildSitePlan,
@@ -124,6 +126,15 @@ describe('楽天スーパーSALE の台本', () => {
     const slots = allocateSiteSlots(plan.segments, plan.lines, SUPERSALE_TEMPLATE_ID);
     expect(Math.min(...slots.slice(3, 6))).toBeGreaterThanOrEqual(2.9);
     expect(slots[6]).toBeGreaterThanOrEqual(3.8);
+  });
+});
+
+describe('商品紹介（A案・B案・楽天スーパーSALE）のレイアウト', () => {
+  it('D案の実画面型（screen）とは別の設定で、Worker が受け付ける fullscreen / card だけ', () => {
+    // 2026-12-05: D案の LIVE_HISTORY_LAYOUT を screen にしたとき商品紹介も同じ値を使っていて、Worker が「レイアウトの指定が不正です」で止めた
+    expect(LIVE_HISTORY_LAYOUT).toBe('screen');
+    expect(GOODS_PICK_LAYOUT).toBe('fullscreen');
+    expect(['fullscreen', 'card']).toContain(GOODS_PICK_LAYOUT);
   });
 });
 

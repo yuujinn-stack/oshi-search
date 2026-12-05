@@ -123,6 +123,13 @@ export const LIVE_HISTORY_SCREEN_IMAGE_RIGHTS: Exclude<LiveImageRights, 'unverif
 export type LiveHistoryLayout = 'screen' | 'fullscreen' | 'card';
 export const LIVE_HISTORY_LAYOUT: LiveHistoryLayout = 'screen';
 /**
+ * 推しグッズ紹介（A案 推しグッズ5選・B案 推しグッズ発見3選・楽天スーパーSALE）のレイアウト。D案の LIVE_HISTORY_LAYOUT とは別に持つ
+ * （2026-12-05: D案を実画面型 screen にしたとき共通の値を使っていたため、商品紹介にも screen が入り Worker が「レイアウトの指定が不正です」で止めた）。
+ * 商品紹介に実画面型は無い（Worker の parseGoodsPick は fullscreen / card だけ受け付ける）ので、型でも screen を入れられないようにする
+ */
+export type GoodsPickLayout = 'fullscreen' | 'card';
+export const GOODS_PICK_LAYOUT: GoodsPickLayout = 'fullscreen';
+/**
  * 動画のカードに価格を出すか（初期値 false。将来 true にすると、取得日時が分かり古くない価格だけをカードに出す）。
  * false の間は入力に価格を入れず、Worker は撮影時に価格を隠す
  */
@@ -439,8 +446,8 @@ export interface SiteGoodsPick {
   showPrice: boolean;
   /** 動画の全編に出す PR 表記（D案と同じ） */
   prLabel: string;
-  /** レイアウト（D案と同じ全画面型。画像が無い商品は全画面型の代替デザイン） */
-  layout: LiveHistoryLayout;
+  /** レイアウト（GOODS_PICK_LAYOUT。全画面型。画像が無い商品は全画面型の代替デザイン。D案の実画面型 screen は使わない） */
+  layout: GoodsPickLayout;
   /** 配色（省略時は A案のラベンダー系。推しグッズ発見3選は 'pink'＝淡いピンク系） */
   theme?: 'pink';
 }

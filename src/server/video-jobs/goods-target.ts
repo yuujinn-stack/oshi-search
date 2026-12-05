@@ -13,7 +13,7 @@ import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MIN, autoPickGood
 import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/discovery';
 import { GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
 import {
-  LIVE_HISTORY_LAYOUT,
+  GOODS_PICK_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
@@ -211,9 +211,9 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
     showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
     showPrice: LIVE_HISTORY_SHOW_PRICE,
     prLabel: LIVE_HISTORY_PR_LABEL,
-    layout: LIVE_HISTORY_LAYOUT,
+    layout: GOODS_PICK_LAYOUT,
   };
-  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記・レイアウトの設定は A案・D案と共通。
+  // B案は配色だけ別（淡いピンク系）。画像の利用許諾・価格・PR 表記は A案・D案と共通。レイアウトは商品紹介専用の GOODS_PICK_LAYOUT（D案の実画面型とは別）。
   // メンバー個人の商品はメンバー名を付ける（台本の読み上げで使う。Worker は読まない）
   if (discovery) {
     goods.picks = goods.picks.map((p, i) => (picks[i].member ? { ...p, member: picks[i].member! } : p));
