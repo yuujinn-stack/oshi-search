@@ -100,6 +100,14 @@ export type LiveImageRights = 'unverified' | 'display' | 'edit';
  */
 export const LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS: LiveImageRights = 'unverified';
 /**
+ * ライブDVD・Blu-ray紹介の実画面型（layout=screen）だけの商品画像の扱い。'display'＝推しサーチの過去のライブ映像の一覧ページで、
+ * 紹介する公演のカードに表示されているジャケット画像を、撮影画面の中でそのまま表示する（切り抜き・引き伸ばし・文字の重ね・加工なし）。
+ * 2026-12-05 ユーザーの判断（今回対象の商品ジャケット画像は SNS 動画への利用許諾があるものとして表示）。
+ * 対象は紹介する公演のカードの画像だけ（冒頭の検索演出・締めの画面・ほかの公演・ほかのテンプレートの画像は従来どおり隠す）。
+ * 画像のダウンロード・加工はしない（imageUrl は入れない）。表示をやめるときは null にする（撮影で画像を隠した従来の表示に戻る）
+ */
+export const LIVE_HISTORY_SCREEN_IMAGE_RIGHTS: Exclude<LiveImageRights, 'unverified'> | null = 'display';
+/**
  * 動画のレイアウト（商品画像の有無とは別の設定）。
  * screen = 実画面型（標準・2026-12-05〜。推しサーチの実際の公開ページのスクリーンショットが主役: 冒頭の問いかけ → トップページの検索 →
  *          ライブ特集ページ → 公演ごとの商品カード。商品画像は利用許諾のあるものだけ・価格は撮影時に隠す）／

@@ -303,6 +303,13 @@ describe('商品画像（使う設定のときだけ）', () => {
     expect(LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS).toBe('unverified');
     expect(pickLiveHistory([P('a', 'LIVE', '2019-05-01')])[0].imageUrl).toBeUndefined();
   });
+  it('実画面型だけ: 公開ページの商品カードのジャケット画像を撮影画面の中で表示（2026-12-05。画像のダウンロード・加工はしない）。A案・B案の共通設定は変えない', async () => {
+    const { LIVE_HISTORY_SCREEN_IMAGE_RIGHTS } = await import('../video-site-reel');
+    expect(LIVE_HISTORY_SCREEN_IMAGE_RIGHTS).toBe('display');
+    // A案・B案が使う共通の設定は従来どおり（画像を使わない）
+    expect(LIVE_HISTORY_SHOW_PRODUCT_IMAGES).toBe(false);
+    expect(LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS).toBe('unverified');
+  });
 });
 
 describe('画像の利用許諾の区分', () => {

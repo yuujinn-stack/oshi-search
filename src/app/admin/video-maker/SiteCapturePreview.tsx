@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 // ライブDVD・Blu-ray紹介（実画面型・2026-12-05）: 推しサーチの公開ページのスクリーンショットの取得（管理画面の台本の確認用）。
 // 「スクリーンショットの取得だけのジョブ」（template_input.capturePreview）を作り、Worker（自宅Mac）が公開ページを撮影して画像をアップロードする。
-// 動画は作らない。撮影の仕組み・条件（価格を隠す・利用許諾の無い画像を隠す・要素の範囲だけ）は動画の生成と同じ。
+// 動画は作らない。撮影の仕組み・条件（価格を隠す・許諾のある商品カードのジャケット画像だけ表示・要素の範囲だけ）は動画の生成と同じ。
 // Vercel の本番環境ではブラウザの撮影をしない（ブラウザの実行環境が無く、追加の費用がかかるため）。
 
 export type CaptureShot = { url: string; group: 'search' | 'performance'; label: string; sourceUrl: string | null; width: number | null; height: number | null };
@@ -160,7 +160,7 @@ export function SiteCapturePanel({
         )}
       </div>
       <p className="text-gray-500">
-        自宅の Worker（Mac）がスマートフォン表示で撮影します（価格は隠す・利用許諾の無い商品画像は隠す・要素の範囲だけ）。動画の生成でも同じ条件で撮り直します。手動のアップロードは不要です。
+        自宅の Worker（Mac）がスマートフォン表示で撮影します（価格は隠す・紹介する公演の商品カードのジャケット画像は表示のまま・それ以外の画像は隠す・要素の範囲だけ）。動画の生成でも同じ条件で撮り直します。手動のアップロードは不要です。
       </p>
       {error && <p className="text-red-600">取得を依頼できませんでした: {error}</p>}
       {job?.status === 'failed' && (

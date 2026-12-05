@@ -31,6 +31,7 @@ import {
   LIVE_HISTORY_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
+  LIVE_HISTORY_SCREEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   isGoodsPickTemplateId,
@@ -381,11 +382,14 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     list.map((x) => toPick(x.e, x.items)),
     (p) => itemsOf(p.id).some((i) => statusOf(i) === 'available'),
   );
+  // 実画面型だけ: 紹介する公演のカードのジャケット画像を撮影画面の中で表示する（LIVE_HISTORY_SCREEN_IMAGE_RIGHTS。imageUrl は入れない＝ダウンロード・加工しない）
+  const screenImageRights = LIVE_HISTORY_LAYOUT === 'screen' ? LIVE_HISTORY_SCREEN_IMAGE_RIGHTS : null;
   const picks: LiveHistoryPick[] = chosen.map((p) => {
     const items = itemsOf(p.id);
     const allAvailable = items.length > 0 && items.every((i) => statusOf(i) === 'available');
     return {
       ...p,
+      ...(screenImageRights && !p.imageRights ? { imageRights: screenImageRights } : {}),
       purchaseStatus: allAvailable ? 'available' : 'unconfirmed',
       // 楽天で販売状況を確認した日時（すべて購入できると確認できた公演だけ。販売形態のうち最も古いもの＝確認期限の判定が甘くならないように）
       ...(allAvailable ? { purchaseCheckedAt: items.map((i) => results.get(keyOfItem(i))!.checkedAt).sort()[0] } : {}),
@@ -401,7 +405,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     );
   }
   target.live = { groupName: corner.groupName, listPath: corner.listPath, performances: corner.entries.length };
-  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT };
+  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES || !!screenImageRights, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT };
   return target;
 }
 

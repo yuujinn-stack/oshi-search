@@ -7047,3 +7047,11 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - ブラウザの撮影は Vercel の本番環境では行わない（関数にブラウザが無く、追加すると依存関係・関数サイズ・CPU課金が増えるため）。撮影は既存の自宅 Mac の Worker（Playwright）が行う（追加費用なし）。
 - 撮影では価格を隠し、利用許諾の無い商品画像を隠す（楽天の画像サーバーへの通信も遮断）。撮影の前後で見えていないことを確かめ、見えていれば中止。公開ページのデザインは変えない（撮影時のブラウザの中だけ）。
 - 反映は Worker を先に（実画面型のレイアウト・`capturePreview` の対応）。Worker が対応を報告するまでスクリーンショットの取得は作れない。
+
+### 追記: D案の実画面型で公演の商品カードのジャケット画像を表示（2026-12-05）
+- 目的: 今回対象の商品ジャケット画像は SNS 動画への利用許諾があるものとして（ユーザーの判断）、公開ページに表示されているジャケット画像を含めて商品カードを撮影し、動画で大きく見せる。
+- `src/lib/video-site-reel.ts`: `LIVE_HISTORY_SCREEN_IMAGE_RIGHTS = 'display'`（D案の実画面型だけ。表示をやめるときは null）。A案・B案と共通の `LIVE_HISTORY_SHOW_PRODUCT_IMAGES`（false）・`LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS`（unverified）は変えない。
+- `src/server/video-jobs/site-target.ts`: 実画面型のとき、紹介する公演に `imageRights: 'display'`・`showProductImages: true` を付ける。`imageUrl` は入れない（画像のダウンロード・加工はしない。撮影画面の中で公開ページの表示のまま使う）。
+- `SiteReelPicker.tsx`・`SiteCapturePreview.tsx`: 説明文を変更。
+- Worker（oshi-video-maker）: 公演の商品カードの撮影だけ画像を表示（読み込みの完了を待つ・カードの枠ぴったりに撮影）。冒頭の検索演出・締めの画面（一覧ページの撮影）・ほかの公演の画像は従来どおり隠す。動画ではカードを枠の幅いっぱいに表示し、縦に長いカードは前半ジャケット・公演名の位置で止めてから販売形態へ送る。
+- 価格は引き続き非表示。楽天APIの追加呼び出しなし。撮影の使い回しは無い（取得・動画の生成のたびに撮り直す）。
