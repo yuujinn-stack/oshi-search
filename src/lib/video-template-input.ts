@@ -170,6 +170,11 @@ export interface OshiSiteTemplateInput {
   resolvedAt?: string;
   /** CapCut 音声付きのジョブだけ（対象・区間・台本は元のジョブから付け直す） */
   audio?: OshiSonkamoAudio;
+  /**
+   * スクリーンショットの取得だけのジョブ（ライブDVD・Blu-ray紹介の実画面型・2026-12-05）。Worker が推しサーチの公開ページを撮影して
+   * 画像をアップロードするだけ（動画は作らない）。管理画面の台本の確認用（撮影元のURL・プレビュー・失敗の原因・再取得）
+   */
+  capturePreview?: true;
 }
 
 export interface OshiMediaTemplateInput {
@@ -462,7 +467,10 @@ export function parseOshiSiteInput(raw: unknown): OshiSiteTemplateInput {
     return { id, text, kana };
   });
   const productManifest = parseSiteProductManifest(obj.productManifest);
-  return { version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection, cta: { key: ctaKey }, lines, ...(productManifest ? { productManifest } : {}), ...(audio ? { audio } : {}) };
+  if (obj.capturePreview !== undefined && obj.capturePreview !== true && obj.capturePreview !== false) throw new TemplateInputError('スクリーンショットの取得の指定が不正です。');
+  const capturePreview = obj.capturePreview === true;
+  if (capturePreview && audio) throw new TemplateInputError('スクリーンショットの取得だけのジョブに音声は付けられません。');
+  return { version: 1, templateCategory: SITE_TEMPLATE_CATEGORY, siteSelection, cta: { key: ctaKey }, lines, ...(productManifest ? { productManifest } : {}), ...(audio ? { audio } : {}), ...(capturePreview ? { capturePreview: true as const } : {}) };
 }
 
 /** 紹介する商品の確定情報（任意。形が不正なら拒否） */

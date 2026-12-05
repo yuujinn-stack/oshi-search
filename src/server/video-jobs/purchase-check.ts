@@ -1,6 +1,7 @@
 import 'server-only';
 import { getAllStoredProductsOrThrow, getStoredCategoryRow, productIdentityKey } from '@/lib/product-store';
 import {
+  liveIntroducible,
   NO_KEY_PREFIX,
   PURCHASE_STATUS_LABEL,
   newerStock,
@@ -93,20 +94,39 @@ export function recheckSiteTargetPurchase(templateId: string, target: SiteTarget
     : (goods?.picks ?? []).map((p) => ({ label: p.title, key: purchaseKeyOf(p.url, p.id), pickId: p.id }));
   if (rows.length === 0) throw new VideoJobError('紹介する商品の情報がありません（台本を生成し直してください）。', 400);
   const res = checkPurchasable(rows.map((r) => r.key), stock, { nowMs, maxAgeDays: opts.maxAgeDays });
-  const bad = rows.filter((r) => res.get(r.key)?.status !== 'available');
+  // D案（過去のライブ映像を発掘・紹介する動画）: 在庫切れ・販売終了等と確認できた販売形態があるときだけ止める（未確認・期限切れは止めない。
+  // 購入できるとは扱わない＝purchaseStatus は unconfirmed）。A案・B案は従来どおり、すべて購入できると確認できなければ止める
+  const statusOf = (key: string) => res.get(key)?.status ?? 'unconfirmed';
+  const bad = rows.filter((r) => (live ? !liveIntroducible(statusOf(r.key)) : statusOf(r.key) !== 'available'));
   if (bad.length > 0) {
     const why = bad.map((r) => {
-      const st = res.get(r.key)?.status ?? 'unconfirmed';
+      const st = statusOf(r.key);
       return `「${r.label.slice(0, 50)}」（${st === 'available' ? '' : PURCHASE_STATUS_LABEL[st]}）`;
     });
     throw new VideoJobError(
-      `音声付きの動画を作る前の最終確認で、いま購入できると確認できない商品がありました: ${why.join('・')}。別の商品には差し替えずに止めました。台本を生成し直して、新しい台本で音声を作り直してください。`,
+      live
+        ? `音声付きの動画を作る前の最終確認で、在庫切れ・販売終了などと確認された商品がありました: ${why.join('・')}。別の商品には差し替えずに止めました。台本を生成し直して、新しい台本で音声を作り直してください。`
+        : `音声付きの動画を作る前の最終確認で、いま購入できると確認できない商品がありました: ${why.join('・')}。別の商品には差し替えずに止めました。台本を生成し直して、新しい台本で音声を作り直してください。`,
       400,
     );
   }
   const checkedOf = (pickId: string) => rows.filter((r) => r.pickId === pickId).map((r) => res.get(r.key)!.checkedAt).sort()[0];
   const at = new Date(nowMs).toISOString();
-  if (live && target.liveHistory) return { ...target, liveHistory: { ...target.liveHistory, picks: target.liveHistory.picks.map((p) => ({ ...p, purchaseCheckedAt: checkedOf(p.id), purchaseRecheckedAt: at })) } };
+  if (live && target.liveHistory) {
+    return {
+      ...target,
+      liveHistory: {
+        ...target.liveHistory,
+        picks: target.liveHistory.picks.map((p) => {
+          // 公演の販売形態すべてが購入できると確認できたときだけ確認日時を付ける（未確認を含む公演は unconfirmed・確認日時なし）
+          const allAvailable = rows.filter((r) => r.pickId === p.id).every((r) => statusOf(r.key) === 'available');
+          const rest = { ...p };
+          delete rest.purchaseCheckedAt;
+          return { ...rest, purchaseStatus: allAvailable ? ('available' as const) : ('unconfirmed' as const), ...(allAvailable ? { purchaseCheckedAt: checkedOf(p.id) } : {}), purchaseRecheckedAt: at };
+        }),
+      },
+    };
+  }
   if (target.goodsDiscovery) return { ...target, goodsDiscovery: { ...target.goodsDiscovery, picks: target.goodsDiscovery.picks.map((p) => ({ ...p, purchaseCheckedAt: checkedOf(p.id), purchaseRecheckedAt: at })) } };
   if (target.goodsPick) return { ...target, goodsPick: { ...target.goodsPick, picks: target.goodsPick.picks.map((p) => ({ ...p, purchaseCheckedAt: checkedOf(p.id), purchaseRecheckedAt: at })) } };
   return target;

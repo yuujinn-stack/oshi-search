@@ -177,6 +177,8 @@ export async function POST(req: NextRequest) {
         ...(parseMediaScriptReport(t.mediaScript)?.templateId === t.templateId ? { mediaScript: parseMediaScriptReport(t.mediaScript)! } : {}),
         // SNS別CTA（TikTok 版など CTA の差し替え）に対応するナレーション方式（形が違えば保存しない＝未対応として扱う）
         ...(parseSnsCtaCapability(t.snsCta) ? { snsCta: parseSnsCtaCapability(t.snsCta)! } : {}),
+        // スクリーンショットの取得だけのジョブに対応（ライブDVD・Blu-ray紹介の実画面型。報告した Worker だけ）
+        ...(t.capturePreview === true ? { capturePreview: true } : {}),
       }));
     const persons = (Array.isArray(body.persons) ? body.persons : [])
       .filter((p): p is string => typeof p === 'string')

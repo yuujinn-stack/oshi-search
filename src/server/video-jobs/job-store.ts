@@ -64,6 +64,8 @@ export interface WorkerTemplateInfo {
   mediaScript?: MediaScriptReport;
   /** SNS別CTA（TikTok 版など CTA の差し替え）に対応するナレーション方式。報告の無い古い Worker は未対応（Instagram 版だけ） */
   snsCta?: SnsCtaCapability;
+  /** スクリーンショットの取得だけのジョブ（template_input.capturePreview）に対応する（ライブDVD・Blu-ray紹介の実画面型）。報告の無い Worker では作らない */
+  capturePreview?: boolean;
 }
 
 export interface WorkerInfo {
@@ -394,6 +396,12 @@ export async function createVideoJobs(input: {
       throw new VideoJobError('音声付きの動画は、完了した音声なし動画に CapCut の WAV・SRT を付けて作ってください。', 400);
     }
     if (input.narrationMode !== 'capcut' && templateInput.audio) throw new VideoJobError('CapCut 音声を付けたジョブは CapCut 方式だけで作れます。', 400);
+    // スクリーンショットの取得だけのジョブ: 対応を報告した Worker・ライブDVD・Blu-ray紹介・音声なしだけ（動画は作らない）
+    if (templateInput.capturePreview) {
+      if (!template.capturePreview) throw new VideoJobError('動画生成Workerがスクリーンショットの取得に対応していません（Worker を更新してください）。', 409);
+      if (template.templateId !== 'site_live_history') throw new VideoJobError('スクリーンショットの取得はライブDVD・Blu-ray紹介だけです。', 400);
+      if (input.narrationMode !== 'none') throw new VideoJobError('スクリーンショットの取得は音声なしで依頼してください。', 400);
+    }
     const { resolveSiteJobInput, applySiteAudioSource } = await import('./site-target');
     templateInput = templateInput.audio
       ? await applySiteAudioSource(template.templateId, input.personNames[0], templateInput)

@@ -7028,3 +7028,22 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - GA4: 既存の `rakuten_campaign_click` のまま `link_type=affiliate`・`sale_id`
 - 確認方法: アフィリエイトリンクへのテストクリックはしない（ブラウザで hb.afl へのリクエストを遮断し、クリックは遷移を取り消して計測だけ確認。hb.afl へのリクエスト0件）
 - 終了後（12/11 2:00 以降）はトップ・人物・グループページとも自動で非表示。次回は同じ項目に新しいリンクを貼るだけ
+## ライブDVD・Blu-ray紹介（D案）: 推しサーチの公開ページの実画面が主役の動画・未確認の商品も紹介・管理画面のスクリーンショット確認（2026-12-05）
+
+### 目的
+楽天の商品画像を個別に使わず、推しサーチの実際の公開ページ（トップページの検索 → 対象のページ → ライブ特集 → 公演ごとの商品カード）を自動で撮影して、商品紹介とサイトの使い方の紹介を同時に行う。販売状況が未確認でも過去のライブ映像を紹介できるようにする（M!LK は全商品が未確認で作れなかった）。
+
+### 変更したファイル
+- `src/lib/goods-pick/purchase.ts`: D案の販売状況の扱い（`LIVE_EXCLUDED_PURCHASE_STATUSES`・`liveIntroducible`）。在庫切れ・販売終了・リンク切れ・商品情報の不一致・取り寄せ・予約と確認できたものだけ外し、未確認・期限切れは紹介する（購入できるとは扱わない）。
+- `src/server/video-jobs/site-target.ts`: D案の公演の選定を上の扱いに変更。購入できると確認できた公演を優先し（`pickLiveHistoryPreferring`）、選んだ公演は発売日の古い順。公演ごとに `purchaseStatus`（available/unconfirmed）を付け、確認日時はすべて購入できると確認できた公演だけ。販売状況の DB の値は変えない・楽天APIは呼ばない。スクリーンショットの取得だけのジョブには音声を付けない。
+- `src/server/video-jobs/purchase-check.ts`: 音声付きの生成前の最終確認（D案）は、在庫切れ・販売終了等と確認できたときだけ止める（A案・B案は従来どおり購入できると確認できなければ止める）。
+- `src/lib/video-site-reel.ts`: `LIVE_HISTORY_LAYOUT = 'screen'`（実画面型。`fullscreen` に戻すと従来の冒頭・長さに戻る）。冒頭は「{名前}を最近好きになった人、過去のライブもチェックしてる？推しサーチで探した、ライブ{形式}N選！」（上限32秒の1秒手前を超えるときは「推しサーチで探した、」を外す）。区間の長さ `LIVE_HISTORY_SCREEN_TIMING`（冒頭6〜8.5秒・1公演5〜7秒・締め3秒以上）、目安22〜31秒・上限32秒のまま。
+- `src/lib/video-template-input.ts`・`src/server/video-jobs/job-store.ts`・`src/app/api/worker/heartbeat/route.ts`: スクリーンショットの取得だけのジョブ（`template_input.capturePreview`）。対応を報告した Worker・D案・音声なしだけ。
+- `src/app/api/worker/video-jobs/[id]/upload-token/route.ts`（kind=shot・PNG 15MBまで・このジョブ専用のパス）・`[id]/capture-complete/route.ts`（新規。画像は Blob を head で確かめたものだけ・撮影元URLは oshi-search.jp だけ保存）。
+- `src/app/admin/video-maker/SiteCapturePreview.tsx`（新規）・`SiteReelPicker.tsx`・`VideoMakerClient.tsx`: 台本の生成後に自動で取得を依頼し、撮影元のURL・プレビュー・失敗の原因・再取得を表示。公演ごとに「購入できると確認済み／販売状況は未確認」を表示。生成履歴では「スクリーンショット取得（動画なし）」として表示し、動画・音声の操作を出さない。
+- テスト: `video-site-live-history.test.ts`・`purchase-check.test.ts`。
+
+### 注意点
+- ブラウザの撮影は Vercel の本番環境では行わない（関数にブラウザが無く、追加すると依存関係・関数サイズ・CPU課金が増えるため）。撮影は既存の自宅 Mac の Worker（Playwright）が行う（追加費用なし）。
+- 撮影では価格を隠し、利用許諾の無い商品画像を隠す（楽天の画像サーバーへの通信も遮断）。撮影の前後で見えていないことを確かめ、見えていれば中止。公開ページのデザインは変えない（撮影時のブラウザの中だけ）。
+- 反映は Worker を先に（実画面型のレイアウト・`capturePreview` の対応）。Worker が対応を報告するまでスクリーンショットの取得は作れない。

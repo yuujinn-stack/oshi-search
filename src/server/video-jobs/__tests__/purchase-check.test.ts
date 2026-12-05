@@ -96,13 +96,19 @@ describe('音声を付ける前の最終確認（DB を読み直した販売状�
       .toThrow(/販売終了・在庫切れ.*期限切れ.*販売状況が不明.*差し替えずに止めました/);
   });
 
-  it('ライブDVD・Blu-ray: 販売形態ごとに確かめ、確認日時は販売形態のうち最も古いもの。1つでも購入できなければ止める', async () => {
-    store.byPerson.M = { 'Blu-ray・DVD': [book('11', ok(1)), book('12', ok(3))] };
+  it('ライブDVD・Blu-ray（2026-12-05〜）: 販売形態ごとに確かめ、すべて購入できれば確認日時（最も古いもの）・available。未確認を含めば止めずに unconfirmed（確認日時なし）。在庫切れ・販売終了と確認できたら止める', async () => {
+    store.byPerson.M = { 'Blu-ray・DVD': [book('11', ok(1)), book('12', ok(3)), book('14', { stockStatus: 'unavailable', stockCheckedAt: NOW - DAY })] };
     const stock = await loadStockIndex(['M'], 'Blu-ray・DVD');
-    const live = (nums: string[]) => ({ kind: 'group', name: 'G', pagePath: '/g', liveHistory: { picks: [{ id: 'p1', title: '公演', releaseDate: '2024-01-01', items: nums.map((n) => ({ format: 'Blu-ray', edition: `盤${n}`, productNumber: n })) }] } }) as never;
-    const r = recheckSiteTargetPurchase('site_live_history', live(['11', '12']), stock, { nowMs: NOW }) as { liveHistory: { picks: Array<{ purchaseCheckedAt?: string }> } };
+    const live = (nums: string[]) => ({ kind: 'group', name: 'G', pagePath: '/g', liveHistory: { picks: [{ id: 'p1', title: '公演', releaseDate: '2024-01-01', purchaseCheckedAt: 'old', items: nums.map((n) => ({ format: 'Blu-ray', edition: `盤${n}`, productNumber: n })) }] } }) as never;
+    type R = { liveHistory: { picks: Array<{ purchaseCheckedAt?: string; purchaseStatus?: string; purchaseRecheckedAt?: string }> } };
+    const r = recheckSiteTargetPurchase('site_live_history', live(['11', '12']), stock, { nowMs: NOW }) as R;
     expect(r.liveHistory.picks[0].purchaseCheckedAt).toBe(new Date(NOW - 3 * DAY).toISOString());
-    expect(() => recheckSiteTargetPurchase('site_live_history', live(['11', '13']), stock, { nowMs: NOW })).toThrow(/盤13.*販売状況が不明/);
+    expect(r.liveHistory.picks[0].purchaseStatus).toBe('available');
+    const u = recheckSiteTargetPurchase('site_live_history', live(['11', '13']), stock, { nowMs: NOW }) as R;
+    expect(u.liveHistory.picks[0].purchaseStatus).toBe('unconfirmed');
+    expect(u.liveHistory.picks[0].purchaseCheckedAt).toBeUndefined();
+    expect(u.liveHistory.picks[0].purchaseRecheckedAt).toBe(new Date(NOW).toISOString());
+    expect(() => recheckSiteTargetPurchase('site_live_history', live(['11', '14']), stock, { nowMs: NOW })).toThrow(/在庫切れ・販売終了などと確認.*盤14/);
     expect(api.calls).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

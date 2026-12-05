@@ -154,15 +154,16 @@ describe('形式の表記・特徴', () => {
 });
 
 describe('台本・区間', () => {
-  it('4つ: 冒頭「{名前}推し必見！／ライブDVD・Blu-ray 4選／あなたは何本持ってる？」→ 商品4区間 → 締め', () => {
+  it('4つ（実画面型）: 冒頭「{名前}を最近好きになった人、過去のライブもチェックしてる？…ライブDVD・Blu-ray4選！」→ 商品4区間 → 締め', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'Snow Man', 'Snow Man', FOUR), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-fourth', '06-cta']);
     expect(plan.segments.every((s) => /^\d{2}-[a-z]+$/.test(s.id))).toBe(true);
-    expect(plan.lines[0].text).toBe('Snow Man推し必見！ライブDVD・Blu-ray4選！');
-    expect(plan.lines[0].kana).toBe('すのーまんおしひっけん！らいぶでぃーぶいでぃー、ぶるーれいよんせん！');
-    expect(plan.segments[0].title).toBe('Snow Man推し必見！\nライブDVD・Blu-ray 4選\nあなたは何本持ってる？');
+    // 4公演は上限（32秒）に近いため、冒頭の読み上げから「推しサーチで探した、」を外す（3公演は付ける。下の M!LK）
+    expect(plan.lines[0].text).toBe('Snow Manを最近好きになった人、過去のライブもチェックしてる？ライブDVD・Blu-ray4選！');
+    expect(plan.lines[0].kana).toBe('すのーまんをさいきんすきになったひと、かこのらいぶもちぇっくしてる？らいぶでぃーぶいでぃー、ぶるーれいよんせん！');
+    expect(plan.segments[0].title).toBe('Snow Manを\n最近好きになった人\n過去のライブもチェックしてる？\nライブDVD・Blu-ray 4選');
     expect(plan.segments.slice(1, 5).map((s) => s.label)).toEqual(['① LIVE 2019', '② LIVE 2020', '③ LIVE 2023「HERO」', '④ LIVE 2024']);
     expect(plan.segments[1].sub).toBe('2019年5月1日発売');
     expect(plan.lines[1]).toMatchObject({ text: '1本目、2019年1月1日の公演を収録', kana: 'いっぽんめ、にせんじゅうくねんいちがつついたちのこうえんをしゅうろく' });
@@ -172,17 +173,30 @@ describe('台本・区間', () => {
     expect(plan.lines[5].text).toBe('気になったDVD・Blu-rayは、推しサーチでチェック！');
     expect(plan.title).toBe('Snow Man推し必見！ライブDVD・Blu-ray 4選');
     expect(plan.unresolved).toEqual([]);
-    expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
+    // 実画面型: 1公演5〜7秒・4公演でも32秒まで
+    expect(plan.totalSeconds).toBeLessThanOrEqual(32);
+    for (const s of plan.segments.filter((x) => x.kind === 'step')) {
+      expect(s.slotSeconds).toBeGreaterThanOrEqual(5);
+      expect(s.slotSeconds).toBeLessThanOrEqual(7);
+    }
   });
-  it('3つ（M!LK）は「3選」で、最後は「最後の1本、…」', () => {
+  it('3つ（M!LK）は「3選」で、最後は「最後の1本、…」。約30秒（3公演）', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('group', 'M!LK', 'M!LK', FOUR.slice(0, 3)), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect(plan.lines[0].text).toBe('M!LK推し必見！ライブDVD・Blu-ray3選！');
+    expect(plan.lines[0].text).toBe('M!LKを最近好きになった人、過去のライブもチェックしてる？推しサーチで探した、ライブDVD・Blu-ray3選！');
     expect(plan.lines[0].kana).toContain('さんせん');
     expect(plan.segments.map((s) => s.id)).toEqual(['01-hook', '02-first', '03-second', '04-third', '05-cta']);
     expect(plan.lines[3].text).toBe('最後の1本、初回限定盤はディスク3枚組');
-    expect(plan.totalSeconds).toBeLessThanOrEqual(SITE_MAX_SECONDS);
+    expect(plan.totalSeconds).toBeGreaterThanOrEqual(24);
+    expect(plan.totalSeconds).toBeLessThanOrEqual(31);
+  });
+  it('全画面型（fullscreen・2026-12-03 版）に戻すと、冒頭は従来の「{名前}推し必見！」', () => {
+    const t = target('group', 'M!LK', 'M!LK', FOUR.slice(0, 3));
+    const plan = buildSitePlan({ templateId: 'site_live_history', target: { ...t, liveHistory: { ...t.liveHistory!, layout: 'fullscreen' } }, cta: 'live', readings });
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.lines[0].text).toBe('M!LK推し必見！ライブDVD・Blu-ray3選！');
+    expect(plan.segments[0].title).toBe('M!LK推し必見！\nライブDVD・Blu-ray 3選\nあなたは何本持ってる？');
   });
   it('DVD だけの商品構成なら「ライブDVD」・締めも「気になったDVDは」', () => {
     const picks = [P('x', 'X', '2020-01-01', [DVD]), P('y', 'Y', '2021-01-01', [{ format: 'DVD', edition: '初回盤', spec: '2枚組' }, DVD])];
@@ -195,7 +209,7 @@ describe('台本・区間', () => {
     const plan = buildSitePlan({ templateId: 'site_live_history', target: target('person', '目黒蓮', 'Snow Man', FOUR), cta: 'live', readings });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect(plan.lines[0].text).toBe('目黒蓮推し必見！ライブDVD・Blu-ray4選！');
+    expect(plan.lines[0].text).toBe('目黒蓮を最近好きになった人、過去のライブもチェックしてる？ライブDVD・Blu-ray4選！');
     expect(plan.segments[0].sub).toBe('Snow Man');
   });
   it('セール・割引・価格・歴代紹介の文言を台本に入れない', () => {
@@ -301,8 +315,8 @@ describe('画像の利用許諾の区分', () => {
 });
 
 describe('レイアウトの設定（画像の有無とは別）・画像と販売形態の一致', () => {
-  it('標準は全画面型', () => {
-    expect(LIVE_HISTORY_LAYOUT).toBe('fullscreen');
+  it('標準は実画面型（2026-12-05〜。推しサーチの公開ページのスクリーンショットが主役）', () => {
+    expect(LIVE_HISTORY_LAYOUT).toBe('screen');
   });
   it('imageOf は紹介する販売形態にある盤だけ持つ', () => {
     const base = { ...P('a', 'LIVE', '2019-05-01'), imageUrl: 'https://thumbnail.image.rakuten.co.jp/a.jpg', imageRights: 'display' as const };
@@ -312,11 +326,11 @@ describe('レイアウトの設定（画像の有無とは別）・画像と販�
 });
 
 describe('長さの上限（2026-12-02 決定）', () => {
-  it('D案（ライブDVD・Blu-ray紹介）だけ32秒・目安17〜25秒、A案（推しグッズ5選）だけ30秒（2026-12-03 決定）。ほかのサイト誘導リールは24秒・目安15〜20秒のまま', async () => {
+  it('D案（ライブDVD・Blu-ray紹介）だけ32秒・目安22〜31秒（2026-12-05 実画面型）、A案（推しグッズ5選）だけ30秒（2026-12-03 決定）。ほかのサイト誘導リールは24秒・目安15〜20秒のまま', async () => {
     const { siteMaxSecondsFor, siteTargetSecondsFor } = await import('../video-site-reel');
     expect(SITE_MAX_SECONDS).toBe(24);
     expect(siteMaxSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toBe(32);
-    expect(siteTargetSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toEqual({ min: 17, max: 25 });
+    expect(siteTargetSecondsFor(LIVE_HISTORY_TEMPLATE_ID)).toEqual({ min: 22, max: 31 });
     expect(siteMaxSecondsFor('site_goods_pick')).toBe(30);
     expect(siteTargetSecondsFor('site_goods_pick')).toEqual({ min: 17, max: 28 });
     // 楽天スーパーSALE 推し活商品紹介は上限32秒（2026-12-04 変更。CapCut の読み上げに合わせて延ばす）・目安は18〜22秒程度のまま
@@ -356,5 +370,45 @@ describe('作品ならではの特徴（掲載リストの highlights）', () =>
     expect(liveHighlightOf({ id: 'snowman-2024-rays', items: [FIRST_BD] })?.text).toBe('自身初の5大ドームツアー、全35曲');
     expect(liveHighlightOf({ id: 'snowman-2021-mania', items: [{ format: 'DVD', edition: '初回限定盤' }] })).toBeNull();
     expect(liveHighlightOf({ id: 'a', items: [BD] })).toBeNull();
+  });
+});
+
+describe('販売状況の扱い（2026-12-05: 過去のライブ映像を発掘・紹介する動画）', () => {
+  it('在庫切れ・販売終了・リンク切れ・不一致・取り寄せ・予約だけ外し、未確認・期限切れは紹介する', async () => {
+    const { liveIntroducible } = await import('../goods-pick/purchase');
+    expect(liveIntroducible('available')).toBe(true);
+    expect(liveIntroducible('unconfirmed')).toBe(true);
+    expect(liveIntroducible('stale')).toBe(true);
+    for (const st of ['sold_out', 'not_found', 'mismatched', 'backorder', 'preorder'] as const) expect(liveIntroducible(st), st).toBe(false);
+  });
+  it('購入できると確認できた公演を優先し、選んだ公演は発売日の古い順', async () => {
+    const { pickLiveHistoryPreferring } = await import('../video-site-reel');
+    const six = [P('a', 'A', '2018-01-01'), P('b', 'B', '2019-01-01'), P('c', 'C', '2020-01-01'), P('d', 'D', '2021-01-01'), P('e', 'E', '2022-01-01'), P('f', 'F', '2023-01-01')];
+    // 購入できると確認できたのは E・F だけ → E・F を先に入れ、残り2つは未確認の古い順（A・B）
+    expect(pickLiveHistoryPreferring(six, (p) => p.id === 'e' || p.id === 'f').map((p) => p.id)).toEqual(['a', 'b', 'e', 'f']);
+    // 全部未確認でも選べる（未確認しかない場合も作れる）
+    expect(pickLiveHistoryPreferring(six.slice(0, 3), () => false).map((p) => p.id)).toEqual(['a', 'b', 'c']);
+    // 同じ公演名は1回だけ
+    expect(pickLiveHistoryPreferring([P('a', 'A', '2018-01-01'), P('a2', 'A', '2018-02-01')], () => false)).toHaveLength(1);
+  });
+});
+
+describe('スクリーンショットの取得だけのジョブ（2026-12-05・実画面型の管理画面の確認用）', () => {
+  const base = {
+    version: 1,
+    siteSelection: { kind: 'group', name: 'M!LK' },
+    cta: { key: 'live' },
+    lines: [
+      { id: '01-hook', text: 'a', kana: 'あ' },
+      { id: '02-first', text: 'b', kana: 'い' },
+      { id: '03-cta', text: 'c', kana: 'う' },
+    ],
+  };
+  it('capturePreview: true だけ受け付け、音声とは一緒にしない', () => {
+    expect(parseOshiSiteInput({ ...base, capturePreview: true }).capturePreview).toBe(true);
+    expect(parseOshiSiteInput(base).capturePreview).toBeUndefined();
+    expect(parseOshiSiteInput({ ...base, capturePreview: false }).capturePreview).toBeUndefined();
+    expect(() => parseOshiSiteInput({ ...base, capturePreview: 'yes' })).toThrow(/スクリーンショット/);
+    expect(() => parseOshiSiteInput({ ...base, capturePreview: true, audio: { sourceJobId: '00000000-0000-0000-0000-000000000000', wavUrl: 'https://x.public.blob.vercel-storage.com/a.wav', srtUrl: 'https://x.public.blob.vercel-storage.com/a.srt' } })).toThrow();
   });
 });

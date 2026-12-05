@@ -138,3 +138,21 @@ export function purchaseExcludedSummary(excluded: PurchaseSelection<unknown>['ex
     .map(([s, n]) => `${PURCHASE_STATUS_LABEL[s]} ${n}件`)
     .join('・');
 }
+
+// ── ライブDVD・Blu-ray紹介（D案）: 過去のライブ映像を「発掘・紹介する」動画の販売状況の扱い（2026-12-05 決定） ──
+// D案は購入できる商品だけを紹介する動画ではないため、推しサーチに掲載中のライブ映像は販売状況が未確認でも紹介する。
+// - 紹介から外す: 在庫切れ・販売終了（sold_out）・リンク切れ・商品情報の不一致・メーカー取り寄せ・予約受付中（＝購入できないと確認できたもの）
+// - 紹介する: 購入できると確認済み（available）・未確認（unconfirmed）・確認が古い（stale）。未確認・期限切れを「購入できる」とは扱わない
+// - 購入できると確認できた公演を優先する（同じ優先度の中は発売日の古い順）
+// - 販売状況の DB の値は変えない（読むだけ。楽天APIは呼ばない）
+
+/** D案の紹介から外す販売状況（購入できないと確認できたもの） */
+export const LIVE_EXCLUDED_PURCHASE_STATUSES: ReadonlySet<PurchaseStatus> = new Set<PurchaseStatus>(['sold_out', 'not_found', 'mismatched', 'backorder', 'preorder']);
+
+/** D案で紹介できる販売状況か（未確認・期限切れも紹介する。購入できないと確認できたものだけ外す） */
+export function liveIntroducible(status: PurchaseStatus): boolean {
+  return !LIVE_EXCLUDED_PURCHASE_STATUSES.has(status);
+}
+
+/** D案の公演の販売状況の表示（available = 公演の販売形態すべてが購入できると確認済み・unconfirmed = 未確認を含む） */
+export type LivePurchaseStatus = 'available' | 'unconfirmed';

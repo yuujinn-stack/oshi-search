@@ -42,7 +42,7 @@ import {
   liveVideoImageUrl,
   isSaleSiteTemplateId,
   isSiteTemplateId,
-  pickLiveHistory,
+  pickLiveHistoryPreferring,
   siteCtaOf,
   type SiteSelection,
   type SiteTarget,
@@ -51,11 +51,9 @@ import {
 import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-template-input';
 import { isVideoTargetName } from './sonkamo-target';
 import { VideoJobError } from './job-store';
-import { purchaseExcludedSummary, selectWithPurchaseCheck } from '@/lib/goods-pick/purchase';
+import { liveIntroducible, purchaseExcludedSummary } from '@/lib/goods-pick/purchase';
 import { checkPurchasable, loadStockIndex, purchaseKeyOf, recheckSiteTargetPurchase, type StockIndex } from './purchase-check';
 
-/** 選び直しの上限（保存済みの販売状況を引くだけ。楽天APIは呼ばない） */
-const LIVE_PURCHASE_MAX_CHECKS = 10_000;
 /** 過去のライブ映像の商品データのカテゴリ（src/lib/live-archive/data.ts と同じ） */
 const LIVE_CATEGORY = 'Blu-ray・DVD' as const;
 
@@ -367,30 +365,34 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
       return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, edition: it.edition } };
     })(),
   });
-  // 購入可能かの確認: 紹介する公演の販売形態ごとに、一覧ページと同じメンバーの商品データに保存された販売状況（価格・在庫の定期更新の結果）で確かめ、
-  // 購入できると確認できた販売形態だけを紹介する（販売終了・在庫切れ・リンク切れ・商品情報の不一致・期限切れ・不明は除く。
-  // 全部除いた公演は紹介しない＝次の公演から選び直す）。楽天APIは呼ばない
+  // 販売状況（2026-12-05 変更。D案は過去のライブ映像を発掘・紹介する動画）: 一覧ページと同じメンバーの商品データに保存された販売状況
+  // （価格・在庫の定期更新の結果）を読み、在庫切れ・販売終了・リンク切れ・商品情報の不一致・取り寄せ・予約と確認できた販売形態だけを外す。
+  // 未確認・確認が古い販売形態は紹介する（購入できるとは扱わない＝purchaseStatus は unconfirmed・purchaseCheckedAt は入れない）。
+  // 購入できると確認できた公演を優先し、同じ優先度の中は発売日の古い順。楽天APIは呼ばない・販売状況の DB の値は変えない
   type Item = LiveArchiveEntry['items'][number];
   const keyOfItem = (i: Item) => purchaseKeyOf(i.href, i.productId);
   const stock = corner ? await loadStockIndex(corner.memberNames, LIVE_CATEGORY) : new Map();
-  const checked = corner
-    ? await selectWithPurchaseCheck({
-        pick: (usable) => {
-          const list = corner.entries.map((e) => ({ e, items: e.items.filter((i) => usable(keyOfItem(i))) })).filter((x) => x.items.length > 0);
-          return pickLiveHistory(list.map((x) => toPick(x.e, x.items))).map((p) => ({ pick: p, keys: list.find((x) => x.e.id === p.id)!.items.map(keyOfItem) }));
-        },
-        keysOf: (x) => x.keys,
-        check: async (keys) => checkPurchasable(keys, stock),
-        maxChecks: LIVE_PURCHASE_MAX_CHECKS,
-      })
-    : null;
-  const picks: LiveHistoryPick[] = (checked?.picks ?? []).map((x) => ({
-    ...x.pick,
-    // 楽天で販売状況を確認した日時（販売形態のうち最も古いもの＝確認期限の判定が甘くならないように）
-    purchaseCheckedAt: x.keys.map((k) => checked!.results.get(k)!.checkedAt).sort()[0],
-  }));
-  if (corner && picks.length === 0 && checked && checked.excluded.length > 0) {
-    throw new VideoJobError(`${name}の過去のライブ映像は、いま購入できると確認できる商品がありません（${purchaseExcludedSummary(checked.excluded)}）。`, 400);
+  const results = checkPurchasable(corner ? corner.entries.flatMap((e) => e.items.map(keyOfItem)) : [], stock);
+  const statusOf = (i: Item) => results.get(keyOfItem(i))?.status ?? 'unconfirmed';
+  const excluded = corner ? corner.entries.flatMap((e) => e.items.filter((i) => !liveIntroducible(statusOf(i))).map((i) => ({ key: keyOfItem(i), status: statusOf(i) as Exclude<ReturnType<typeof statusOf>, 'available'> }))) : [];
+  const list = corner ? corner.entries.map((e) => ({ e, items: e.items.filter((i) => liveIntroducible(statusOf(i))) })).filter((x) => x.items.length > 0) : [];
+  const itemsOf = (id: string) => list.find((x) => x.e.id === id)?.items ?? [];
+  const chosen = pickLiveHistoryPreferring(
+    list.map((x) => toPick(x.e, x.items)),
+    (p) => itemsOf(p.id).some((i) => statusOf(i) === 'available'),
+  );
+  const picks: LiveHistoryPick[] = chosen.map((p) => {
+    const items = itemsOf(p.id);
+    const allAvailable = items.length > 0 && items.every((i) => statusOf(i) === 'available');
+    return {
+      ...p,
+      purchaseStatus: allAvailable ? 'available' : 'unconfirmed',
+      // 楽天で販売状況を確認した日時（すべて購入できると確認できた公演だけ。販売形態のうち最も古いもの＝確認期限の判定が甘くならないように）
+      ...(allAvailable ? { purchaseCheckedAt: items.map((i) => results.get(keyOfItem(i))!.checkedAt).sort()[0] } : {}),
+    };
+  });
+  if (corner && picks.length === 0 && excluded.length > 0) {
+    throw new VideoJobError(`${name}の過去のライブ映像は、在庫切れ・販売終了などと確認できた商品だけのため紹介できません（${purchaseExcludedSummary(excluded)}）。`, 400);
   }
   if (!corner || picks.length === 0) {
     throw new VideoJobError(
@@ -507,6 +509,8 @@ export async function applySiteAudioSource(templateId: string, personName: strin
     throw new VideoJobError('CapCut 音声は、同じテンプレートの完了した音声なし動画にだけ付けられます。', 400);
   }
   if (source.personName !== personName) throw new VideoJobError(`元の動画（${source.personName}）と違う対象の音声は付けられません。`, 400);
+  // スクリーンショットの取得だけのジョブ（動画なし）には音声を付けない
+  if ((source.templateInput as { capturePreview?: unknown } | null)?.capturePreview === true) throw new VideoJobError('スクリーンショットの取得だけのジョブには音声を付けられません。音声なし動画のジョブを選んでください。', 400);
   // セールのリール: 終了後・開催状態が変わった後は、音声付きの動画も作らない（元の動画の告知文が今の状態と合わない）
   const sourceSale = (source.templateInput as { siteTarget?: SiteTarget } | null)?.siteTarget?.sale;
   if (isSuperSaleTemplateId(templateId)) {

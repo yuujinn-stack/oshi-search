@@ -9,6 +9,7 @@ export const runtime = 'nodejs';
 
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 const TOKEN_TTL_MS = 30 * 60_000;
+const MAX_SHOT_BYTES = 15 * 1024 * 1024;
 
 /**
  * final.mp4 をWorkerからVercel Blobへ直接アップロードするための一時許可（client token）を発行する。
@@ -29,6 +30,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       throw new VideoJobError(`動画サイズが不正です（上限${MAX_VIDEO_BYTES / 1024 / 1024}MB）。`, 400);
     }
     let pathname: string;
+    // スクリーンショットの取得だけのジョブ（ライブDVD・Blu-ray紹介）: 撮影した画像1枚（PNG・15MBまで）。このジョブ専用のパス
+    if (body.kind === 'shot') {
+      if (size > MAX_SHOT_BYTES) throw new VideoJobError(`画像のサイズが大きすぎます（上限${MAX_SHOT_BYTES / 1024 / 1024}MB）。`, 400);
+      const job = await getOwnedProcessingJob(jobId, workerId);
+      if (!job) throw new VideoJobError('このWorkerが実行中のジョブではありません。', 409);
+      if ((job.templateInput as { capturePreview?: unknown } | null)?.capturePreview !== true) throw new VideoJobError('スクリーンショットの取得のジョブではありません。', 400);
+      const shotPath = `video-jobs/${jobId}/shot-${randomBytes(8).toString('hex')}.png`;
+      const shotToken = await generateClientTokenFromReadWriteToken({
+        pathname: shotPath,
+        allowedContentTypes: ['image/png'],
+        maximumSizeInBytes: MAX_SHOT_BYTES,
+        validUntil: Date.now() + TOKEN_TTL_MS,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+      return { pathname: shotPath, clientToken: shotToken };
+    }
     if (body.kind === 'sns') {
       // SNS別の完成動画（CTA を差し替えた instagram.mp4 / tiktok.mp4）。final.mp4 のパス（video_pathname）は変更しない
       const sns = body.sns === 'instagram' || body.sns === 'tiktok' ? body.sns : null;

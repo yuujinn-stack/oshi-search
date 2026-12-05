@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RakutenCampaignState } from '@/lib/sale-video/rakuten-campaign';
 import PersonCombobox, { type PersonOption } from '@/components/admin/PersonCombobox';
 import CopyButton from './CopyButton';
+import { SiteCapturePanel } from './SiteCapturePreview';
 import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
 import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
@@ -256,6 +257,8 @@ export default function SiteReelPicker({
   const caption = value.title && value.target ? buildSiteCaption({ templateId, title: value.title, target: value.target, cta: value.cta }) : null;
   const ctaText = siteCtaOf(templateId, fixedCta ? defaultSiteCtaKey(templateId) : value.cta, value.target?.sale ?? null, value.target?.liveHistory ?? null, value.target?.superSale ?? null)?.text ?? (isSale || isSuperSale ? '（台本を生成すると表示されます）' : '');
   const livePicks = isLiveHistory ? value.target?.liveHistory?.picks ?? null : null;
+  // スクリーンショットの取得に送る入力（台本・確定した商品。動画のジョブと同じ）
+  const captureInput = useCallback(() => siteTemplateInput(value, templateId) as Record<string, unknown>, [value, templateId]);
   const personList = (names: string[] | null) => (names ? persons.filter((p) => names.includes(p.name)) : persons);
   const selectedWork = castWorks?.find((w) => w.workId === sel.workId) ?? null;
 
@@ -596,16 +599,22 @@ export default function SiteReelPicker({
         {(isLiveHistory || isGoods) && <p>{ctaText}（固定の文。TikTok 版は従来どおり最後の CTA だけを差し替えます）</p>}
         {livePicks && (
           <div className="mt-2 rounded border border-gray-200 bg-gray-50 p-2">
-            <p className="font-bold text-slate-700">紹介する商品（公演ごと・発売日の古い順・{livePicks.length}選）</p>
+            <p className="font-bold text-slate-700">紹介する公演（発売日の古い順・{livePicks.length}選。購入できると確認できた公演を優先）</p>
             <ol className="list-decimal ml-5">
               {livePicks.map((p) => (
                 <li key={p.id}>
                   {p.title}（{formatLiveReleaseDate(p.releaseDate)}発売）
+                  <span className={`ml-1 px-1 rounded ${p.purchaseStatus === 'unconfirmed' ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700'}`}>{p.purchaseStatus === 'unconfirmed' ? '販売状況は未確認' : '購入できると確認済み'}</span>
                   <span className="block text-gray-500">{p.items.map(liveItemLabel).join('／')}</span>
                 </li>
               ))}
             </ol>
-            <p className="text-gray-500 mt-1">価格は表示しません（撮影時に隠します）。楽天の商品画像は使いません（商品名・形式・発売日のカードで表示）。特典映像の内容は書きません。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。</p>
+            <p className="text-gray-500 mt-1">
+              {value.target?.liveHistory?.layout === 'screen'
+                ? '推しサーチの公開ページのスクリーンショット（トップページの検索 → ライブ特集 → 公演ごとの商品カード）で作ります。価格は撮影時に隠し、利用許諾の無い商品画像は表示しません。'
+                : '価格は表示しません（撮影時に隠します）。楽天の商品画像は使いません（商品名・形式・発売日のカードで表示）。'}
+              在庫切れ・販売終了と確認できた商品は紹介しません。販売状況が未確認の商品は紹介しますが、購入できるとは言いません。特典映像の内容は書きません。動画と投稿文に「{value.target?.liveHistory?.prLabel}」を入れます。
+            </p>
           </div>
         )}
         {!fixedCta && (Object.keys(SITE_CTA_OPTIONS) as Array<keyof typeof SITE_CTA_OPTIONS>).map((k) => (
@@ -679,6 +688,16 @@ export default function SiteReelPicker({
             <CopyButton text={speechScript} label="音声用台本（ひらがな）をコピー" primary disabled={unreadable.length > 0} disabledTitle={`読みに漢字・英字が残っています: ${unreadable.join('・')}`} />
             {unreadable.length > 0 && <span className="text-red-600">読みに漢字・英字が残っています: {unreadable.join('・')}</span>}
           </div>
+          {/* ライブDVD・Blu-ray紹介（実画面型）: 公開ページのスクリーンショットを自動で取得して確認する（撮影元のURL・プレビュー・失敗の原因・再取得） */}
+          {isLiveHistory && value.target?.liveHistory?.layout === 'screen' && (
+            <SiteCapturePanel
+              templateId={templateId}
+              personName={sel.name}
+              autoKey={!stale && value.scriptKey ? JSON.stringify([sel.kind, sel.name, siteProductManifestOf(templateId, value.target)]) : null}
+              buildInput={captureInput}
+              disabled={stale || !!check?.tooLong}
+            />
+          )}
 
           <div className="grid grid-cols-[150px_1fr] gap-x-4 gap-y-2 text-xs border-t border-gray-100 pt-3">
             <span className="text-gray-500">動画タイトル</span>

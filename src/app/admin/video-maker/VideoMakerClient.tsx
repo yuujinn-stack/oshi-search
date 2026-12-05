@@ -27,6 +27,7 @@ import { isFollowTemplateId, parseFollowScriptReport, type FollowScene } from '@
 import { unknownTemplateForThisScreen } from './template-support';
 import CopyButton from './CopyButton';
 import SonkamoCapcutAudio from './SonkamoCapcutAudio';
+import { CaptureShots, capturePreviewOf } from './SiteCapturePreview';
 import FollowCapcutAutoStatus from './FollowCapcutAutoStatus';
 import type { CapcutAutoEvent } from '@/lib/video-capcut-auto-status';
 import SonkamoTargetPicker, { EMPTY_SONKAMO_PICK, sonkamoPickReady, type SonkamoGroupOption, type SonkamoPick } from './SonkamoTargetPicker';
@@ -225,6 +226,8 @@ interface VideoJob {
     links?: SiteLinks;
     /** 推しサーチ総合紹介動画: グループ版のグループ名（一般版は null） */
     groupName?: string | null;
+    /** スクリーンショットの取得だけのジョブ（ライブDVD・Blu-ray紹介の実画面型。動画なし） */
+    capturePreview?: boolean;
   } | null;
   narrationMode: NarrationMode;
   status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled';
@@ -1922,7 +1925,11 @@ export default function VideoMakerClient({
                       </span>
                     )}
                     <span className="text-gray-600">{templateName(job.templateId)}</span>
-                    <span className="text-xs text-gray-500">{NARRATION_LABELS[job.narrationMode] ?? job.narrationMode}</span>
+                    {job.templateInput?.capturePreview ? (
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">スクリーンショット取得（動画なし）</span>
+                    ) : (
+                      <span className="text-xs text-gray-500">{NARRATION_LABELS[job.narrationMode] ?? job.narrationMode}</span>
+                    )}
                     {job.status === 'processing' && (
                       <span className="text-xs text-violet-700">
                         {job.progressStep && job.progressTotal ? `STEP ${job.progressStep}/${job.progressTotal} ` : ''}
@@ -1941,7 +1948,12 @@ export default function VideoMakerClient({
                       </button>
                     )}
                   </div>
-                  {open && job.status === 'completed' && (
+                  {open && job.status === 'completed' && job.templateInput?.capturePreview && (
+                    <div className="mt-3">
+                      {capturePreviewOf(job.result) ? <CaptureShots preview={capturePreviewOf(job.result)!} /> : <p className="text-xs text-gray-500">撮影結果がありません。</p>}
+                    </div>
+                  )}
+                  {open && job.status === 'completed' && !job.templateInput?.capturePreview && (
                     <CompletedDetail
                       job={job}
                       captionPerson={{ name: job.personName, groupName: captionGroupName(personByName.get(job.personName)), kind: isMediaGroupTemplateId(job.templateId) ? 'group' : 'person' }}
