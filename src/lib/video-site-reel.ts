@@ -10,6 +10,7 @@
 
 import { countFollowMora } from './video-follow-reel';
 import { LIVE_PERFORMANCES } from './live-archive/catalog';
+import { liveVideoPitchFor } from './live-archive/video-pitches';
 import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
 import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
@@ -633,13 +634,8 @@ export function liveHighlightOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): { 
  * 実画面型 v2 の公演紹介（掲載リスト LIVE_PERFORMANCES の videoPitches。公式ページで確認した内容だけ）。
  * 盤を限った内容は、紹介する盤（items）にその盤があるときだけ。登録が無ければ null（従来の highlights の一文になる。推測で作らない）
  */
-export function liveVideoPitchOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): import('./live-archive/catalog').LiveVideoPitch | null {
-  const perf = LIVE_PERFORMANCES.find((p) => p.id === pick.id);
-  for (const v of perf?.videoPitches ?? []) {
-    if (v.editions && !pick.items.some((i) => (v.editions as readonly string[]).includes(i.edition))) continue;
-    return v;
-  }
-  return null;
+export function liveVideoPitchOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): import('./live-archive/video-pitches').LiveVideoPitch | null {
+  return liveVideoPitchFor(pick.id, pick.items.map((i) => i.edition));
 }
 
 /** 収録公演の会場の読み（読みを確かめた会場だけ。無い会場は読まない） */
@@ -895,7 +891,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const name = target.name;
   const drafts: Draft[] = [];
   // 推しグッズ5選: 商品の区間の紹介文の候補（尺に合わせて短い候補に替える）
-  const pitchChoices: Array<{ di: number; head: { text: string; kana: string }; pitch: import('./live-archive/catalog').LiveVideoPitch }> = [];
+  const pitchChoices: Array<{ di: number; head: { text: string; kana: string }; pitch: import('./live-archive/video-pitches').LiveVideoPitch }> = [];
   const goodsChoices: Array<{ di: number; head: { text: string; kana: string }; options: GoodsNarrationOption[]; idx: number }> = [];
   // 推しグッズ（A案・B案）の紹介文の追加の材料（推測しない）:
   //   出演 … 作品データと結びついた映像作品（p.work）。人物は「{名前}出演」、グループはメンバー全員なら「{グループ}全員出演」、
@@ -1123,8 +1119,8 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         // v2: 公演の魅力・特典・おすすめ（公式で確認した videoPitches）を優先
         const pitch = v2 ? liveVideoPitchOf(p) : null;
         if (pitch) {
-          // 最後は短く「ラスト、」（公演の紹介に時間を使う）
-          const h = last ? { text: 'ラスト、', kana: 'らすと、' } : { text: head, kana: headKana };
+          // 最後は短く「ラスト、」。4公演のときは「N本目、」を読まない（順番は画面の「01/04」。公演の紹介に時間を使う）
+          const h = last ? { text: 'ラスト、', kana: 'らすと、' } : n >= 4 ? { text: '', kana: '' } : { text: head, kana: headKana };
           pitchChoices.push({ di: drafts.length, head: h, pitch });
           drafts.push({ key: steps[i], label: p.title, text: `${h.text}${pitch.text}`, kana: `${h.kana}${pitch.kana}`, sub: `${formatLiveReleaseDate(p.releaseDate)}発売` });
           return;
@@ -1318,7 +1314,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     ? name
     : templateId === 'site_vod_service_search' ? `${target.provider!.name}・${name}` : templateId === 'site_work_cast_search' ? target.work!.title : templateId === 'site_three_person_search' ? (target.persons ?? []).map((p) => p.name).join('・') : name;
   // 歴代ライブ映像紹介の冒頭の文には名前が入っているため、動画タイトルは「{名前}推しの歴代ライブ映像N選」
-  const title = (isSuperSaleTemplateId(templateId) ? `${name}推し、推しグッズ買うなら今がチャンス！${target.superSale?.name ?? ''}開催中` : isLiveHistoryTemplateId(templateId) ? `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選` : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
+  const title = (isSuperSaleTemplateId(templateId) ? `${name}推し、推しグッズ買うなら今がチャンス！${target.superSale?.name ?? ''}開催中` : isLiveHistoryTemplateId(templateId) ? (target.liveHistory?.screenStyle === 2 ? `最近${name}を好きになった人へ｜絶対チェックしたいライブ${steps.length}選（${liveFormatsLabel(target.liveHistory?.picks ?? []).text}）` : `${name}推し必見！ライブ${liveFormatsLabel(target.liveHistory?.picks ?? []).text} ${steps.length}選`) : isGoodsPickTemplateId(templateId) ? `${name}推し必見！チェックしたい推しグッズ${steps.length}選` : isGoodsDiscoveryTemplateId(templateId) ? `${name}推し、これ全部知ってる？推しグッズ発見${steps.length}選` : `${drafts[0].text}｜${titleName}`).slice(0, 80);
   return { ok: true, segments, lines, title, unresolved: [...unresolved], links: buildSiteLinks(templateId, target), totalSeconds };
 }
 

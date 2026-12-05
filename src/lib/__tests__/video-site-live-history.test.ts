@@ -427,21 +427,46 @@ describe('実画面型 v2（2026-12-05 改善案）: 短い冒頭・公演の魅
     expect(LIVE_HISTORY_SCREEN_V2_TIMING.hookMax).toBeLessThanOrEqual(5.2);
     const items = (edition: '初回限定盤' | '通常盤') => [{ format: 'Blu-ray' as const, edition }];
     expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('初回限定盤') })?.fan).toBe('写真も楽しみたい人に');
-    // 初回限定盤を紹介しないときは、初回限定盤の特典の文を使わない
-    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('通常盤') })).toBeNull();
+    // 初回限定盤を紹介しないときは、初回限定盤の特典の文を使わない（盤を限らない文になる）
+    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('通常盤') })?.fan).toBe('たくさんの曲を楽しみたい人に');
     expect(liveVideoPitchOf({ id: 'milk-2024-hero', items: items('通常盤') })?.chips).toContain('通常盤 メンバー5人のマルチアングル映像');
     expect(liveVideoPitchOf({ id: 'no-such', items: items('通常盤') })).toBeNull();
   });
-  it('読みはひらがなだけ・短い文は事実を残す（おすすめだけ外す）', async () => {
+  it('登録の確認: 公演は掲載リストにある・公式URL・確認日・根拠・読みはひらがな・長さ・盤の条件', async () => {
     const { LIVE_PERFORMANCES } = await import('../live-archive/catalog');
-    for (const p of LIVE_PERFORMANCES) {
-      for (const v of p.videoPitches ?? []) {
-        expect(v.kana).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
-        expect(v.short.kana).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
-        expect(v.text.startsWith(v.short.text)).toBe(true);
+    const { LIVE_VIDEO_PITCHES } = await import('../live-archive/video-pitches');
+    const { estimateSiteSeconds } = await import('../video-site-reel');
+    const ids = new Set<string>();
+    for (const e of LIVE_VIDEO_PITCHES) {
+      const perf = LIVE_PERFORMANCES.find((p) => p.id === e.performanceId);
+      expect(perf, e.performanceId).toBeTruthy();
+      expect(ids.has(e.performanceId), `重複 ${e.performanceId}`).toBe(false);
+      ids.add(e.performanceId);
+      expect(e.sourceUrls.length).toBeGreaterThan(0);
+      // 公式ページ（掲載リストの確認元と同じサイト）
+      const hosts = [perf!.sourceUrl, perf!.highlightSourceUrl].filter(Boolean).map((u) => new URL(u!).host);
+      for (const u of e.sourceUrls) expect(hosts, u).toContain(new URL(u).host);
+      expect(e.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(e.evidence.length).toBeGreaterThan(0);
+      expect(e.pitches.length).toBeGreaterThan(0);
+      const editions = new Set(perf!.variants.map((v) => v.edition));
+      for (const v of e.pitches) {
+        expect(v.kana, v.text).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
+        expect(v.short.kana, v.short.text).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
+        expect(v.chips.length).toBeGreaterThan(0);
         expect(v.chips.length).toBeLessThanOrEqual(2);
-        expect(p.videoPitchesCheckedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        // 札の幅（全角1・半角0.6）。28文字ぶんまで（画面の幅に収まる大きさ）
+        for (const c of v.chips) expect(Array.from(c).reduce((w, ch) => w + (/[\x20-\x7E]/.test(ch) ? 0.6 : 1), 0), c).toBeLessThanOrEqual(28);
+        expect(Array.from(v.fan).length, v.fan).toBeLessThanOrEqual(16);
+        for (const ed of v.editions ?? []) expect(editions.has(ed), `${e.performanceId} ${ed}`).toBe(true);
+        // 盤を限った特典の文は、その盤の名前を含む（紹介する盤と一致させる）
+        if (v.editions) expect(v.editions.some((ed) => v.text.includes(ed)), v.text).toBe(true);
+        // 長さ: 3公演までの文（「1本目、」込み）は6.6秒まで・4公演の短い文は4.7秒まで（32秒に収め、読み上げを急がせない）
+        expect(estimateSiteSeconds(`いっぽんめ、${v.kana}`), v.text).toBeLessThanOrEqual(6.6);
+        expect(estimateSiteSeconds(`らすと、${v.short.kana}`), v.short.text).toBeLessThanOrEqual(4.7);
       }
     }
+    // M!LK・Snow Man・SixTONES の掲載中の公演はすべて登録済み
+    for (const p of LIVE_PERFORMANCES.filter((x) => ['M!LK', 'Snow Man', 'SixTONES'].includes(x.groupName))) expect(ids.has(p.id), p.id).toBe(true);
   });
 });
