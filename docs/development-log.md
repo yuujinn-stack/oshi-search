@@ -7055,3 +7055,11 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - `SiteReelPicker.tsx`・`SiteCapturePreview.tsx`: 説明文を変更。
 - Worker（oshi-video-maker）: 公演の商品カードの撮影だけ画像を表示（読み込みの完了を待つ・カードの枠ぴったりに撮影）。冒頭の検索演出・締めの画面（一覧ページの撮影）・ほかの公演の画像は従来どおり隠す。動画ではカードを枠の幅いっぱいに表示し、縦に長いカードは前半ジャケット・公演名の位置で止めてから販売形態へ送る。
 - 価格は引き続き非表示。楽天APIの追加呼び出しなし。撮影の使い回しは無い（取得・動画の生成のたびに撮り直す）。
+
+### 追記: D案 実画面型 v2（改善案・ブランチ feat/live-d-v2・未反映）（2026-12-05）
+- 目的: SNS 動画としての魅力の改善（ジャケット画像を大きく・冒頭を短く・公演の魅力/特典/おすすめ）。
+- `src/lib/live-archive/catalog.ts`: `LiveVideoPitch`・`videoPitches`（公式ページで確認した事実だけ。M!LK の3作品を 2026-12-05 に確認: 曲数・本編の長さ・10周年・初回限定盤のドキュメンタリー/フォトブック・通常盤のマルチアングル）。
+- `src/lib/video-site-reel.ts`: `LIVE_HISTORY_SCREEN_STYLE = 2`（1 で従来）。冒頭「最近{名前}を好きになった人へ。絶対チェックしたいライブN選！」（画面3行目に形式）。公演は videoPitches の文（最後は「ラスト、」）。上限に近いときはおすすめを外した短い文。`LIVE_HISTORY_SCREEN_V2_TIMING`（冒頭4〜5.2秒・公演5.5〜8秒）。
+- `src/server/video-jobs/site-target.ts`: 公演に `pitch`（事実の札・こんな人に）、`liveHistory.screenStyle = 2`。v2 の冒頭の確認は「ライブN選」。
+- Worker（feat/live-d-v2）: `LiveScreenV2Scenes.tsx`（短い冒頭＋検索演出4画面、公演の前半はスクリーンショットからジャケット画像を切り出して大きく→後半カード全体）。撮影で絵の範囲（`imageContent`）を記録。
+- 注意: videoPitches の無い作品は従来の一文。ジャケット画像は公開ページの画像（最大200px）のため、大きくすると少しぼやける。

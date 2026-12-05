@@ -32,6 +32,8 @@ import {
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SCREEN_IMAGE_RIGHTS,
+  LIVE_HISTORY_SCREEN_STYLE,
+  liveVideoPitchOf,
   LIVE_HISTORY_SHOW_PRICE,
   LIVE_HISTORY_SHOW_PRODUCT_IMAGES,
   isGoodsPickTemplateId,
@@ -384,12 +386,15 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
   );
   // 実画面型だけ: 紹介する公演のカードのジャケット画像を撮影画面の中で表示する（LIVE_HISTORY_SCREEN_IMAGE_RIGHTS。imageUrl は入れない＝ダウンロード・加工しない）
   const screenImageRights = LIVE_HISTORY_LAYOUT === 'screen' ? LIVE_HISTORY_SCREEN_IMAGE_RIGHTS : null;
+  const screenStyle2 = LIVE_HISTORY_LAYOUT === 'screen' && LIVE_HISTORY_SCREEN_STYLE === 2;
   const picks: LiveHistoryPick[] = chosen.map((p) => {
     const items = itemsOf(p.id);
     const allAvailable = items.length > 0 && items.every((i) => statusOf(i) === 'available');
     return {
       ...p,
       ...(screenImageRights && !p.imageRights ? { imageRights: screenImageRights } : {}),
+      // 実画面型 v2: 公式で確認した公演紹介の札（台本の読み上げと同じ videoPitches）
+      ...(screenStyle2 && liveVideoPitchOf(p) ? { pitch: { chips: liveVideoPitchOf(p)!.chips, fan: liveVideoPitchOf(p)!.fan } } : {}),
       purchaseStatus: allAvailable ? 'available' : 'unconfirmed',
       // 楽天で販売状況を確認した日時（すべて購入できると確認できた公演だけ。販売形態のうち最も古いもの＝確認期限の判定が甘くならないように）
       ...(allAvailable ? { purchaseCheckedAt: items.map((i) => results.get(keyOfItem(i))!.checkedAt).sort()[0] } : {}),
@@ -405,7 +410,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     );
   }
   target.live = { groupName: corner.groupName, listPath: corner.listPath, performances: corner.entries.length };
-  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES || !!screenImageRights, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT };
+  target.liveHistory = { picks, showProductImages: LIVE_HISTORY_SHOW_PRODUCT_IMAGES || !!screenImageRights, hidePrice: LIVE_HISTORY_HIDE_PRICE, showPrice: LIVE_HISTORY_SHOW_PRICE, prLabel: LIVE_HISTORY_PR_LABEL, layout: LIVE_HISTORY_LAYOUT, ...(screenStyle2 ? { screenStyle: 2 as const } : {}) };
   return target;
 }
 
@@ -454,8 +459,12 @@ export async function resolveSiteJobInput(templateId: string, personName: string
   // ライブDVD・Blu-ray紹介: 冒頭の「ライブ{形式}N選」の N・形式は実際に紹介する商品に合わせる（掲載が変わったら台本を作り直す）
   if (isLiveHistoryTemplateId(templateId)) {
     const picks = target.liveHistory?.picks ?? [];
+    // 実画面型 v2: 読み上げは「ライブN選」まで（形式は画面の3行目。画面の文字はサーバーが作り直すので手で変えられない）
+    if (target.liveHistory?.screenStyle === 2 && !lines[0].text.includes(`ライブ${picks.length}選`)) {
+      throw new VideoJobError(`冒頭の台本に「ライブ${picks.length}選」を入れてください（紹介する商品の数が変わった場合は台本を作り直してください）。`, 400);
+    }
     const label = `ライブ${liveFormatsLabel(picks).text}${picks.length}選`;
-    if (!lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数・形式が変わった場合は台本を作り直してください）。`, 400);
+    if (target.liveHistory?.screenStyle !== 2 && !lines[0].text.includes(label)) throw new VideoJobError(`冒頭の台本に「${label}」を入れてください（紹介する商品の数・形式が変わった場合は台本を作り直してください）。`, 400);
   }
   // 推しグッズ5選: 冒頭の「推しグッズN選」の N は実際に紹介する商品の数
   if (isGoodsPickTemplateId(templateId)) {

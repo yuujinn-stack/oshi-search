@@ -36,6 +36,21 @@ export interface LiveHighlight {
   editions?: LiveEdition[];
 }
 
+/**
+ * 動画（ライブDVD・Blu-ray紹介の実画面型 v2）で読み上げる、公演の魅力・特典・おすすめの一文（公式ページに書かれている事実だけ。推測・創作で補わない）。
+ * text は「N本目、」の後に続く文（例「全26曲のライブ。初回限定盤は…付きで、…人に」）。short は上限に近いときの短い文（おすすめを外す）。
+ * chips は画面の事実の札（2つまで・各28文字以内）。fan は「こんな人に」の札（事実と結びついたものだけ）。
+ * editions: この盤が紹介する販売形態に無いときは使わない（特典の盤と一致させる）
+ */
+export interface LiveVideoPitch {
+  text: string;
+  kana: string;
+  short: { text: string; kana: string };
+  chips: string[];
+  fan: string;
+  editions?: LiveEdition[];
+}
+
 export interface LivePerformance {
   /** 特集内の識別子（GA4 のパラメータにも使う。英数字・ハイフン） */
   id: string;
@@ -56,6 +71,11 @@ export interface LivePerformance {
   /** 特徴を確認した公式ページ（sourceUrl と違う場合だけ）と確認日 */
   highlightSourceUrl?: string;
   highlightsCheckedAt?: string;
+  /** 動画の公演紹介（実画面型 v2）。先頭から優先。無ければ highlights の一文 */
+  videoPitches?: LiveVideoPitch[];
+  /** videoPitches を確認した公式ページと確認日 */
+  videoPitchSourceUrl?: string;
+  videoPitchesCheckedAt?: string;
 }
 
 export interface LiveArchiveGroup {
@@ -272,6 +292,20 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { text: '初回限定盤はドキュメンタリーとフォトブック', kana: 'しょかいげんていばんはどきゅめんたりーとふぉとぶっく', editions: ['初回限定盤'] },
     ],
     highlightsCheckedAt: '2026-12-02',
+    // 公式ページ（/musics/19790）: LIVE本編 2022.02.13・セットリスト26曲（全盤同じ）。初回限定盤のみ DISC2「Documentary of LIVE 2022 NEXT WINNER」・
+    // オーディオコメンタリー・特製フォトブックレット（全56ページ/フルカラー）
+    videoPitches: [
+      {
+        text: '全26曲のライブ。初回限定盤はフォトブック付きで、写真も楽しみたい人に',
+        kana: 'ぜんにじゅうろっきょくのらいぶ。しょかいげんていばんはふぉとぶっくつきで、しゃしんもたのしみたいひとに',
+        short: { text: '全26曲のライブ。初回限定盤はフォトブック付き', kana: 'ぜんにじゅうろっきょくのらいぶ。しょかいげんていばんはふぉとぶっくつき' },
+        chips: ['ライブ本編 全26曲', '初回限定盤 ドキュメンタリー＋56ページのフォトブック'],
+        fan: '写真も楽しみたい人に',
+        editions: ['初回限定盤'],
+      },
+    ],
+    videoPitchSourceUrl: 'https://www.sd-milk.com/musics/19790',
+    videoPitchesCheckedAt: '2026-12-05',
   },
   {
     id: 'milk-2024-hero', groupName: 'M!LK', title: 'M!LK CONCERT TOUR 2024「HERO」', releaseDate: '2024-10-30',
@@ -288,6 +322,20 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
       { text: '通常盤はメンバーごとのマルチアングル映像', kana: 'つうじょうばんはめんばーごとのまるちあんぐるえいぞう', editions: ['通常盤'] },
     ],
     highlightsCheckedAt: '2026-12-02',
+    // 公式ページ（/musics/19794）: LIVE本編 2024.6.9（約140分）・22曲（アンコール3曲を含む。全盤同じ）。通常盤のみ メンバー5人それぞれのマルチアングル映像。
+    // 初回限定盤 DISC2 ドキュメンタリー・特製フォトブックレット（全100ページ/フルカラー）
+    videoPitches: [
+      {
+        text: '本編約140分。通常盤はメンバー別マルチアングルで、推しメンを追いたい人に',
+        kana: 'ほんぺんやくひゃくよんじゅっぷん。つうじょうばんはめんばーべつまるちあんぐるで、おしめんをおいたいひとに',
+        short: { text: '本編約140分。通常盤はメンバー別マルチアングル', kana: 'ほんぺんやくひゃくよんじゅっぷん。つうじょうばんはめんばーべつまるちあんぐる' },
+        chips: ['ライブ本編 約140分・全22曲', '通常盤 メンバー5人のマルチアングル映像'],
+        fan: '推しメンを追いたい人に',
+        editions: ['通常盤'],
+      },
+    ],
+    videoPitchSourceUrl: 'https://www.sd-milk.com/musics/19794',
+    videoPitchesCheckedAt: '2026-12-05',
   },
   {
     id: 'milk-2024-i-can-drink', groupName: 'M!LK', title: '10th Anniversary M!LK ARENA TOUR 2024「I CAN DRINK!」', releaseDate: '2025-06-11',
@@ -306,5 +354,19 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
     ],
     highlightSourceUrl: 'https://www.sd-milk.com/musics/19795',
     highlightsCheckedAt: '2026-12-02',
+    // 公式ページ（/musics/19795）: 作品名「10th Anniversary … ARENA TOUR 2024」・ライブ本編32曲（アンコール3曲を含む。全盤同じ）。
+    // 初回限定盤のみ DISC2「ツアー全公演に密着したドキュメンタリー収録（約85分）」・特製フォトブックレット（全100ページ）。通常盤のみ マルチアングル映像
+    videoPitches: [
+      {
+        text: '10周年のアリーナツアー。初回限定盤はドキュメンタリー付きで、裏側も見たい人に',
+        kana: 'じゅっしゅうねんのありーなつあー。しょかいげんていばんはどきゅめんたりーつきで、うらがわもみたいひとに',
+        short: { text: '10周年のアリーナツアー。初回限定盤はドキュメンタリー付き', kana: 'じゅっしゅうねんのありーなつあー。しょかいげんていばんはどきゅめんたりーつき' },
+        chips: ['10周年のアリーナツアー 全32曲', '初回限定盤 全公演密着ドキュメンタリー約85分'],
+        fan: 'ツアーの裏側も見たい人に',
+        editions: ['初回限定盤'],
+      },
+    ],
+    videoPitchSourceUrl: 'https://www.sd-milk.com/musics/19795',
+    videoPitchesCheckedAt: '2026-12-05',
   },
 ];

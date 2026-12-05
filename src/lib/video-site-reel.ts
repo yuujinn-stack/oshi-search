@@ -106,6 +106,11 @@ export const LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS: LiveImageRights = 'unverified';
  * 対象は紹介する公演のカードの画像だけ（冒頭の検索演出・締めの画面・ほかの公演・ほかのテンプレートの画像は従来どおり隠す）。
  * 画像のダウンロード・加工はしない（imageUrl は入れない）。表示をやめるときは null にする（撮影で画像を隠した従来の表示に戻る）
  */
+/**
+ * 実画面型のデザインの版（2026-12-05 改善案）。2 = 冒頭を短く（約4〜5秒で最初の公演）・ジャケット画像を切り出して大きく → 商品カード全体・
+ * 公演の魅力/特典/おすすめ（公式で確認した videoPitches）。1 = 従来（問いかけ＋検索演出 6〜8.5秒・商品カード全体）
+ */
+export const LIVE_HISTORY_SCREEN_STYLE: 1 | 2 = 2;
 export const LIVE_HISTORY_SCREEN_IMAGE_RIGHTS: Exclude<LiveImageRights, 'unverified'> | null = 'display';
 /**
  * 動画のレイアウト（商品画像の有無とは別の設定）。
@@ -481,6 +486,8 @@ export interface LiveHistoryPick {
   purchaseStatus?: 'available' | 'unconfirmed';
   /** 音声付きの生成前の最終確認で、items の販売形態すべてが購入できると確認した日時（ISO。音声付きのジョブだけ） */
   purchaseRecheckedAt?: string;
+  /** 実画面型 v2: 画面の事実の札・「こんな人に」の札（公式で確認した videoPitches。読み上げの文と同じもの） */
+  pitch?: { chips: string[]; fan: string };
 }
 
 export interface SiteLiveHistory {
@@ -495,6 +502,8 @@ export interface SiteLiveHistory {
   prLabel: string;
   /** レイアウト（LIVE_HISTORY_LAYOUT。画像の有無とは別） */
   layout: LiveHistoryLayout;
+  /** 実画面型のデザインの版（LIVE_HISTORY_SCREEN_STYLE。2 のときだけ入れる） */
+  screenStyle?: 2;
 }
 
 /**
@@ -616,6 +625,19 @@ export function liveHighlightOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): { 
   for (const h of perf?.highlights ?? []) {
     if (h.editions && !pick.items.some((i) => (h.editions as readonly string[]).includes(i.edition))) continue;
     return { kind: 'highlight', text: h.text, kana: h.kana };
+  }
+  return null;
+}
+
+/**
+ * 実画面型 v2 の公演紹介（掲載リスト LIVE_PERFORMANCES の videoPitches。公式ページで確認した内容だけ）。
+ * 盤を限った内容は、紹介する盤（items）にその盤があるときだけ。登録が無ければ null（従来の highlights の一文になる。推測で作らない）
+ */
+export function liveVideoPitchOf(pick: Pick<LiveHistoryPick, 'id' | 'items'>): import('./live-archive/catalog').LiveVideoPitch | null {
+  const perf = LIVE_PERFORMANCES.find((p) => p.id === pick.id);
+  for (const v of perf?.videoPitches ?? []) {
+    if (v.editions && !pick.items.some((i) => (v.editions as readonly string[]).includes(i.edition))) continue;
+    return v;
   }
   return null;
 }
@@ -873,6 +895,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const name = target.name;
   const drafts: Draft[] = [];
   // 推しグッズ5選: 商品の区間の紹介文の候補（尺に合わせて短い候補に替える）
+  const pitchChoices: Array<{ di: number; head: { text: string; kana: string }; pitch: import('./live-archive/catalog').LiveVideoPitch }> = [];
   const goodsChoices: Array<{ di: number; head: { text: string; kana: string }; options: GoodsNarrationOption[]; idx: number }> = [];
   // 推しグッズ（A案・B案）の紹介文の追加の材料（推測しない）:
   //   出演 … 作品データと結びついた映像作品（p.work）。人物は「{名前}出演」、グループはメンバー全員なら「{グループ}全員出演」、
@@ -1062,7 +1085,16 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       }
       const n = picks.length;
       const fmt = liveFormatsLabel(picks);
-      if (target.liveHistory?.layout === 'screen') {
+      const v2 = target.liveHistory?.layout === 'screen' && target.liveHistory?.screenStyle === 2;
+      if (v2) {
+        // 実画面型 v2（2026-12-05 改善案）: 短い冒頭（約4〜5秒で最初の公演）。画面は3行「最近{名前}を好きになった人へ／絶対チェックしたいライブN選／{形式}」
+        hook(
+          `最近${name}を好きになった人へ。絶対チェックしたいライブ${n}選！`,
+          `さいきん${k(name)}をすきになったひとへ。ぜったいちぇっくしたいらいぶ${LIVE_SEN_KANA[n]}！`,
+          target.kind === 'person' ? live.groupName : undefined,
+          `最近${name}を好きになった人へ\n絶対チェックしたいライブ${n}選\n${fmt.text}`,
+        );
+      } else if (target.liveHistory?.layout === 'screen') {
         // 実画面型（2026-12-05）: 冒頭は対象に合わせた問いかけ → 推しサーチの検索演出（画面）。「ライブ{形式}N選」は紹介する公演の数・形式に合わせる
         // 画面の最後の行（「ライブDVD・Blu-ray 3選」）はバッジで見せる（問いかけの3行とは分ける）
         hook(
@@ -1088,6 +1120,15 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         const head = last ? '最後の1本、' : `${no}本目、`;
         const headKana = last ? 'さいごのいっぽん、' : `${LIVE_ORDINAL_KANA[no]}、`;
         // 作品ならではの特徴（公式ページで確認して掲載リストに登録したもの）を優先。無ければ従来の販売形態の説明
+        // v2: 公演の魅力・特典・おすすめ（公式で確認した videoPitches）を優先
+        const pitch = v2 ? liveVideoPitchOf(p) : null;
+        if (pitch) {
+          // 最後は短く「ラスト、」（公演の紹介に時間を使う）
+          const h = last ? { text: 'ラスト、', kana: 'らすと、' } : { text: head, kana: headKana };
+          pitchChoices.push({ di: drafts.length, head: h, pitch });
+          drafts.push({ key: steps[i], label: p.title, text: `${h.text}${pitch.text}`, kana: `${h.kana}${pitch.kana}`, sub: `${formatLiveReleaseDate(p.releaseDate)}発売` });
+          return;
+        }
         const feature = liveHighlightOf(p) ?? liveFeatureOf(p, used);
         used.add(feature.kind);
         drafts.push({ key: steps[i], label: p.title, text: `${head}${feature.text}`, kana: `${headKana}${feature.kana}`, sub: `${formatLiveReleaseDate(p.releaseDate)}発売` });
@@ -1228,6 +1269,11 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     if (total() > siteMaxSecondsFor(templateId) - 1 + 1e-9) {
       drafts[0] = { ...drafts[0], text: drafts[0].text.replace('推しサーチで探した、', ''), kana: drafts[0].kana.replace('おしさーちでさがした、', '') };
     }
+    // v2: まだ上限に近ければ、読みの長い公演から短い文（おすすめを外す。事実は残す）に替える
+    for (const c of [...pitchChoices].sort((a, b) => estimateSiteSeconds(drafts[b.di].kana) - estimateSiteSeconds(drafts[a.di].kana))) {
+      if (total() <= siteMaxSecondsFor(templateId) - 1 + 1e-9) break;
+      drafts[c.di] = { ...drafts[c.di], text: `${c.head.text}${c.pitch.short.text}`, kana: `${c.head.kana}${c.pitch.short.kana}` };
+    }
   }
   // 推しグッズ5選: 音声なしの見積もりが上限（SITE_MAX_SECONDS）を超えるときだけ、読みの長い商品から順に短い候補（名前・商品名の語を外す）に替える
   if (goodsChoices.length > 0) {
@@ -1335,6 +1381,11 @@ export const LIVE_HISTORY_TIMING = { hookMin: 3.2, hookMax: 5.5, stepMin: 3.0, c
  * 公演は商品カードを読める5〜7秒（1公演5〜7秒の指定）、締め3秒以上。3公演で約27〜30秒・4公演でも32秒まで
  */
 export const LIVE_HISTORY_SCREEN_TIMING = { hookMin: 6.0, hookMax: 8.5, stepMin: 5.0, stepMax: 7.0, ctaMin: 3.0 } as const;
+/**
+ * 実画面型 v2（LIVE_HISTORY_SCREEN_STYLE = 2）: 冒頭は約4〜5秒で最初の公演へ（短い問いかけ＋検索演出）。短くした分は公演の紹介へ
+ * （前半ジャケット画像を大きく・後半商品カード全体。1公演5.5〜8秒）。締め3秒以上
+ */
+export const LIVE_HISTORY_SCREEN_V2_TIMING = { hookMin: 4.0, hookMax: 5.2, stepMin: 5.5, stepMax: 8.0, ctaMin: 3.0 } as const;
 /** 推しグッズ5選の区間の長さ（音声なし・秒）: 商品は1つ2.8秒以上（5件でも24秒に収める）・冒頭3.2〜5.0秒・締め3.0秒以上 */
 export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
 /**
@@ -1394,7 +1445,7 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
   }
   // D案の実画面型（LIVE_HISTORY_LAYOUT = screen）: 冒頭の検索演出・公演ごとの商品カードを見せる長さ（LIVE_HISTORY_SCREEN_TIMING）
   if (templateId && isLiveHistoryTemplateId(templateId) && LIVE_HISTORY_LAYOUT === 'screen') {
-    const t = LIVE_HISTORY_SCREEN_TIMING;
+    const t = LIVE_HISTORY_SCREEN_STYLE === 2 ? LIVE_HISTORY_SCREEN_V2_TIMING : LIVE_HISTORY_SCREEN_TIMING;
     return segments.map((s, i) => {
       const est = estimateSiteSeconds(lines[i]?.kana ?? '');
       if (s.kind === 'hook') return r(Math.min(t.hookMax, Math.max(t.hookMin, est + 0.5)));

@@ -419,3 +419,29 @@ describe('スクリーンショットの取得だけのジョブ（2026-12-05・
     expect(() => parseOshiSiteInput({ ...base, capturePreview: true, audio: { sourceJobId: '00000000-0000-0000-0000-000000000000', wavUrl: 'https://x.public.blob.vercel-storage.com/a.wav', srtUrl: 'https://x.public.blob.vercel-storage.com/a.srt' } })).toThrow();
   });
 });
+
+describe('実画面型 v2（2026-12-05 改善案）: 短い冒頭・公演の魅力/特典/おすすめ', () => {
+  it('公演紹介は公式で確認した videoPitches だけ・盤の条件が合うときだけ使う', async () => {
+    const { liveVideoPitchOf, LIVE_HISTORY_SCREEN_STYLE, LIVE_HISTORY_SCREEN_V2_TIMING } = await import('../video-site-reel');
+    expect(LIVE_HISTORY_SCREEN_STYLE).toBe(2);
+    expect(LIVE_HISTORY_SCREEN_V2_TIMING.hookMax).toBeLessThanOrEqual(5.2);
+    const items = (edition: '初回限定盤' | '通常盤') => [{ format: 'Blu-ray' as const, edition }];
+    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('初回限定盤') })?.fan).toBe('写真も楽しみたい人に');
+    // 初回限定盤を紹介しないときは、初回限定盤の特典の文を使わない
+    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('通常盤') })).toBeNull();
+    expect(liveVideoPitchOf({ id: 'milk-2024-hero', items: items('通常盤') })?.chips).toContain('通常盤 メンバー5人のマルチアングル映像');
+    expect(liveVideoPitchOf({ id: 'no-such', items: items('通常盤') })).toBeNull();
+  });
+  it('読みはひらがなだけ・短い文は事実を残す（おすすめだけ外す）', async () => {
+    const { LIVE_PERFORMANCES } = await import('../live-archive/catalog');
+    for (const p of LIVE_PERFORMANCES) {
+      for (const v of p.videoPitches ?? []) {
+        expect(v.kana).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
+        expect(v.short.kana).toMatch(/^[\p{Script=Hiragana}ー、。！]+$/u);
+        expect(v.text.startsWith(v.short.text)).toBe(true);
+        expect(v.chips.length).toBeLessThanOrEqual(2);
+        expect(p.videoPitchesCheckedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      }
+    }
+  });
+});
