@@ -286,10 +286,13 @@ export function superSaleCta(): SiteCtaText {
     sub: 'プロフィールのリンクから\nチェック！',
   };
 }
-export function liveHistoryCta(formats: LiveFormatsLabel = LIVE_FORMATS_BOTH): SiteCtaText {
+export function liveHistoryCta(formats: LiveFormatsLabel = LIVE_FORMATS_BOTH, opts: { screenStyle?: 2 } = {}): SiteCtaText {
+  // 実画面型 v2: 読み上げは英字の語（DVD・Blu-ray）を読まない短い文（CapCut は英字の語の前後で間を空けて読むため約2倍の長さになる。2026-12-05 の音声で確認）。
+  // 画面の文字（title）は従来どおり形式を出す
+  const v2 = opts.screenStyle === 2;
   return {
-    text: `気になった${formats.text}は、推しサーチでチェック！`,
-    kana: `きになった${formats.kana}は、おしさーちでちぇっく！`,
+    text: v2 ? '気になったライブ映像は、推しサーチでチェック！' : `気になった${formats.text}は、推しサーチでチェック！`,
+    kana: v2 ? 'きになったらいぶえいぞうは、おしさーちでちぇっく！' : `きになった${formats.kana}は、おしさーちでちぇっく！`,
     title: `気になった${formats.text}は\n推しサーチで商品・購入先を\nチェック！`,
     sub: LIVE_HISTORY_CTA_SUB,
   };
@@ -335,7 +338,7 @@ export function siteCtaOf(
   templateId: SiteTemplateId,
   key: SiteCtaKey,
   sale?: Pick<SaleVideoState, 'id'> | null,
-  liveHistory?: Pick<SiteLiveHistory, 'picks'> | null,
+  liveHistory?: Pick<SiteLiveHistory, 'picks' | 'screenStyle'> | null,
   superSale?: Pick<RakutenCampaignState, 'phase'> | null,
 ): SiteCtaText | null {
   if (isSuperSaleTemplateId(templateId)) return key === 'supersale' && superSale ? superSaleCta() : null;
@@ -344,7 +347,7 @@ export function siteCtaOf(
     const c = saleVideoConfigOf(sale.id);
     return c ? c.cta[SALE_CTA_KIND[templateId]] : null;
   }
-  if (isLiveHistoryTemplateId(templateId)) return key === 'live' ? liveHistoryCta(liveFormatsLabel(liveHistory?.picks ?? [])) : null;
+  if (isLiveHistoryTemplateId(templateId)) return key === 'live' ? liveHistoryCta(liveFormatsLabel(liveHistory?.picks ?? []), { screenStyle: liveHistory?.screenStyle }) : null;
   if (isGoodsPickTemplateId(templateId)) return key === 'goods' ? GOODS_PICK_CTA : null;
   if (isGoodsDiscoveryTemplateId(templateId)) return key === 'discovery' ? GOODS_DISCOVERY_CTA : null;
   return key === 'sale' || key === 'live' || key === 'goods' || key === 'discovery' || key === 'supersale' ? null : SITE_CTA_OPTIONS[key];
@@ -1381,7 +1384,12 @@ export const LIVE_HISTORY_SCREEN_TIMING = { hookMin: 6.0, hookMax: 8.5, stepMin:
  * 実画面型 v2（LIVE_HISTORY_SCREEN_STYLE = 2）: 冒頭は約4〜5秒で最初の公演へ（短い問いかけ＋検索演出）。短くした分は公演の紹介へ
  * （前半ジャケット画像を大きく・後半商品カード全体。1公演5.5〜8秒）。締め3秒以上
  */
-export const LIVE_HISTORY_SCREEN_V2_TIMING = { hookMin: 4.0, hookMax: 5.2, stepMin: 5.5, stepMax: 8.0, ctaMin: 3.0 } as const;
+export const LIVE_HISTORY_SCREEN_V2_TIMING = { hookMin: 4.0, hookMax: 5.6, stepMin: 5.0, stepMax: 8.0, ctaMin: 3.0 } as const;
+/**
+ * 実画面型 v2 の読み上げの見積もりの倍率。CapCut の実際の読み上げは estimateSiteSeconds（8音/秒）の約1.2倍の長さ
+ * （2026-12-05 M!LK の CapCut 音声で確認: 冒頭1.14・公演1.18〜1.25倍）。台本の長さ・区間の配分はこの倍率で見積もり、32秒に収める
+ */
+export const LIVE_HISTORY_V2_CAPCUT_FACTOR = 1.25;
 /** 推しグッズ5選の区間の長さ（音声なし・秒）: 商品は1つ2.8秒以上（5件でも24秒に収める）・冒頭3.2〜5.0秒・締め3.0秒以上 */
 export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, ctaMin: 3.0 } as const;
 /**
@@ -1442,8 +1450,9 @@ export function allocateSiteSlots(segments: Pick<SiteSegment, 'kind' | 'step'>[]
   // D案の実画面型（LIVE_HISTORY_LAYOUT = screen）: 冒頭の検索演出・公演ごとの商品カードを見せる長さ（LIVE_HISTORY_SCREEN_TIMING）
   if (templateId && isLiveHistoryTemplateId(templateId) && LIVE_HISTORY_LAYOUT === 'screen') {
     const t = LIVE_HISTORY_SCREEN_STYLE === 2 ? LIVE_HISTORY_SCREEN_V2_TIMING : LIVE_HISTORY_SCREEN_TIMING;
+    const factor = LIVE_HISTORY_SCREEN_STYLE === 2 ? LIVE_HISTORY_V2_CAPCUT_FACTOR : 1;
     return segments.map((s, i) => {
-      const est = estimateSiteSeconds(lines[i]?.kana ?? '');
+      const est = estimateSiteSeconds(lines[i]?.kana ?? '') * factor;
       if (s.kind === 'hook') return r(Math.min(t.hookMax, Math.max(t.hookMin, est + 0.5)));
       if (s.kind === 'cta') return r(Math.max(t.ctaMin, est + 0.6));
       return r(Math.min(t.stepMax, Math.max(t.stepMin, est + 0.8)));

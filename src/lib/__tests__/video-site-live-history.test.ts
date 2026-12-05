@@ -424,11 +424,11 @@ describe('実画面型 v2（2026-12-05 改善案）: 短い冒頭・公演の魅
   it('公演紹介は公式で確認した videoPitches だけ・盤の条件が合うときだけ使う', async () => {
     const { liveVideoPitchOf, LIVE_HISTORY_SCREEN_STYLE, LIVE_HISTORY_SCREEN_V2_TIMING } = await import('../video-site-reel');
     expect(LIVE_HISTORY_SCREEN_STYLE).toBe(2);
-    expect(LIVE_HISTORY_SCREEN_V2_TIMING.hookMax).toBeLessThanOrEqual(5.2);
+    expect(LIVE_HISTORY_SCREEN_V2_TIMING.hookMax).toBeLessThanOrEqual(5.6);
     const items = (edition: '初回限定盤' | '通常盤') => [{ format: 'Blu-ray' as const, edition }];
-    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('初回限定盤') })?.fan).toBe('写真も楽しみたい人に');
+    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('初回限定盤') })?.fan).toBe('写真も見たい人に');
     // 初回限定盤を紹介しないときは、初回限定盤の特典の文を使わない（盤を限らない文になる）
-    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('通常盤') })?.fan).toBe('たくさんの曲を楽しみたい人に');
+    expect(liveVideoPitchOf({ id: 'milk-2022-next-winner', items: items('通常盤') })?.fan).toBe('曲をたっぷり楽しみたい人に');
     expect(liveVideoPitchOf({ id: 'milk-2024-hero', items: items('通常盤') })?.chips).toContain('通常盤 メンバー5人のマルチアングル映像');
     expect(liveVideoPitchOf({ id: 'no-such', items: items('通常盤') })).toBeNull();
   });
@@ -461,9 +461,10 @@ describe('実画面型 v2（2026-12-05 改善案）: 短い冒頭・公演の魅
         for (const ed of v.editions ?? []) expect(editions.has(ed), `${e.performanceId} ${ed}`).toBe(true);
         // 盤を限った特典の文は、その盤の名前を含む（紹介する盤と一致させる）
         if (v.editions) expect(v.editions.some((ed) => v.text.includes(ed)), v.text).toBe(true);
-        // 長さ: 3公演までの文（「1本目、」込み）は6.6秒まで・4公演の短い文は4.7秒まで（32秒に収め、読み上げを急がせない）
-        expect(estimateSiteSeconds(`いっぽんめ、${v.kana}`), v.text).toBeLessThanOrEqual(6.6);
-        expect(estimateSiteSeconds(`らすと、${v.short.kana}`), v.short.text).toBeLessThanOrEqual(4.7);
+        // 長さ（CapCut の実際の読み上げ＝見積もり×1.25。2026-12-05 の音声で確認）: 3公演までの文（「1本目、」込み）は見積もり5.1秒まで・
+        // 4公演の短い文（「ラスト、」込み）は3.65秒まで（冒頭・締めと合わせて31秒以内。読み上げを急がせない）
+        expect(estimateSiteSeconds(`いっぽんめ、${v.kana}`), v.text).toBeLessThanOrEqual(5.1);
+        expect(estimateSiteSeconds(`らすと、${v.short.kana}`), v.short.text).toBeLessThanOrEqual(3.65);
       }
     }
     // M!LK・Snow Man・SixTONES の掲載中の公演はすべて登録済み
