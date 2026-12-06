@@ -24,7 +24,8 @@ vi.mock('@/lib/group-meta', () => ({ ensureGroupMeta: mockEnsureGroupMeta }));
 vi.mock('@/lib/group-membership-store', () => ({ getAllMembershipRecords: mockGetAllMembershipRecords }));
 vi.mock('@/lib/group-membership-service', () => ({ saveMembershipsForPerson: mockSaveMembershipsForPerson }));
 
-import { GET, POST, MAX_MULTI_PERSONS } from '@/app/api/admin/people-membership-import/route';
+import { GET, POST } from '@/app/api/admin/people-membership-import/route';
+import { MAX_MULTI_PERSONS } from '@/lib/people-membership-import-limits';
 
 // テスト用人物データ
 const PERSONS_FIXTURE = [

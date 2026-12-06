@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { MAX_MULTI_PERSONS } from '@/lib/people-membership-import-limits';
 import { ensureGroupMeta } from '@/lib/group-meta';
 import { getAllPersonsMerged } from '@/lib/persons';
 import { getAllPersonMetas } from '@/lib/person-meta';
@@ -43,7 +44,6 @@ function templateMeta(
   return out;
 }
 
-export const MAX_MULTI_PERSONS = 100;
 
 // ── GET: グループメンバー or 個人 or 複数人 + 既存メタを返す（テンプレート生成用）──
 export async function GET(req: Request) {

@@ -7079,3 +7079,10 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 修正（サイト）: `LIVE_HISTORY_V2_CAPCUT_FACTOR = 1.25`（区間の配分・短い文への切り替えの見積もり）。v2 の締めの読み上げは「気になったライブ映像は、推しサーチでチェック！」（画面の文字は従来どおり）。`video-pitches.ts` の文を「公演の魅力。〇〇な人は〇〇盤を」の形に短く（特典の詳しい内容は画面の札）。テストの長さの基準を実際の読み上げに合わせた。
 - 修正（Worker）: D案だけ、次の文の書き出しで始まる cue も文の始まりにする（`cuesStartingLineHead`）。読み上げの途中で始まる文は区切りの時刻を字幕のままにする。速さの確認で締めの文は比べない（公演の文・冒頭は今までどおり確かめる）。回帰テスト `liveHistoryCapcutSync.test.ts`（実際の字幕・無音区間）。
 - 21:29 の音声（旧 v2 台本・約36秒）は32秒に収まらず、台本も変わったため再利用できない（新しい台本で音声を作り直す）。
+
+## Task 215a：本番ビルドの型エラー（people-membership-import の MAX_MULTI_PERSONS）の解消（2026-12-06）
+
+- 症状：`next build --webpack` の型チェックで `Route "src/app/api/admin/people-membership-import/route.ts" does not match the required types of a Next.js Route. "MAX_MULTI_PERSONS" is not a valid Route export field.` で停止
+- 原因：Next.js の route.ts は決まった名前（GET・POST・dynamic 等）しか export できないが、上限の定数 `MAX_MULTI_PERSONS` を export していた（Task 3c418c4 で追加。使っているのは route 自身とテストだけ）
+- 修正：定数を新規 `src/lib/people-membership-import-limits.ts` に移し、route.ts とテスト `people-membership-import.test.ts` はそこから import。値（100）・API の動作・管理画面（MembershipImportClient は従来どおり自前の定数）は変更なし
+- 確認：tsc 0件、該当テスト34件・全体 226ファイル/3,496件成功、`next build --webpack` 成功
