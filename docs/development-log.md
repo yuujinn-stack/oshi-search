@@ -7086,3 +7086,36 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 原因：Next.js の route.ts は決まった名前（GET・POST・dynamic 等）しか export できないが、上限の定数 `MAX_MULTI_PERSONS` を export していた（Task 3c418c4 で追加。使っているのは route 自身とテストだけ）
 - 修正：定数を新規 `src/lib/people-membership-import-limits.ts` に移し、route.ts とテスト `people-membership-import.test.ts` はそこから import。値（100）・API の動作・管理画面（MembershipImportClient は従来どおり自前の定数）は変更なし
 - 確認：tsc 0件、該当テスト34件・全体 226ファイル/3,496件成功、`next build --webpack` 成功
+
+## Task 215：セール告知ストーリーズ（静止画・1枚完結）`/admin/sale-story`（2026-12-06・worktree `~/dev/oshi-search-sale-story`・ブランチ feat/rakuten-sale-story・本番反映は追記を参照）
+
+### 目的
+楽天スーパーSALE などのセール期間に、Instagram ストーリーズ1枚（1080×1920 PNG）だけで「セール開催中 → 推しの商品 → 推しサーチで探せる → リンクスタンプ」まで伝わる画像を作り、サイト流入と楽天アフィリエイト収益につなげる。
+
+### 方針（既存機能の再利用・区別）
+- 動画生成（/admin/video-maker）・既存のストーリーズ作成（/admin/story-maker）とは別画面。既存テンプレートの描画・記録は変更なし
+- 再利用：PNG 書き出し（story-maker の `png-export.ts`・DOM → SVG foreignObject → canvas）、商品の選び方（`goods-data.ts` の `sectionsOf`＝公開中のグループページと同じ関連商品）、商品画像の取得（`fetchImageAsDataUrl`）、販売状況（`goods-pick/purchase.ts`＝価格・在庫の定期更新が保存した値。動画と同じ）、UTM（`story-maker/utm.ts`）、イベントの日時（トップの特設コーナー `SALE_CORNERS`）
+- 楽天APIの呼び出し・新しい外部サービス・DB/Redis への書き込みなし。商品画像は商品データの画像をサーバーで取得したもの（スクリーンショット・AI画像は使わない）
+
+### 変更ファイル
+- 新規 `src/lib/sale-story/config.ts`：イベント（SALE_CORNERS から自動＋お買い物マラソン/ブラックフライデー/大感謝祭/その他/通常時の雛形）、配色5種、テンプレート5種（rakuten_sale_general_story / group / collection / reward / lastchance）、セーフエリア（上250・下1650）・リンクスタンプの余白（1478〜1636）、固定文言（PR・注記・誘導文）
+- 新規 `src/lib/sale-story/core.ts`（純粋関数）：日本時間の表示（12/11(金) 午前1:59まで）・開催状態、禁止表現の検出（◯%・OFF・割引・半額・全品・◯円・◯倍）、自動選定 `pickSaleStoryProducts`、種類のラベル、UTM 付きURL（推しサーチ以外は不可）、ファイル名
+- 新規 `src/server/sale-story/goods.ts`・`src/app/api/admin/sale-story/goods/route.ts`：候補（販売終了・予約・取り寄せ・リンク切れ・期限切れカレンダーを除外。確認済み=available／それ以外=未確認）と、候補にある商品だけの画像（data: URL・最大5件）
+- 新規 `src/app/admin/sale-story/`：`page.tsx`（グループ一覧の読み取りのみ・noindex）、`SaleStoryClient.tsx`（①イベント ②テンプレート ③グループ ④商品 ⑤文言 ⑥誘導先URL・プレビュー・PNG保存・URLコピー）、`SaleStorySlide.tsx`（5テンプレートの描画）
+- `src/server/story-maker/goods-data.ts`：`sectionsOf` を export（中身は変更なし）
+- `src/app/admin/AdminLayoutClient.tsx`（ナビ「🛍️ セール告知ストーリーズ」）、`src/app/admin/instagram/page.tsx`（カード追加）
+- テスト新規 `src/lib/__tests__/sale-story.test.tsx`（28件）
+
+### 設計上の判断・注意点
+- 自動選定：画像のある商品だけ・同じ作品の盤違いは1つ・購入できると確認済みを先・特典表記（【先着特典】等）のない出品を先（特典の告知画像・文字だけの画像が多いため）・雑誌（◯月号・Vol.・表紙）は写真集/CD/映像の後。**グッズは自動では選ばない**（楽天市場の出品はファンの手作り品・転売品が混ざり公式か判断できない。候補から手動追加は可・警告あり）。全体告知型はグループごとに1件・種類をずらす
+- 過去の商品発見型：推しサーチにはライブ映像が無いグループが多い（Snow Man・SixTONES は映像がドラマ・映画のみ、2026-12-06 確認）。選んだ商品にライブ映像が無いと警告し、「推しの過去の映像・アルバム、全部持ってる？」にワンクリックで変更できる
+- 商品の配置 `layoutProducts`：画像の実際の縦横比で幅を決め（高さをそろえる）、1行／2行のうち画像が大きくなるほうを選ぶ。`object-fit: contain` で切らない・伸ばさない。画像に文字を重ねない
+- 文字サイズはブラウザの実フォントで測る（canvas measureText）。プレビューはマウント後に描く（SSR との食い違い防止）。枠からのはみ出しはプレビューの DOM で検出し保存を止める
+- 価格・割引率は描かない。注記「※セール対象・価格は楽天市場でご確認ください（対象外の商品もあります）」を必ず入れる。PR 表記を上部に。リンクスタンプの偽物は描かない（点線の枠はプレビューのガイドだけ）
+- 保存不可：終了後・日時未入力・終了間近型で終了日時なし・商品3件未満・画像なし・禁止表現・はみ出し・推しサーチ以外のURL。注意：開催前・終了まで48時間超の「まもなく終了」・販売状況未確認の商品・自動確認されていない日時
+- 次のイベントは SALE_CORNERS に追加すれば選択肢に出る（配色は id から推定、画面で変更可）。SALE_CORNERS に無いイベントは雛形を選び、名称・日時を入力
+
+### 確認
+- tsc 0件、vitest 226ファイル/3,496件成功。`next build --webpack` のコンパイル成功（型チェックは既存の `people-membership-import/route.ts` の `MAX_MULTI_PERSONS` export で失敗＝origin/main から存在する問題で今回の変更とは無関係。Turbopack は worktree の node_modules がシンボリックリンクのため使えず）
+- `next dev --webpack` ＋ Playwright（管理セッションをローカルで発行・本番DBは読み取りのみ）で、管理画面の操作どおり 自動選定 → PNG 保存 を7種類実行：全体告知・Snow Man・M!LK・SixTONES・過去の商品（Snow Man）・ご褒美・終了間近。すべて 1080×1920、はみ出し検出なし、コンソールエラーなし。出力 `tools/canva-instagram/output/rakuten-sale-story/final/`（git 管理外）
+- 通常時（セール表記なし）・お買い物マラソン（日時未入力は保存不可／入力で表示）・禁止表現（「全品50%OFF」で保存不可）も確認

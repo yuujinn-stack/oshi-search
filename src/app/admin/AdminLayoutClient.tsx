@@ -13,6 +13,7 @@ export const NAV_ITEMS = [
   { href: '/admin/photobooks',                 label: '📷 写真集管理' },
   { href: '/admin/instagram',                  label: '📸 Instagram管理' },
   { href: '/admin/story-maker',                label: '🎨 ストーリーズ作成' },
+  { href: '/admin/sale-story',                 label: '🛍️ セール告知ストーリーズ' },
   { href: '/admin/video-maker',                label: '🎬 動画生成' },
   { href: '/admin/rakuten-search',             label: '楽天検索' },
   { href: '/admin/price-refresh',              label: '価格更新' },

@@ -89,6 +89,13 @@ const CARDS: InstagramHubCard[] = [
     href: '/admin/story-maker',
     cta: 'ストーリーズを作る',
   },
+  {
+    icon: '🛍️',
+    title: 'セール告知ストーリーズ（静止画）',
+    description: '楽天スーパーSALE などのセール期間に、推しの商品画像入りの1枚完結ストーリーズ（PNG 1080×1920）と誘導先URLを作成。5種類のテンプレート。',
+    href: '/admin/sale-story',
+    cta: 'セール告知を作る',
+  },
 ];
 
 /** published / (published + failed + needs_review)。分母が0件なら「—」を返す */

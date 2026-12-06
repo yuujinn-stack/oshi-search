@@ -150,7 +150,7 @@ export async function loadStoryGoods(
 
 export const STORY_SALE_CANDIDATES_MAX = 40;
 
-async function sectionsOf(target: { type: 'person' | 'group'; name: string }): Promise<{ name: string; sections: GoodsSection[] }> {
+export async function sectionsOf(target: { type: 'person' | 'group'; name: string }): Promise<{ name: string; sections: GoodsSection[] }> {
   const name = target.name.trim();
   if (!name || name.length > 100) throw new StoryGoodsError('人物またはグループを選んでください。', 400);
   return { name, sections: target.type === 'person' ? await personSections(name) : await groupSections(name) };
