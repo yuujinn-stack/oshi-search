@@ -7157,3 +7157,24 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 山中柔太朗 推しグッズ5選×CapCut（42c7fed1）：15.6秒・QA PASS。速さの比 03=0.81・04=1.00。5文とも各画面の開始0.15秒後に読み始め、画面の終わり前に読み終わる。商品画像は従来どおり許諾なしの代替デザイン。
   - 阿部亮平 まず見る3作×保存済みCapCut（093d8f77）：27.4秒・QA PASS。
   - 渡辺翔太 まず見る3作×音声なし（ac809a1f は上記の原因で失敗、生成履歴には具体的な理由が表示された → 修正後の 9d85817b）：16.6秒・QA PASS。
+
+## Task 217：動画「まず見る3作」台本の3作品（作品ID・紹介順）の固定、既存人物への適用、作業環境の整理（2026-12-09・本番の推しサーチは変更なし）
+
+**目的：** 台本（CapCut 音声）を作った3作品と、動画の生成時に使う3作品が食い違わないようにする（以前は作品IDを固定した人物以外、生成のたびに選び直していた）。
+
+**調査結果：** 「まず見る3作」の素材がある360人のうち、台本がある334人は全員、台本の元（前回の生成時の data.json、または選定・再選定の selection.json）に3作品の作品ID・順番があり、確実に特定できた（特定できない人物 0）。台本が無い26人は「使える作品が3作品に満たない」人物。25人（うち保存済み音声あり21人）は、台本の元が data.json で、その後の自動選定で selection.json は別の3作品になっていた → 以前の処理で生成すると、録音と違う作品になり得た。
+
+**変更（oshi-video-maker・コミット adaf95e）：**
+- `scripts/first3/first3ScriptWorks.ts`（新規）：台本の3作品の固定 `assets/captured-prototypes/{slug}-first3-v1/script-works.json`（作品ID・作品名・元・日時・書いた処理）。`diffFirst3Script`（保存済みの台本と、最新の作品名・配信情報で作る台本の違いと理由）。
+- `captureFirst3Pages.ts`：`writeFirst3Selection`（台本の作成・再選定・1作品だけ変更のすべて）のたびに固定を書き直す。生成は台本の3作品をこの順番で使い、選び直さない（台本がまだ無い人物だけ選定）。作品名・配信情報は推しサーチの Worker 用APIから毎回最新を取得。固定と台本が一致しない・作品が非公開・見放題/無料が無い場合は理由つきで中止。台本の文が変わる場合（例：見放題が無くなり無料だけ）は、CapCut では中止（`--strict-script`。変わる文と理由を生成履歴に表示）、音声なしは最新の情報で作り注意をログに出す。
+- `scripts/capcutStore.ts`：`resolveFirst3ScriptSource`・`loadFirst3ScriptWorks`（台本の元の判定。既存の `resolveFirst3ScriptInput` と同じ判定）。`first3ServerSource.ts`：`toWorkDetail` を公開（作品画像のURLも渡す）。`first3Produce.ts`：CapCut のとき `--strict-script`。
+- `scripts/first3/lockFirst3ScriptWorksAll.ts`（新規）：既存人物の一括固定（既定は確認のみ、`--apply` で script-works.json だけを書く。適用前後で保存済み音声の状態が変わらないことを確認）。2026-12-09 に適用：334人を固定、確認対象0、保存済み音声（使用可36人）の状態変化0。
+- 7日ごとの自動の選び直し（未生成・保存済み音声なし・作品固定なしの人物だけ）は従来どおり。選び直すと固定もその3作品に更新される（生成時に勝手に変わることはない）。
+- テスト `first3ScriptWorks.test.ts`（4件）。video-maker 全429件成功。Worker を再起動（台本準備は常駐プロセス内のため）し、テンプレート報告57件が前回の起動と同じことを確認。
+
+**本番での確認（すべて completed・QA PASS）：** 小島健（素材なし）で台本準備 → script-works.json が script-prep で作成 → 音声なしで2回生成し、どちらも同じ3作品・同じ順番。山中柔太朗（保存済みCapCut）・京本大我（保存済みCapCut、台本の元が data.json）は、録音した3作品のまま生成。
+
+**作業環境：**
+- oshi-video-maker はリモートが無い。バックアップ `~/dev-backup/2026-12-09-video-maker/`（git の全履歴の bundle〔検証済み・clone で復元確認〕、git 管理外の保存済みCapCut音声・台本/選定・読み・共通音声の tgz〔1161ファイル、件数一致〕、未コミット差分、.env.local〔権限600〕）。
+- oshi-search のローカル main：origin/main より102コミット遅れ。ローカルだけのコミット 941e65e は origin/main の ccb55a2 と同一内容。未コミット164件のうち78件は origin/main と同じ、89件は内容が違い、27件は origin/main に無い（U-NEXT訴求の管理画面・価格更新の権限設定等の別作業）ため同期していない。作業ツリーを変えずにスナップショットをローカルブランチ `backup/local-main-wip-20261209` に保存。
+- worktree `~/dev/oshi-search-first3-image`（Task 216）は全コミットが origin/main に入っていたため削除（共有の node_modules は残す）。
