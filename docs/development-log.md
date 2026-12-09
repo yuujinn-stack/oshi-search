@@ -7186,3 +7186,10 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **ローカル（oshi-video-maker main・コミット 6e2d966）：** .gitignore に保存済み音声（assets/audio/・assets/audio-prototypes/）・音声/動画全般・作業入力・バックアップ作成物・iCloud の競合コピーを追加。追跡中の98ファイル（wav・manifest・字幕）は追跡だけ外した（ディスク上は416ファイルのまま、Worker の共通音声・保存済み音声は使用可のまま）。`scripts/backup/localDataBackup.sh <保存先>`（Git 管理外の運用データを tgz＋SHA-256、件数照合）と `docs/backup.md`（範囲・復元手順）を追加。
 - **ツール：** git-filter-repo 2.47.0 を `~/dev-backup/tools/filter-repo-venv` に配置（リポジトリの外）。
 - **残り：** 別媒体（外付けドライブ・暗号化クラウド）への運用データのバックアップは未実施（接続された媒体なし。現在は同じMacの `~/dev-backup/2026-12-09-video-maker/` のみ）。.env.local はパスワード管理ツール等へ別保管が必要。
+
+## Task 219：動画メーカーの自動バックアップ（launchd・毎日）（2026-12-09・推しサーチ本体・本番は変更なし）
+
+- **仕組み（oshi-video-maker・コミット 62c8bdf〜0cd5330）：** launchd `jp.oshi-search.video-maker-backup`（ログイン時と1時間ごとに起動・Background・LowPriorityIO・nice 15。Worker とは別のジョブ）が `scripts/backup/autoBackup.sh` を実行。その日に成功していれば即終了（1日1回）、失敗・未実行（スリープ・電源オフ）の日は次の起動で再実行（1日最大6回）。① `githubBackup.sh --push`（非公開・機密/個人情報・音声/動画の確認を毎回。強制 push なし）② `localDataBackup.sh ~/dev-backup/auto/data` ③ 外部の保存先（`~/dev-backup/auto/config` の `EXTERNAL_DEST`。空＝送らない）④ 自動アーカイブを新しい7個だけ残す（手動のバックアップ・元データは消さない）。ロック `~/dev-backup/auto/.lock`（持ち主が居なければ取り直し）。ログ `~/Library/Logs/oshi-video-maker/backup.log`（2MB で切り替え）・状態 `~/dev-backup/auto/status.json`。plist の雛形 `scripts/backup/jp.oshi-search.video-maker-backup.plist.template`（ユーザー名を含まない）。
+- **途中で直した不具合：** 作成中に Worker が消す一時ファイル（`*.tmp`・`tmp/generation.lock`）で件数照合が失敗 → 先に一覧を作り、その一覧だけをアーカイブして照合（一時ファイルは対象外）。濁点つきのファイル名が find と tar で NFD/NFC 違い → NFC にそろえて比較。launchd では文字コードの設定が無く tar がファイル名をエスケープ → UTF-8 のロケールを指定。plist の写しにユーザー名を含むパスがあり GitHub 送信前の検査で止まった → 雛形に変更（その時点の未送信のコミットだけ amend）。
+- **確認：** launchd 経由で成功（GitHub 追記 `6ad0bd8..f9f1190`・運用データ2000ファイル）。成功済みの日は起動してもログ0行。重複実行は skip、古いロックは取り直し、自動アーカイブは7個に整理・他のファイルは残る、外部の保存先は接続時に複製＋SHA-256 照合・未接続は skip（実際の設定は空のまま）。Git の追跡から外した98ファイルは全てアーカイブにあり、ディスク上の現在の版と同一（11件は以前から未コミットの変更があった版）。
+- **復元テスト（一時フォルダ・.env.local なし）：** GitHub から clone ＋自動アーカイブを展開（SHA-256 OK・2000ファイル）→ `npm ci` → tsc 0件・テスト429件成功・作品ID固定335人・保存済み音声 使用可36人・共通音声 ready。Worker（同じプロセス）・本番・作業フォルダへの影響なし。
