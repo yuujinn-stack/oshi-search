@@ -7178,3 +7178,11 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - oshi-video-maker はリモートが無い。バックアップ `~/dev-backup/2026-12-09-video-maker/`（git の全履歴の bundle〔検証済み・clone で復元確認〕、git 管理外の保存済みCapCut音声・台本/選定・読み・共通音声の tgz〔1161ファイル、件数一致〕、未コミット差分、.env.local〔権限600〕）。
 - oshi-search のローカル main：origin/main より102コミット遅れ。ローカルだけのコミット 941e65e は origin/main の ccb55a2 と同一内容。未コミット164件のうち78件は origin/main と同じ、89件は内容が違い、27件は origin/main に無い（U-NEXT訴求の管理画面・価格更新の権限設定等の別作業）ため同期していない。作業ツリーを変えずにスナップショットをローカルブランチ `backup/local-main-wip-20261209` に保存。
 - worktree `~/dev/oshi-search-first3-image`（Task 216）は全コミットが origin/main に入っていたため削除（共有の node_modules は残す）。
+
+## Task 218：動画メーカー（oshi-video-maker）のバックアップ体制（GitHub 非公開リポジトリ・Git 管理外データ）（2026-12-09・推しサーチ本体・本番は変更なし）
+
+- **GitHub：** `yuujinn-stack/oshi-video-maker` を **private** で作成（API で private=true・認証なしは API/Web とも 404）。`scripts/backup/githubBackup.sh --push` で送る：ローカルのリポジトリは変えず、一時的な複製から保存済み音声・撮影画像・選定データ・音声/動画ファイル・.env を全履歴から除き、作者のメールアドレスを noreply に置き換え、.env.local の値・トークン形式・個人メール・ローカルのパス・音声/動画・5MB超・非公開でないこと を確かめてから push（強制なし）。書き換えは毎回同じ結果で、2回目は「Everything up-to-date」。ブランチ16・タグ16・コミット109（stash は送らない）。GitHub の main の284ファイルはローカルと同一。
+- **履歴の調査：** .env.local の値（推しサーチ側も含む13個）・API キー/トークンの形式は全履歴に0件。履歴に入った env 系は .env.example（値なし）だけ。個人情報は作者のメールアドレス（全110コミット）と、音声フォルダの manifest 内のローカルパス2行 → GitHub へ送る複製では置き換え・除外済み。
+- **ローカル（oshi-video-maker main・コミット 6e2d966）：** .gitignore に保存済み音声（assets/audio/・assets/audio-prototypes/）・音声/動画全般・作業入力・バックアップ作成物・iCloud の競合コピーを追加。追跡中の98ファイル（wav・manifest・字幕）は追跡だけ外した（ディスク上は416ファイルのまま、Worker の共通音声・保存済み音声は使用可のまま）。`scripts/backup/localDataBackup.sh <保存先>`（Git 管理外の運用データを tgz＋SHA-256、件数照合）と `docs/backup.md`（範囲・復元手順）を追加。
+- **ツール：** git-filter-repo 2.47.0 を `~/dev-backup/tools/filter-repo-venv` に配置（リポジトリの外）。
+- **残り：** 別媒体（外付けドライブ・暗号化クラウド）への運用データのバックアップは未実施（接続された媒体なし。現在は同じMacの `~/dev-backup/2026-12-09-video-maker/` のみ）。.env.local はパスワード管理ツール等へ別保管が必要。
