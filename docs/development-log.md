@@ -7119,3 +7119,30 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - tsc 0件、vitest 226ファイル/3,496件成功。`next build --webpack` のコンパイル成功（型チェックは既存の `people-membership-import/route.ts` の `MAX_MULTI_PERSONS` export で失敗＝origin/main から存在する問題で今回の変更とは無関係。Turbopack は worktree の node_modules がシンボリックリンクのため使えず）
 - `next dev --webpack` ＋ Playwright（管理セッションをローカルで発行・本番DBは読み取りのみ）で、管理画面の操作どおり 自動選定 → PNG 保存 を7種類実行：全体告知・Snow Man・M!LK・SixTONES・過去の商品（Snow Man）・ご褒美・終了間近。すべて 1080×1920、はみ出し検出なし、コンソールエラーなし。出力 `tools/canva-instagram/output/rakuten-sale-story/final/`（git 管理外）
 - 通常時（セール表記なし）・お買い物マラソン（日時未入力は保存不可／入力で表示）・禁止表現（「全品50%OFF」で保存不可）も確認
+
+## Task 216：動画「まず見る3作」STEP2失敗（作品画像）と「推しグッズ5選」CapCut STEP3失敗（音声の区切り）の修正、失敗理由の具体化（2026-12-09・worktree `~/dev/oshi-search-first3-image`・ブランチ fix/first3-source-image）
+
+**発端：** 山中柔太朗（p-d78687498cb2）で「まず見る3作 ショートV1」が音声あり・なしとも STEP2（`captureFirst3Pages.ts`）で失敗、生成履歴には `Command failed: npx tsx …` だけ。「推しグッズ5選」は音声なしは成功、CapCut保存済み音声では STEP3 で失敗。
+
+**原因1（まず見る3作）：** 作品画像表示設定が本番で D-1（Task 203）になり、作品ページにポスターの `<img>` が無くなった。Worker（`readWorkPage`）は「h1 の祖先のうち img を含む最初の要素の最初の img」を作品画像にしていたため、ページ下部の配信サービスのロゴを拾っていた。1作目は Apple TV のロゴ（92×92）を作品画像として保存（エラーにならず誤った画像）、2作目は U-NEXT のロゴが `data:` URL のため `apiRequestContext.get: Protocol "data:" not supported` で失敗。11/15 以降まず見る3作の生成は無く、D-1 切り替え後の全人物で同じ状態だった（Task 203 で動画生成は対象外としていたが、ページの読み取りで暗黙に依存していた）。
+- **ユーザー判断（2026-12-09）：** 動画は従来どおりポスター画像を使う（サイトの D-1 には合わせない）。
+
+**原因2（推しグッズ5選 CapCut）：** 台本と音声は一致していた。CapCut の字幕「最後は写真集」が実際の読み始め（10.08秒）より 0.19秒遅れて始まり、字幕→発話位置の補正（`oshi-video-maker/scripts/sonkamo/sonkamoNarration.ts`）が字幕開始の −0.1秒までしか探さないため、同じ文の読点の後の発話（11.04秒）を文の始まりと誤り、「さいごは」を前の文に入れていた → 速さの比 03=0.42・04=2.43 で「台本と音声が合っていない」と誤判定。
+
+**変更（oshi-search）：**
+- `src/server/video-jobs/first3-source.ts`：`First3SourceWork.imageUrl`（従来画像表示の作品ページのポスターと同じ：手動 > TMDb(w300) > OG。D-1 とは無関係）と `first3WorkImageUrl`。Worker 向け読み取りAPI `/api/worker/first3-source` の作品データに入るだけ。公開ページ・D-1 の表示は変更なし。
+- テスト `src/server/video-jobs/__tests__/first3-source-image.test.ts`（3件）。
+
+**変更（oshi-video-maker）：**
+- `scripts/prototypes/first3/captureFirst3Pages.ts`：作品画像は「推しサーチAPIの imageUrl → 作品ページのポスター（h1 と同じカード内で alt が作品名の img だけ）」。ロゴ等を拾わない。http/https 以外・画像でない応答・読めない画像は「N作目『作品名』…」の具体的な理由で失敗。imageSize は保存した画像から測る。APIの設定が無い・旧APIでも動く（ページのポスターを使う）。
+- `scripts/worker/searchApiClient.ts`：`First3SourceWork.imageUrl?`。
+- `scripts/sonkamo/sonkamoNarration.ts`：文の読み始めを、前の文の字幕の終わりより後なら字幕開始の 0.4秒前（`ONSET_LOOKBACK_SECONDS`）まで探す。過去の CapCut 出力115件で再計算し、変わったのは7件（フォロー3作・総合メディア OSHI_GENERAL_01/OSHI_GROUP_09）で、すべて同じ誤り（「まずは」「続いて」「しかも」「名前は」「気になったら」が前の文に入っていた）が正しくなる方向。
+- `scripts/first3/first3StepError.ts`（新規）・`scripts/first3Produce.ts`：素材取得・音声取り込みのスクリプトの標準エラー出力から原因（`[first3] エラー:`・`[capture]`・`[import-first3] エラー:`）を取り出し、失敗の文にする（生成履歴に具体的な原因が出る）。レンダリングの実行方法は変更なし。
+- テスト：`sonkamo.test.ts`（山中柔太朗の形の合成音声。修正前のロジックでは失敗）、`first3StepError.test.ts`（3件）。
+
+**確認：** video-maker テスト 425件成功・tsc（既存の `videoWorker 2.ts` 以外）0件。oshi-search tsc 0件・動画ジョブ関連 vitest 105件成功。ローカルで修正版の推しサーチAPI（`next dev --webpack`・本番DB読み取りのみ）につなぎ、山中柔太朗で
+- まず見る3作×保存済みCapCut音声（26.73秒・削除/再作成なし）：選定は selection.json の3作品（台本と同じ）で、作品画像は TMDb ポスター／登録画像。QA PASS（26.8秒）。
+- 推しグッズ5選×保存済みCapCut音声（本番ジョブ 3a7bed07 の入力・音声そのまま）：速さの比 03=0.81・04=1.00、QA PASS（15.6秒）。
+- 台本・読み辞書・保存済み音声は変更していない。
+
+**本番反映：** oshi-search の deploy 前は、Worker は imageUrl を受け取れず、D-1 のページにはポスターが無いため、まず見る3作は「作品画像のURLがありません…」の具体的な理由で失敗する（誤ったロゴでは作らない）。推しグッズ5選の修正は oshi-video-maker だけで有効。

@@ -9,6 +9,7 @@ import { deduplicateProviders, isConfirmedVodAvailability, normalizeProviderName
 import { filterAndSortWorks, DEFAULT_WORK_FILTER } from '@/lib/work-filter';
 import { getDisplayWorkType, DISPLAY_WORK_TYPE_LABEL } from '@/lib/work-display-type';
 import { getWorkPublicUrl } from '@/lib/work-url';
+import { getWorkDisplayImage, getRenderableWorkImageUrl } from '@/lib/work-image';
 import { first3CandidateExclusion } from '@/lib/video-first3-script';
 import { VOD_TYPE_CONFIG, VOD_TYPE_ORDER } from '@/lib/vod-cta';
 import type { WorkRecord } from '@/types/work';
@@ -50,6 +51,12 @@ export interface First3SourceWork {
   checkedAt: string | null;
   /** 配信情報の各行（サービスの表示名と「見放題」等の表示ラベル。作品ページの並び） */
   vod: Array<{ service: string; type: string }>;
+  /**
+   * 動画の作品画像に使うURL（従来画像表示の作品ページのポスターと同じ: 手動画像 > TMDb画像 > 自動取得OG画像。無ければnull）。
+   * 作品画像表示設定（D-1）とは関係なく返す。公開ページが D-1 のときは作品ページに画像が無く、
+   * Worker がページから読み取れないため（2026-12-09 ユーザー判断：動画は従来どおりポスター画像を使う）
+   */
+  imageUrl: string | null;
 }
 
 const SITE_ORIGIN = 'https://oshi-search.jp';
@@ -158,6 +165,12 @@ function formatCheckedAt(ts: number | undefined): string | null {
   return new Date(ts).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Tokyo' });
 }
 
+/** 従来画像表示の作品ページのポスターと同じURL（src/app/work/[workId]/page.tsx と同じ選び方・同じ大きさ指定） */
+export function first3WorkImageUrl(work: Pick<WorkRecord, 'manualImageUrl' | 'posterUrl' | 'ogImageUrl'>): string | null {
+  const url = getRenderableWorkImageUrl(getWorkDisplayImage(work));
+  return url ? url.replace('/w500', '/w300') : null;
+}
+
 /** 作品ページと同じ表示値（別名の作品IDは作品ページと同じく正規の作品へ読み替える。無ければ含めない） */
 export async function getFirst3SourceWorks(workIds: string[]): Promise<Record<string, First3SourceWork>> {
   const ids = [...new Set(workIds)];
@@ -185,6 +198,7 @@ export async function getFirst3SourceWorks(workIds: string[]): Promise<Record<st
         service: getVodProviderDisplayInfo(p.providerName).displayName,
         type: (VOD_TYPE_CONFIG[p.type] ?? VOD_TYPE_CONFIG.unknown).label,
       })),
+      imageUrl: first3WorkImageUrl(work),
     };
   }
   return result;
