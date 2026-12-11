@@ -7223,3 +7223,13 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 ### 注意
 - 公開時は origin/main 基準のこのブランチから。NEXT_PUBLIC_ のためフラグ変更時は再デプロイが必要。
 - GA4 で推しアドのクリックを見るときは page_type（person / home / support_ads）・placement で設置場所を区別する。
+
+### Task 220 追記：本番公開（2026-12-11）
+- origin/main（f285513）から作った worktree で、Task 220 の5ファイルだけを commit `ebb470b` → main へ push（fast-forward）。元の作業フォルダ（~/dev/oshi-search）の未コミットの変更は含めていない。
+- 本番デプロイ `dpl_BSeaF1xoeA78eAG8joaPPQKvJ3sz`（Ready・githubCommitSha=ebb470b・oshi-search.jp）。反映前（ロールバック先）は `oshi-search-tjju-lb7z4l8sh`。
+- 本番確認（クリック・申込みはしていない。Playwright では AccessTrade への通信をすべて横取りし、表示用画像はローカルの代替画像に差し替え＝表示計測も送っていない）：
+  - トップ：推し活サービスの直後・「ジャンルで探す」の前に推しアドの広告カード。リンクコードは承認済みコードと完全一致。
+  - /oshikatsu：「応援広告」セクション（/support-ads へのリンクカード）。AccessTrade のリンクなし。
+  - 人物ページ（目黒蓮・賀喜遥香）：従来どおり「今すぐ見られる作品」の直後に広告カード、リンクコード完全一致。/support-ads の広告枠も従来どおり。
+  - 配信中の JS に affiliate_click / oshi_ad / after_watch_now（人物）/ home_after_oshikatsu（トップ）を確認。
+  - 360/390/768/1280px：横スクロール0、ページエラー0、バナー幅300px（360pxでは294px）で画面内。
