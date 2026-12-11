@@ -24,6 +24,8 @@ import { buildHomeCategoryOverrides, getHomeGroupCategory } from '@/lib/home-gro
 import OshiVodEntryCta from '@/components/oshi-vod/OshiVodEntryCta';
 import OshiShoppingEntryCta from '@/components/oshi-shopping/OshiShoppingEntryCta';
 import OshikatsuServicesHomeSection from '@/components/oshikatsu/OshikatsuServicesHomeSection';
+import OshiAdBanner from '@/components/affiliate/OshiAdBanner';
+import { isOshiAdEnabled } from '@/components/affiliate/oshi-ad-link';
 import OshiCardEntryCta from '@/components/oshi-card/OshiCardEntryCta';
 import type { HomeGroupItem } from '@/components/site/HomeGroupSection';
 import { Space_Grotesk, Space_Mono, Noto_Sans_JP } from 'next/font/google';
@@ -364,6 +366,17 @@ export default async function HomePage() {
         {/* 推し活サービス（グッズ制作・グッズ買取・ファッションレンタル）。3つの機能カードの後、「ジャンルで探す」の前。
             <aside> で描画するため既存のセクション番号CSS（section:nth-of-type）には影響しない。 */}
         <OshikatsuServicesHomeSection />
+
+        {/* #推しアド（AccessTrade）の既存広告カード。人物ページと同じ OshiAdBanner をそのまま再利用（リンクコード・文言・
+            画像読込失敗時の非表示・NEXT_PUBLIC_OSHI_AD_ENABLED による表示条件は共通）。推し活サービスの直後・「ジャンルで探す」の前。
+            計測は affiliate_click（page_type=home・placement=home_after_oshikatsu）。
+            <aside> で描画するため既存のセクション番号CSS（section:nth-of-type）には影響しない。
+            下の余白はバナー側（className）に付けるため、広告が非表示（環境変数未設定・画像読込失敗）のときは余白も出ない。 */}
+        {isOshiAdEnabled() && (
+          <aside aria-label="PR 応援広告" className="home-oshiad">
+            <OshiAdBanner pageType="home" placement="home_after_oshikatsu" className="mb-8" />
+          </aside>
+        )}
 
         {/* ジャンルで探す（主要ジャンルのみ初期表示。残りは <details> で展開。リンクはすべてサーバーHTMLに含まれる） */}
         <section>

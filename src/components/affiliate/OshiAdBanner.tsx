@@ -25,11 +25,18 @@ declare global {
 }
 
 
+// 人物ページ以外（トップページ等）でも同じ広告カードをそのまま再利用できるよう、計測用の page_type / placement を
+// 受け取れるようにしている。既定値は人物ページの従来値（'person' / 'after_watch_now'）で、人物ページの呼び出し
+// （personName のみ）は送信内容が従来と完全に同じ。personName を渡さないページでは person_name を送らない。
 interface Props {
-  personName: string;
+  personName?: string;
+  pageType?: string;
+  placement?: string;
+  /** 外側の要素に付けるクラス（余白など）。人物ページでは指定しない（従来どおり） */
+  className?: string;
 }
 
-export default function OshiAdBanner({ personName }: Props) {
+export default function OshiAdBanner({ personName, pageType = 'person', placement = 'after_watch_now', className }: Props) {
   // バナー画像の読み込みに失敗した場合は、壊れた画像アイコン（「？」）を見せないよう
   // 広告枠全体を非表示にする（リンクは画像そのものに付いているため、画像なしで枠を残す意味がない）。
   // AccessTradeのリンクコード自体は改変せず、描画後の <img> の error を監視するだけ。
@@ -58,9 +65,9 @@ export default function OshiAdBanner({ personName }: Props) {
   const handleClick = () => {
     sendGaEvent('affiliate_click', {
       affiliate_name: 'oshi_ad',
-      page_type: 'person',
-      person_name: personName,
-      placement: 'after_watch_now',
+      page_type: pageType,
+      ...(personName !== undefined ? { person_name: personName } : {}),
+      placement,
     });
   };
 
@@ -68,7 +75,7 @@ export default function OshiAdBanner({ personName }: Props) {
   // サイト内リンクを置く。ガイドへのリンクは広告ではないため、計測用 onClick を持つ creative の外に置き、
   // next/link の通常のサイト内遷移として扱う（affiliate_click は送らない）。広告が非表示のときは一緒に非表示。
   return (
-    <div>
+    <div className={className}>
     <div
       className="theme-card relative overflow-hidden px-4 py-6 flex justify-center"
       style={{

@@ -7193,3 +7193,33 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **途中で直した不具合：** 作成中に Worker が消す一時ファイル（`*.tmp`・`tmp/generation.lock`）で件数照合が失敗 → 先に一覧を作り、その一覧だけをアーカイブして照合（一時ファイルは対象外）。濁点つきのファイル名が find と tar で NFD/NFC 違い → NFC にそろえて比較。launchd では文字コードの設定が無く tar がファイル名をエスケープ → UTF-8 のロケールを指定。plist の写しにユーザー名を含むパスがあり GitHub 送信前の検査で止まった → 雛形に変更（その時点の未送信のコミットだけ amend）。
 - **確認：** launchd 経由で成功（GitHub 追記 `6ad0bd8..f9f1190`・運用データ2000ファイル）。成功済みの日は起動してもログ0行。重複実行は skip、古いロックは取り直し、自動アーカイブは7個に整理・他のファイルは残る、外部の保存先は接続時に複製＋SHA-256 照合・未接続は skip（実際の設定は空のまま）。Git の追跡から外した98ファイルは全てアーカイブにあり、ディスク上の現在の版と同一（11件は以前から未コミットの変更があった版）。
 - **復元テスト（一時フォルダ・.env.local なし）：** GitHub から clone ＋自動アーカイブを展開（SHA-256 OK・2000ファイル）→ `npm ci` → tsc 0件・テスト429件成功・作品ID固定335人・保存済み音声 使用可36人・共通音声 ready。Worker（同じプロセス）・本番・作業フォルダへの影響なし。
+
+## Task 220：推しアド（AccessTrade）既存広告の掲載位置の改善（2026-12-11・worktree `~/dev/oshi-search-oshi-ad`・ブランチ feat/oshi-ad-placement・未commit・本番反映なし）
+
+### 目的
+推しアドの既存広告が、トップページではフッターの文字リンクしかなく利用者から見つけにくかったため、既存の広告カード・リンクコード・計測をそのまま使って掲載位置を増やす。新しい広告素材・広告文言は作らない（一人で出す人向けの特化もしない）。
+
+### 調査結果（表示されない原因）
+- 本番の人物ページ（目黒蓮・賀喜遥香で確認）では広告カードはサーバーHTMLに含まれ、「今すぐ見られる作品」の直後に表示されていた。トップページ・/oshikatsu には広告も導線もなかった（トップはフッターの「応援広告の費用・始め方」のみ）。
+- `NEXT_PUBLIC_OSHI_AD_ENABLED` / `NEXT_PUBLIC_SUPPORT_ADS_CTA_ENABLED` は Vercel の **Production のみ**に設定。ローカル・Preview では広告カードは出ない（仕様。開発中の表示・クリックを計測に混ぜないため）。確認時は両方 true でビルドすること。
+- バナー画像の読み込みに失敗した場合（広告ブロッカー等）は従来どおり枠ごと非表示（仕様）。
+
+### 変更ファイル
+- `src/components/affiliate/OshiAdBanner.tsx` — 任意の props `pageType`（既定 'person'）・`placement`（既定 'after_watch_now'）・`className`（外側の div のみ）を追加。`personName` は任意にし、渡されたときだけ `person_name` を送る。人物ページの呼び出し（`personName` のみ）は計測パラメータ・HTMLとも従来と同一。リンクコード・文言・装飾・画像失敗時の非表示・環境変数の判定は無変更。
+- `src/app/page.tsx` — 「推し活サービス」コーナー（OshikatsuServicesHomeSection）の直後・「ジャンルで探す」の前に、`isOshiAdEnabled()` のときだけ `<aside>` で既存の `OshiAdBanner`（pageType=home・placement=home_after_oshikatsu、下余白 mb-8 はバナー側）を表示。<aside> なのでセクション番号CSS（section:nth-of-type）に影響なし。カード直下の「初めての応援広告｜費用・始め方を見る →」（/support-ads）もそのまま付く。
+- `src/app/oshikatsu/page.tsx` — 「ジャンルから選ぶ」と「比較ページについて」の間に「応援広告」セクションを追加。既存の応援広告ガイド（/support-ads）へのサイト内リンクカード（`.oks-card` の見た目、`OshikatsuCategoryLink` で oshikatsu_category_click〔category_id=support_ads・placement=hub〕を計測）。説明文はガイドページの既存リードを流用。このページには従来どおり広告リンク（AccessTrade）を置かない。`categories.ts`（3ジャンル）には入れないため、ホームの推し活サービスのカードは変わらない。
+- `src/lib/__tests__/oshi-ad-placement.test.ts`（新規）— トップの掲載位置（推し活サービス → 推しアド → ジャンルで探す・<aside>・表示条件）、人物ページの呼び出しと既定値、/oshikatsu のガイドリンク（広告リンクなし）、既存のガイド導線（フッター・カード直下）の維持。
+
+### 掲載位置
+- トップ：推し活サービス（3ジャンルのカード）の直後、「ジャンルで探す」の前（新規）
+- 人物ページ：「今すぐ見られる作品」の直後、「配信中の出演作品」の前（従来どおり・変更なし）
+- /oshikatsu：「応援広告」セクション（ガイドへのリンク。新規）
+- /support-ads：ページ下部の広告枠（従来どおり）／フッター：「応援広告の費用・始め方」（従来どおり）
+
+### 確認
+- `npx tsc --noEmit` エラーなし／vitest 228ファイル・3,503件成功／`next build --webpack`（両フラグ true）成功。
+- `next start` + Playwright（360/390/768/1280px）：トップ・/oshikatsu・人物（目黒蓮）で横スクロール0、ページエラー0。バナーの href は承認済みリンクコード（rk=0100q6rn00ovvr）と一致、幅300px（360pxでは294px）で画面内に収まる。AccessTrade の表示用画像は確認中ローカルの代替画像に差し替え（本番の表示計測を増やさないため）、クリック遷移は実施していない。
+
+### 注意
+- 公開時は origin/main 基準のこのブランチから。NEXT_PUBLIC_ のためフラグ変更時は再デプロイが必要。
+- GA4 で推しアドのクリックを見るときは page_type（person / home / support_ads）・placement で設置場所を区別する。

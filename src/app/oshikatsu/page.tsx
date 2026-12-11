@@ -2,6 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import GraphicPageStyles from '@/components/site/GraphicPageStyles';
 import OshikatsuCategoryCards from '@/components/oshikatsu/OshikatsuCategoryCards';
+import OshikatsuCategoryLink from '@/components/oshikatsu/OshikatsuCategoryLink';
+import { SUPPORT_ADS_PATH } from '@/lib/support-ads/content';
+import '@/components/oshikatsu/oshikatsu-services.css';
 import { secLabel } from '@/components/oshi-vod/sec-label';
 import { OSHIKATSU_CATEGORIES, OSHIKATSU_PATH, isCategoryLinkable } from '@/lib/oshikatsu-services/categories';
 import './oshikatsu.css';
@@ -9,6 +12,8 @@ import './oshikatsu.css';
 // 推し活サービスの総合ページ。DB・外部APIは使わない静的ページ。
 // ジャンルの一覧・状態（利用可能／準備中）・リンク先は src/lib/oshikatsu-services/categories.ts で管理する。
 // このページ自体には外部サービスへのリンク（広告リンク）を置かない（各ジャンルの比較ページに置く）。
+// 応援広告は比較ページではなく既存の「はじめての応援広告ガイド」（/support-ads。推しアドの広告枠はそのページ側）への
+// サイト内リンクだけを置く（ジャンル一覧 categories.ts には入れない＝ホームの3ジャンル表示は変えない）。
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://oshi-search.jp';
 const CANONICAL_URL = `${SITE_ORIGIN}${OSHIKATSU_PATH}`;
@@ -61,6 +66,26 @@ export default function OshikatsuHubPage() {
           {OSHIKATSU_CATEGORIES.some((c) => !isCategoryLinkable(c)) && (
             <p className="ok-note">「準備中」のジャンルは、比較ページの公開までお待ちください。</p>
           )}
+        </section>
+
+        {/* 応援広告への導線（既存の応援広告ガイドへのサイト内リンク。文言はガイドページの既存の説明を流用） */}
+        <section aria-labelledby="ok-support-ads" style={secLabel('SUPPORT ADS')}>
+          <h2 id="ok-support-ads" className="ok-h2">応援広告</h2>
+          <OshikatsuCategoryLink href={SUPPORT_ADS_PATH} categoryId="support_ads" placement="hub" className="oks-card oks-card--on">
+            <span className="oks-card-head">
+              <span className="oks-icon">
+                {/* 駅ポスター風の額（自前の線画SVG・外部画像なし） */}
+                <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="4" y="3" width="16" height="13" />
+                  <path d="M12 7.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z" />
+                  <path d="M8 16v5M16 16v5" />
+                </svg>
+              </span>
+              <span className="oks-name">はじめての応援広告ガイド</span>
+            </span>
+            <span className="oks-summary">推しの誕生日や記念日に、駅や街の広告枠でお祝いを届ける「応援広告」。費用・事務所の許可・準備・申し込みの流れをまとめています。</span>
+            <span className="oks-go">応援広告の費用・始め方を見る →</span>
+          </OshikatsuCategoryLink>
         </section>
 
         <section aria-labelledby="ok-policy" style={secLabel('POLICY')}>
