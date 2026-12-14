@@ -7384,3 +7384,34 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - スクリーンショット：worktree の `.screenshots/preview/`（git 管理外）
 
 **コミット（feat/magazine）：** bd2ec3f（Phase 0〜1C 一式）・e1916e6（Preview の広告をダミー表示）・cdb76d0（専用サイトマップを force-dynamic）・c95bfa4（公開ページを force-dynamic）・eca3d14（編集画面の広告一覧）・本記録
+
+## Task 225：推しサーチ MAGAZINE — 安全装置の強化・統合用ブランチ release/magazine の準備・本番DB準備の確認（2026-12-14・main マージ/本番デプロイ/本番DB変更/Production 設定変更なし）
+
+### 安全装置の強化（src/lib/magazine/db-guard.ts）
+- 開発用DBのエンドポイントIDを登録（MAGAZINE_DEV_NEON_ENDPOINT_IDS = ep-shy-boat-aoelwwe6）。対象の環境ではこれ以外の DB を拒否
+- 対象：①ブランチ feat/magazine・release/magazine（と -xxx・/xxx）の Preview は**公開フラグの有無に関係なく**、②本番デプロイ以外で MAGAZINE_PUBLIC_ENABLED='true' の環境
+- `checkDeploymentDbTarget()`：DATABASE_URL 未設定・読めない・Neon 以外・本番DB・登録外の DB は abort。本番デプロイ・ほかのブランチ・ローカル（フラグなし）は skip（既存の動作は変えない）
+- 適用箇所：ビルド時（next.config.ts）／実行時（src/db/client.ts の neon() を作る前。DB の接続はここ1か所だけ）／マガジンの書き込み API（assertMagazineDbWritable）／開発用スクリプト（db-setup・cleanup-dev は assertMagazineDevDb で開発用DBだけ）
+- 実証：release/magazine の最初の push（共通の DATABASE_URL＝本番、公開フラグ無効）はビルドの最初で中止された
+- テスト：magazine-db-guard-deploy.test.ts（18件。DB クライアントは neon() を呼ぶ前に例外になること、テーブル作成 API が Preview から本番DBに1文も実行しないこと、DDL に DROP/DELETE/UPDATE/ALTER/TRUNCATE が無いこと を含む）
+
+### マガジン専用テーブルの作成（本番DB準備）
+- `/admin/magazine/setup`（画面）・`/api/admin/magazine/db-setup`（GET=接続先・テーブルの有無と行数・実行予定の SQL、POST=実行）。実行するのは src/lib/magazine/ddl.ts の15文だけ（CREATE TABLE/INDEX IF NOT EXISTS×14・著者の初期行 INSERT ... ON CONFLICT DO NOTHING×1）。既存の /admin/db-init の他の処理は実行しない
+- 本番DB へは本番デプロイからだけ実行できる（db-guard）。接続先と SQL の確認チェックを入れないとボタンを押せない
+- 既存の /admin/db-init（145文：CREATE TABLE 27・CREATE INDEX 37・ALTER TABLE 81）も、すべて IF NOT EXISTS 等の再実行できる形（DROP/DELETE/UPDATE なし）。ただし本番では不要な再実行を避けるため、マガジンは専用の画面で作る
+- release/magazine の Preview（開発用DB）で POST を実行し、15/15 文成功・既存の行は変わらないことを確認
+
+### 統合用ブランチ release/magazine
+- worktree `~/dev/oshi-search-release`。origin/main（c27ca1e＝現在の本番）から作成し、feat/magazine を --no-ff でマージ（競合なし）。upstream は origin/release/magazine（origin/main ではない）
+- ローカル main（~/dev/oshi-search・941e65e・未コミット164件・未push 1件）には一切触れていない
+- 差分：102ファイル（追加91はすべてマガジンのパス、既存の変更11は追加のみ・削除行0：development-log・next.config・package(-lock)・AdminLayoutClient・db-init・layout・robots・support-ads・db/client・db/schema）
+- tsc・vitest（240ファイル/3611件）・next build 成功
+- 公開フラグ無効の影響：origin/main をビルドしてルート一覧を比較 → 既存ルートで変わるのは /support-ads が「静的」→「1時間ごとに再生成」になる点だけ（フラグ無効ならマガジンを読まない）。ローカルと Preview で /magazine 配下 404・フッター/ robots/ /support-ads にマガジン無し・既存ページすべて 200 を確認
+- Preview：DATABASE_URL（開発用DB）を Preview・release/magazine 限定で追加（公開フラグは本番と同じく未設定）。Vercel 認証・noindex・GA4/広告/定期処理の通信防止は feat/magazine と同じ
+
+### 表示速度の測定と改善案（リージョンは今回は変更しない）
+- 2026-12-14 測定（TTFB・vercel curl 経由のため認証の分を含む概算）：マガジン（毎回描画）約1.2秒／静的ページ（/about）約0.3秒（本番の公開 URL で約0.12秒）／既存の動的ページ /photobooks 約1.2秒／人物ページ 約3〜4秒（本番の公開 URL でも約3秒）
+- 原因：Vercel の関数リージョンが iad1（米国東部）、利用者は日本、Neon（本番・開発とも）は ap-southeast-1（シンガポール）。応答ヘッダー x-vercel-id が kix1::iad1
+- 改善案：関数リージョンを hnd1（東京）または sin1（シンガポール・DB と同じ）にする。サイト全体の本番設定の変更のため、マガジン公開とは別作業で比較してから決める
+  - 比較の方法案：同じコミットを hnd1・sin1 の Preview（またはリージョン指定のデプロイ）で用意し、主要ページ（トップ・人物・作品・マガジン記事）の TTFB・LCP（Speed Insights）・DB アクセス時間（サーバーログ）・関数の実行時間と使用量を同じ時間帯に比較する
+- CDN にキャッシュしない方式（マガジンの公開ページ）の使用量：閲覧1回ごとに関数1回（記事データは unstable_cache から読むため DB アクセスは増えない）。既存の人物ページなどと同じ方式
