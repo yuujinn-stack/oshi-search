@@ -1,0 +1,180 @@
+// 推しサーチ MAGAZINE：記事に入れられる広告（アフィリエイト）の一覧と、広告ブロックの掲載位置の判定（純粋関数・クライアントでも使える）。
+//
+// 方針
+// - 広告のリンクコードは ASP（AccessTrade など）の管理画面で発行された承認済みのコードを、一切改変せずに使う。
+//   推しアドのバナーは既存の src/components/affiliate/oshi-ad-link.ts の定数をそのまま再利用する（人物ページ・/support-ads と同じコード）
+// - 記事の本文に ASP の URL を直接貼ることはできない（content-schema.ts で弾く）。広告は必ずこの一覧の「広告ブロック」から入れる
+// - 独自の計測パラメータは URL に足さない。クリックの計測は GA4（affiliate_click）だけで行う
+// - 表示の可否は既存のフラグ（NEXT_PUBLIC_OSHI_AD_ENABLED、Production のみ true）に従う
+//
+// ボタン（文字のリンク）について
+//   承認済みのバナーコードのリンク先だけを抜き出して文字リンクにすると、表示計測（rr の画像）が付かずクリックだけが記録される
+//   （ASP 側では素材の改変・不自然なクリック率に見える）。そのため、文字のボタンは ASP で発行した「テキストリンク」のコードを
+//   textLinkHtml に登録したときだけ有効にする。未登録の間は、ボタンの文言を見出しにして承認済みのバナーを表示する。
+import { ACCESSTRADE_OSHI_AD_BANNER_HTML, isOshiAdEnabled } from '@/components/affiliate/oshi-ad-link';
+
+export const AFFILIATE_FORMATS = [
+  { key: 'card', label: 'サービス紹介カード' },
+  { key: 'button', label: 'ボタン' },
+  { key: 'banner', label: 'バナーのみ' },
+] as const;
+export type AffiliateFormat = (typeof AFFILIATE_FORMATS)[number]['key'];
+
+export const AFFILIATE_LABEL_MAX = 40;
+
+export interface MagazineAffiliateService {
+  /** 記事の JSON に保存するキー（変えない） */
+  key: string;
+  /** 管理画面・カードに出すサービス名 */
+  name: string;
+  /** GA4 affiliate_click の affiliate_name（既存の人物ページ・/support-ads と同じ値） */
+  gaAffiliateName: string;
+  aspName: string;
+  /** カードの見出し・説明（公式サイトで確認済みの内容だけ。料金・条件など変わりやすいものは書かない） */
+  tagline: string;
+  description: string;
+  points: readonly string[];
+  notice: string;
+  defaultButtonLabel: string;
+  /** ASP で発行した承認済みのバナーコード（改変しない） */
+  bannerHtml: string;
+  /** ASP で発行した承認済みのテキストリンクのコード（改変しない）。未登録なら null（ボタンはバナーで表示） */
+  textLinkHtml: string | null;
+  /** 関連する既存ガイド（サイト内。広告ではない） */
+  guidePath: string | null;
+  guideLabel: string | null;
+  isEnabled: () => boolean;
+}
+
+export const MAGAZINE_AFFILIATES: readonly MagazineAffiliateService[] = [
+  {
+    key: 'oshi_ad',
+    name: '推しアド',
+    gaAffiliateName: 'oshi_ad',
+    aspName: 'AccessTrade',
+    // 既存の人物ページの広告カード・/support-ads の広告枠と同じ文言（2026-10-16 に公式サイトで確認済みの内容）
+    tagline: '推しの特別な日を、応援広告でもっと特別に',
+    description: '個人でも、ファン同士でも利用できる応援広告サービスです。',
+    points: [
+      '公式サイトの「掲載枠を探す」から、エリアや日程で枠を探せます',
+      'Webで申し込めます（支払いはクレジットカードまたは銀行振込）',
+    ],
+    notice: '料金・空き状況・申込条件は、公式サイトで必ず確認してください。',
+    defaultButtonLabel: '推しアドで掲載枠を探す',
+    bannerHtml: ACCESSTRADE_OSHI_AD_BANNER_HTML,
+    textLinkHtml: null,
+    guidePath: '/support-ads',
+    guideLabel: '初めての応援広告｜費用・始め方を見る',
+    isEnabled: isOshiAdEnabled,
+  },
+];
+
+export function getAffiliateService(key: unknown): MagazineAffiliateService | null {
+  return MAGAZINE_AFFILIATES.find((s) => s.key === key) ?? null;
+}
+
+export function isAffiliateFormat(v: unknown): v is AffiliateFormat {
+  return AFFILIATE_FORMATS.some((f) => f.key === v);
+}
+
+/** ASP（アフィリエイト）のリンクのホスト。本文に直接は貼れない・貼られていたら rel に sponsored を付ける */
+const ASP_HOST_RE = /(^|\.)(a8\.net|accesstrade\.net|afl\.rakuten\.co\.jp|moshimo\.com|valuecommerce\.com|valuecommerce\.ne\.jp|linksynergy\.com|affiliate-sp\.docomo\.ne\.jp)$/i;
+
+export function isAffiliateHost(hostname: string): boolean {
+  return ASP_HOST_RE.test(hostname);
+}
+
+export function isAffiliateUrl(href: string): boolean {
+  try {
+    const u = new URL(href);
+    return isAffiliateHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * AccessTrade のテキストリンクのコード（<a href="https://h.accesstrade.net/sp/cc?rk=…">…</a><img src="https://h.accesstrade.net/sp/rr?rk=…">）
+ * から、リンク先と表示計測用の画像 URL を取り出す（値は改変しない）。形式が違えば null。
+ */
+export function parseAccessTradeTextLink(html: string | null): { href: string; impressionSrc: string | null } | null {
+  if (!html) return null;
+  const href = /<a\s[^>]*href="(https:\/\/h\.accesstrade\.net\/sp\/cc\?rk=[0-9a-z]+)"/i.exec(html)?.[1];
+  if (!href) return null;
+  const img = /<img\s[^>]*src="(https:\/\/h\.accesstrade\.net\/sp\/rr\?rk=[0-9a-z]+)"/i.exec(html)?.[1] ?? null;
+  return { href, impressionSrc: img };
+}
+
+// ── 掲載位置（GA4 の placement）──────────────────────────────────────────────
+export type AffiliatePlacement = 'magazine_article_top' | 'magazine_article_body' | 'magazine_article_bottom';
+
+export const PLACEMENT_LABEL: Record<AffiliatePlacement, string> = {
+  magazine_article_top: '記事冒頭',
+  magazine_article_body: '本文中',
+  magazine_article_bottom: '記事末尾',
+};
+
+interface TopNode {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: unknown[];
+}
+
+function isBlankParagraph(n: TopNode): boolean {
+  if (n.type !== 'paragraph') return false;
+  return (n.content ?? []).every((c) => {
+    const t = c as { type?: string; text?: string };
+    return t.type === 'text' && !t.text?.trim();
+  });
+}
+
+/**
+ * 本文の最上位のブロックごとに、広告ブロックの掲載位置を決める（記事の JSON には保存せず、表示・計測のたびに位置から決める）。
+ * - 最初の H2 より前（H2 が無い記事では最初の文章より前）… 記事冒頭
+ * - 後ろに広告・区切り線・空行しか無い … 記事末尾
+ * - それ以外 … 本文中
+ */
+export function affiliatePlacements(content: readonly TopNode[]): Map<number, AffiliatePlacement> {
+  const out = new Map<number, AffiliatePlacement>();
+  const firstH2 = content.findIndex((n) => n.type === 'heading' && n.attrs?.level === 2);
+  const isFiller = (n: TopNode) => n.type === 'mzAffiliate' || n.type === 'horizontalRule' || isBlankParagraph(n);
+  const firstText = content.findIndex((n) => !isFiller(n));
+  let lastText = -1;
+  content.forEach((n, i) => {
+    if (!isFiller(n)) lastText = i;
+  });
+  const topLimit = firstH2 !== -1 ? firstH2 : firstText;
+  content.forEach((n, i) => {
+    if (n.type !== 'mzAffiliate') return;
+    if (topLimit === -1 || i < topLimit) out.set(i, 'magazine_article_top');
+    else if (i > lastText) out.set(i, 'magazine_article_bottom');
+    else out.set(i, 'magazine_article_body');
+  });
+  return out;
+}
+
+/** 記事に、表示される広告ブロックが含まれるか（PR 表記の判定用） */
+export function hasAffiliateBlocks(content: readonly TopNode[]): boolean {
+  return content.some((n) => n.type === 'mzAffiliate' && getAffiliateService(n.attrs?.service) !== null);
+}
+
+/**
+ * 広告ブロックの表示方法。
+ * - 管理画面のプレビュー … 常にダミー表示（運営者の閲覧で表示・クリックの計測を発生させない）
+ * - 本番ビルド（NODE_ENV=production）かつ広告のフラグが有効 … 本物のリンクコード
+ * - 開発環境（next dev）・Vercel の Preview … ダミー表示（位置と見た目の確認用。広告サーバーへは接続しない）
+ *   （Preview はサーバー側の VERCEL_ENV で判定する。広告のフラグは Production のみのため、Preview で本物は出ない）
+ * - それ以外（フラグが無効の本番）… 表示しない
+ */
+export function affiliateDisplayMode(
+  service: Pick<MagazineAffiliateService, 'isEnabled'>,
+  opts: { preview?: boolean; nodeEnv?: string; vercelEnv?: string } = {},
+): 'live' | 'mock' | null {
+  if (opts.preview) return 'mock';
+  const vercelEnv = opts.vercelEnv ?? (typeof process !== 'undefined' ? process.env.VERCEL_ENV : undefined);
+  if (vercelEnv === 'preview') return 'mock';
+  const env = opts.nodeEnv ?? process.env.NODE_ENV;
+  if (env === 'production' && service.isEnabled()) return 'live';
+  if (env === 'development') return 'mock';
+  return null;
+}

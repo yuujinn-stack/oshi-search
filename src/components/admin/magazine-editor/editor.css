@@ -1,0 +1,59 @@
+/* 推しサーチ MAGAZINE エディター（管理画面）専用。本文の見た目は magazine-article.css（.mz-article）と同じにする。 */
+.mz-editor-content { outline: none; min-height: 60vh; padding-bottom: 4rem; }
+.mz-editor-content p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left; height: 0; pointer-events: none;
+  color: #9ca3af;
+}
+.mz-editor-content .ProseMirror-selectednode { outline: 2px solid #f97316; outline-offset: 2px; }
+.mz-editor-content mark { padding: 0 1px; }
+
+/* 表（エディターでは Tiptap の table をそのまま表示する） */
+.mz-editor-content .tableWrapper { overflow-x: auto; border: 1.5px solid #0A0A0A; }
+.mz-editor-content table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px; line-height: 1.6; table-layout: fixed; }
+.mz-editor-content th, .mz-editor-content td { position: relative; padding: 8px 10px; border: 1px solid #D9D8D1; vertical-align: top; text-align: left; }
+.mz-editor-content tr:first-child th { background: #0A0A0A; color: #fff; }
+.mz-editor-content th { background: #F7F6F2; font-weight: 700; }
+.mz-editor-content .selectedCell::after { content: ''; position: absolute; inset: 0; background: rgba(249, 115, 22, 0.18); pointer-events: none; }
+.mz-editor-content th p + p, .mz-editor-content td p + p { margin-top: 0.4em; }
+
+/* ブロックの上の操作バー（ボックス・吹き出し） */
+.mz-editor-blockbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-bottom: 10px; padding: 6px; font-size: 12px; line-height: 1.4;
+  background: rgba(255, 255, 255, 0.85); border: 1px dashed #94a3b8;
+}
+.mz-editor-blockbar select, .mz-editor-blockbar input { height: 28px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; font-size: 12px; }
+.mz-editor-blockbar input { flex: 1 1 140px; min-width: 0; }
+.mz-editor-blockbar button { padding: 2px 8px; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 4px; background: #fff; }
+.mz-editor-blockbar__label { font-weight: 700; color: #334155; }
+
+/* ボックスの見出しはエディターでは操作バーで編集するため、公開時の飾り見出しは出さない */
+.mz-article .mz-editor-box { padding-top: 12px; }
+
+/* 画像 */
+.mz-editor-figure.is-selected img { outline: 3px solid #f97316; }
+.mz-editor-figure__fields { display: grid; gap: 6px; margin-top: 8px; padding: 8px; font-size: 12px; line-height: 1.4; background: #f8fafc; border: 1px dashed #94a3b8; }
+.mz-editor-figure__fields label { display: grid; gap: 2px; }
+.mz-editor-figure__fields b { color: #dc2626; margin-left: 4px; font-weight: 700; }
+.mz-editor-figure__fields input { height: 28px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
+.mz-editor-figure__fields input.is-empty { border-color: #f87171; background: #fef2f2; }
+.mz-editor-figure__remove { justify-self: start; padding: 2px 8px; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 4px; background: #fff; }
+.mz-editor-figure__missing { padding: 24px; text-align: center; color: #b91c1c; background: #fef2f2; }
+
+/* 広告ブロック（エディター内の表示） */
+.mz-editor-aff { margin: 1.6em 0; padding: 12px 14px; border: 2px dashed #FF5A00; background: #FFF7F1; font-size: 13px; line-height: 1.6; }
+.mz-editor-aff.is-selected { outline: 3px solid #2563eb; outline-offset: 2px; }
+.mz-editor-aff__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; color: #0A0A0A; }
+.mz-editor-aff__pr { padding: 0 6px; font-size: 11px; font-weight: 900; color: #fff; background: #62625C; }
+.mz-editor-aff__note { font-size: 11px; color: #62625C; }
+.mz-editor-aff__fields { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.mz-editor-aff__fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 700; color: #2B2B28; }
+.mz-editor-aff__fields select, .mz-editor-aff__fields input { font-size: 13px; font-weight: 400; padding: 3px 6px; border: 1px solid #94a3b8; border-radius: 4px; background: #fff; }
+.mz-editor-aff__label { flex: 1 1 240px; }
+.mz-editor-aff__label input { width: 100%; }
+.mz-editor-aff__warn { margin: 8px 0 0 !important; font-size: 11.5px; color: #92400e; }
+.mz-editor-aff__remove { margin-top: 8px; font-size: 12px; color: #b91c1c; text-decoration: underline; }
+
+/* マーカー：色の指定が無いもの（既定の黄色）は公開ページと同じ下半分の蛍光ペンで表示する */
+.mz-editor-content mark:not([data-color]) { background: linear-gradient(transparent 58%, #fef08a 58%); color: inherit; }

@@ -6,6 +6,7 @@ import Header from '@/components/Header';
 import DesignPreviewToggle from '@/components/site/DesignPreviewToggle';
 import AnalyticsGate from '@/components/site/AnalyticsGate';
 import { RAKUTEN_CREDIT_HTML } from '@/lib/rakuten-credit';
+import { isMagazinePublic, MAGAZINE_PATH } from '@/lib/magazine/public-config';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://oshi-search.jp'),
@@ -48,6 +49,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           />
           <nav aria-label="フッターナビゲーション">
             <ul className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-gray-400">
+              {/* 推しサーチ MAGAZINE（MAGAZINE_PUBLIC_ENABLED='true' のときだけ） */}
+              {isMagazinePublic() && (
+                <li>
+                  <Link href={MAGAZINE_PATH} className="hover:text-gray-600 hover:underline underline-offset-2 transition-colors py-1 px-1 inline-block min-h-[32px] flex items-center">
+                    推しサーチ MAGAZINE
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link href="/support-ads" className="hover:text-gray-600 hover:underline underline-offset-2 transition-colors py-1 px-1 inline-block min-h-[32px] flex items-center">
                   応援広告の費用・始め方

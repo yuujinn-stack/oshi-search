@@ -819,3 +819,115 @@ export const siteSettings = pgTable('site_settings', {
   updatedBy: text('updated_by'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ── 推しサーチ MAGAZINE（/magazine）──────────────────────────────────────────
+// DDL の正本は src/lib/magazine/ddl.ts（drizzle/0026_magazine.sql と同じ内容）。ここは型付きクエリ用の定義。
+// 記事本文は Tiptap（ProseMirror）の JSON（content_json）。保存前に src/lib/magazine/content-schema.ts で検証する。
+// status: draft（下書き・未公開） | published（公開） | private（公開後に非公開へ戻したもの）
+// published_at は初回公開日時（非公開にしても保持）。content_updated_at は表示用の「更新日」（誤字修正では変えない）。
+export const magazineCategories = pgTable('magazine_categories', {
+  id:              serial('id').primaryKey(),
+  slug:            text('slug').notNull(),
+  name:            text('name').notNull(),
+  description:     text('description'),
+  seoTitle:        text('seo_title'),
+  metaDescription: text('meta_description'),
+  sortOrder:       integer('sort_order').notNull().default(0),
+  isActive:        boolean('is_active').notNull().default(true),
+  createdAt:       timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:       timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('mzc_slug_idx').on(t.slug),
+]);
+
+export const magazineAuthors = pgTable('magazine_authors', {
+  id:        serial('id').primaryKey(),
+  slug:      text('slug').notNull(),
+  name:      text('name').notNull(),
+  role:      text('role'),
+  bio:       text('bio'),
+  avatarUrl: text('avatar_url'),
+  sameAs:    jsonb('same_as').notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('mza_slug_idx').on(t.slug),
+]);
+
+// 画像は Vercel Blob（public）。公開URLを知っていれば誰でも見られるため、記事に載せる画像以外は置かない。
+// variants: [{ w, url }]（WebP。幅の小さい順）。url は最大幅の版。
+export const magazineMedia = pgTable('magazine_media', {
+  id:               serial('id').primaryKey(),
+  pathname:         text('pathname').notNull(),
+  url:              text('url').notNull(),
+  variants:         jsonb('variants').notNull().default([]),
+  width:            integer('width').notNull(),
+  height:           integer('height').notNull(),
+  bytes:            integer('bytes').notNull(),
+  mime:             text('mime').notNull(),
+  alt:              text('alt').notNull().default(''),
+  caption:          text('caption'),
+  originalFilename: text('original_filename'),
+  createdAt:        timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt:        timestamp('deleted_at', { withTimezone: true }),
+}, (t) => [
+  index('mzm_created_at_idx').on(t.createdAt),
+]);
+
+export const magazineArticles = pgTable('magazine_articles', {
+  id:                   serial('id').primaryKey(),
+  slug:                 text('slug').notNull(),
+  title:                text('title').notNull().default(''),
+  seoTitle:             text('seo_title'),
+  metaDescription:      text('meta_description'),
+  excerpt:              text('excerpt'),
+  contentJson:          jsonb('content_json').notNull(),
+  contentSchemaVersion: integer('content_schema_version').notNull().default(1),
+  contentText:          text('content_text').notNull().default(''),
+  status:               text('status').notNull().default('draft'),
+  publishedAt:          timestamp('published_at', { withTimezone: true }),
+  contentUpdatedAt:     timestamp('content_updated_at', { withTimezone: true }),
+  scheduledAt:          timestamp('scheduled_at', { withTimezone: true }),
+  categoryId:           integer('category_id'),
+  authorId:             integer('author_id'),
+  eyecatchMediaId:      integer('eyecatch_media_id'),
+  eyecatchUrl:          text('eyecatch_url'),
+  eyecatchAlt:          text('eyecatch_alt'),
+  ogImageUrl:           text('og_image_url'),
+  isFeatured:           boolean('is_featured').notNull().default(false),
+  featuredOrder:        integer('featured_order'),
+  noindex:              boolean('noindex').notNull().default(false),
+  primaryKeyword:       text('primary_keyword'),
+  source:               text('source').notNull().default('manual'),
+  aiMeta:               jsonb('ai_meta'),
+  lockVersion:          integer('lock_version').notNull().default(1),
+  createdAt:            timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:            timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt:            timestamp('deleted_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('mzar_slug_idx').on(t.slug),
+  index('mzar_status_published_idx').on(t.status, t.publishedAt),
+  index('mzar_category_idx').on(t.categoryId),
+]);
+
+// 公開済み記事のスラッグを変えたときの旧スラッグ（公開ページは旧URLから新URLへ恒久リダイレクトする）
+export const magazineSlugRedirects = pgTable('magazine_slug_redirects', {
+  oldSlug:   text('old_slug').primaryKey(),
+  articleId: integer('article_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('mzsr_article_idx').on(t.articleId),
+]);
+
+// 記事の保存履歴（保存のたびに1件。記事ごとに新しい順で MAGAZINE_REVISION_KEEP 件まで残す）
+export const magazineArticleRevisions = pgTable('magazine_article_revisions', {
+  id:          serial('id').primaryKey(),
+  articleId:   integer('article_id').notNull(),
+  title:       text('title').notNull(),
+  contentJson: jsonb('content_json').notNull(),
+  lockVersion: integer('lock_version').notNull(),
+  note:        text('note'),
+  savedAt:     timestamp('saved_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('mzrv_article_idx').on(t.articleId, t.savedAt),
+]);

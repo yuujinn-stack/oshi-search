@@ -1,4 +1,16 @@
 import type { NextConfig } from 'next';
+import { checkMagazineBuildTarget } from './src/lib/magazine/db-guard';
+
+// 推しサーチ MAGAZINE：本番以外（Preview・ローカル）でマガジンを有効にしたビルドが本番DBに繋がっていたら、ビルドを止める。
+// 接続先はエンドポイントIDだけをログに出す（接続文字列・パスワードは出さない）。本番デプロイ・マガジンと関係ないビルドは何もしない。
+const magazineBuildTarget = checkMagazineBuildTarget({
+  VERCEL_ENV: process.env.VERCEL_ENV,
+  VERCEL_GIT_COMMIT_REF: process.env.VERCEL_GIT_COMMIT_REF,
+  MAGAZINE_PUBLIC_ENABLED: process.env.MAGAZINE_PUBLIC_ENABLED,
+  DATABASE_URL: process.env.DATABASE_URL,
+});
+if (magazineBuildTarget.action === 'abort') throw new Error(`[magazine] ${magazineBuildTarget.message}`);
+if (magazineBuildTarget.action === 'ok') console.log(`[magazine] ${magazineBuildTarget.message}`);
 
 const nextConfig: NextConfig = {
   // JPEG変換（sharp）で使用。ネイティブバイナリを含むため、webpackによるバンドル対象から
