@@ -7415,3 +7415,13 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 改善案：関数リージョンを hnd1（東京）または sin1（シンガポール・DB と同じ）にする。サイト全体の本番設定の変更のため、マガジン公開とは別作業で比較してから決める
   - 比較の方法案：同じコミットを hnd1・sin1 の Preview（またはリージョン指定のデプロイ）で用意し、主要ページ（トップ・人物・作品・マガジン記事）の TTFB・LCP（Speed Insights）・DB アクセス時間（サーバーログ）・関数の実行時間と使用量を同じ時間帯に比較する
 - CDN にキャッシュしない方式（マガジンの公開ページ）の使用量：閲覧1回ごとに関数1回（記事データは unstable_cache から読むため DB アクセスは増えない）。既存の人物ページなどと同じ方式
+
+## Task 226：推しサーチ MAGAZINE — システムを本番に反映（公開フラグ無効）（2026-12-14）
+
+- GitHub PR #2（release/magazine → main・ユーザーがマージ）→ main 49a1c1b。中身は release/magazine と同一（origin/main c27ca1e からの差分 102ファイル）
+- Vercel（oshi-search-tjju）本番デプロイ dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz（Ready・Commit 49a1c1b・oshi-search.jp に割り当て）。反映前（ロールバック先）は dpl_GbuU5NUjncD61Tpe1hTJPxMxTFUC（oshi-search-tjju-iscjweq6d・c27ca1e）
+- Production の MAGAZINE_PUBLIC_ENABLED は未設定のまま（マガジンは非公開）。Production の環境変数・関数リージョンは変更なし
+- 反映前後の比較（GET のみ・JavaScript なし）：トップ・人物・作品・VOD（Hulu・Netflix）・お買い物診断・写真集・検索・応援広告ガイド・グループ・推し活サービス・robots.txt・sitemap.xml の状態・タイトル・人物/作品/楽天リンク数が同じ。sitemap.xml の件数は 16032→16160（デプロイ時にその時点のデータで作り直されたため）。マガジンの URL は0件
+- /magazine 配下（トップ・記事・カテゴリー・ページ送り）はすべて 404（noindex・マガジンの中身なし）。フッター・/support-ads にマガジンなし。/magazine/sitemap.xml は空のサイトマップ（200・0件・robots.txt には載らない）
+- 本番の管理画面：既存の各画面 200・メニューに「📰 マガジン」。/admin/magazine/setup 200。GET /api/admin/magazine/db-setup（読み取りのみ）で接続先＝本番DB（ep-ancient-field-ao4wlt3e）・6テーブルすべて未作成・実行予定の SQL 15文（DROP/DELETE/UPDATE/ALTER/TRUNCATE なし）を確認。本番DBへの書き込みはしていない
+- 次：Neon の復元可能期間の確認 → /admin/magazine/setup でテーブル作成 → カテゴリー・記事の登録 → 公開フラグ有効化と再デプロイ
