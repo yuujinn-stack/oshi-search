@@ -7446,3 +7446,14 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 記事0件のカテゴリーは、ナビ・トップ・マガジンのサイトマップに出ない（既存の仕様）。公開フラグ無効のため /magazine 配下は 404 のまま
 - 注意：開発用DBのカテゴリーのスラッグは「oshikatsu」、本番は「oshi-katsu」（コード上の特別扱いは support-ads だけなので影響なし）
 - スクリーンショット：~/dev/oshi-search-release/.screenshots/production/categories-after.png
+
+## Task 229：推しサーチ MAGAZINE — 推しアドのテキストリンク（AccessTrade・素材「テキスト1」ID 1222154）（2026-12-14・本番未反映）
+
+- 取得した SSL リンクコードを `src/components/affiliate/oshi-ad-link.ts` に `ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML` として**改変せずに**追加（バナーの定数の隣・既存の定数と動作は無変更。追加8行のみ）。rk=0100q70q00ovvr（バナーは 0100q6rn00ovvr）
+- `src/lib/magazine/affiliates.ts`：推しアドの textLinkHtml に登録、`textLinkCustomLabelAllowed: false`（規約で許可が確認できるまで文言を変えない）。`parseAccessTradeTextLink` は img が a の内側・外側どちらの形も読み、cc と rr の rk が同じ SSL の URL・不審な属性なしのときだけ有効（確認用。描画はコード文字列をそのまま）。`GA_AD_FORMAT`（card/text/banner）
+- 形式：記事 JSON のキー 'button' は互換のため残し、管理画面・GA4 では「テキストリンク」＝ad_format 'text'。カード・バナーは承認済みのバナーのまま。テキストリンクはコードをそのまま描画（文言「#推しアド」・rel=nofollow・referrerpolicy・表示計測の 1px img を維持）。ボタン風の装飾なし（本文のリンクと同じ見た目・PR ラベルを左に）。記事ごとの文言（label）はカード・テキストリンクとも表示しない（エディターの文言欄も非表示にし、案内を表示）
+- 表示：本番ビルド＋フラグ有効でだけ本物のコード。管理画面のプレビュー・next dev・Vercel の Preview はダミー（広告サーバーに接続しない）。表示計測の画像の読み込みに失敗したら（広告ブロッカー等）ブロックごと非表示
+- 計測：affiliate_click（affiliate_name=oshi_ad・page_type=magazine・placement・article_slug・ad_format=text）。magazine_link_click からは除外
+- そのほか：カテゴリー管理画面の古い注記（「Phase 1B で作成」）を現在の説明に差し替え
+- 確認：tsc・vitest 240ファイル/3615件・next build。ローカルの本番ビルド（oshi-search.jp を 127.0.0.1 に向け、AccessTrade・GA4 はすべて横取り）で、DOM のテキストリンクが取得したコードと完全一致・文言/rel/referrerpolicy・PR 表記・PC/SP 横スクロール0・affiliate_click（text/body・banner/bottom・card/top、1秒以内の重複なし）・表示計測（rr）の要求あり（横取り・未送信）を確認。Preview（feat/magazine・88244cd）でダミー表示・HTML に広告サーバーの URL なし・PC/SP・エディターの表示を確認。スクリーンショット：`.screenshots/textlink/`
+- 本番反映は未実施（release/magazine への取り込み→PR→マージ→本番デプロイが次の手順）
