@@ -7,7 +7,7 @@
 //   サーバー側でも公開中の記事への自動保存を拒否する）。どの状態でも、未保存の内容はこのブラウザに控えを残し、次に開いたときに復元できる
 // - 保存・自動保存・公開などのサーバーへの書き込みは1つずつ順番に行う（lockVersion の食い違いで衝突しないように）
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EditorContent, useEditor, useEditorState, type JSONContent } from '@tiptap/react';
+import { EditorContent, useEditor, type JSONContent } from '@tiptap/react';
 import MarkdownImportDialog, { type ImportMode } from './MarkdownImportDialog';
 import { AFFILIATE_FORMATS, MAGAZINE_AFFILIATES, PLACEMENT_LABEL, affiliatePlacements, getAffiliateService, type AffiliatePlacement } from '@/lib/magazine/affiliates';
 import { magazineEditorExtensions } from './extensions';
@@ -144,6 +144,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
   const [revisions, setRevisions] = useState<Revision[] | null>(null);
   const [charCount, setCharCount] = useState(0);
   const [editTick, setEditTick] = useState(0);
+  const [editorCreated, setEditorCreated] = useState(0);
   const [autoState, setAutoState] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string }>({ kind: 'idle' });
   const [importOpen, setImportOpen] = useState(openImport);
   const [backup, setBackup] = useState<LocalBackup | null>(null);
@@ -168,7 +169,10 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
     content: initial.contentJson,
     immediatelyRender: false,
     editorProps: { attributes: { class: 'mz-article mz-editor-content', 'aria-label': '本文' } },
-    onCreate: ({ editor: e }) => setCharCount(e.storage.characterCount.characters()),
+    onCreate: ({ editor: e }) => {
+      setCharCount(e.storage.characterCount.characters());
+      setEditorCreated((n) => n + 1);
+    },
     onUpdate: ({ editor: e }) => {
       markChanged();
       setCharCount(e.storage.characterCount.characters());
@@ -188,29 +192,28 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
   }, [conflict]);
 
   // 広告ブロックの一覧（サイドパネルの「広告（PR）」に表示する。位置から掲載場所を決める）
-  const adBlocks = useEditorState({
-    editor,
-    selector: ({ editor: e }): AdBlockInfo[] => {
-      if (!e) return [];
-      const tops: { type: string; attrs?: Record<string, unknown>; content?: unknown[] }[] = [];
-      const offsets: number[] = [];
-      e.state.doc.forEach((node, offset) => {
-        const type = node.type.name;
-        tops.push({
-          type,
-          attrs: node.attrs,
-          content: type === 'paragraph' ? (node.textContent.trim() ? [{ type: 'text', text: node.textContent }] : []) : undefined,
-        });
-        offsets.push(offset);
+  // エディターの作成時（editorCreated）と本文の変更時（editTick）に数え直す。
+  // useEditorState だと、エディターが後から作られたときに既存の記事の広告が一覧に出なかったため、明示的に数え直す。
+  const adBlocks = useMemo((): AdBlockInfo[] => {
+    if (!editor || editorCreated === 0) return [];
+    const tops: { type: string; attrs?: Record<string, unknown>; content?: unknown[] }[] = [];
+    const offsets: number[] = [];
+    editor.state.doc.forEach((node, offset) => {
+      const type = node.type.name;
+      tops.push({
+        type,
+        attrs: node.attrs,
+        content: type === 'paragraph' ? (node.textContent.trim() ? [{ type: 'text', text: node.textContent }] : []) : undefined,
       });
-      const placements = affiliatePlacements(tops);
-      return tops.flatMap((n, i) =>
-        n.type === 'mzAffiliate'
-          ? [{ pos: offsets[i], service: String(n.attrs?.service ?? ''), format: String(n.attrs?.format ?? ''), label: (n.attrs?.label as string | null) ?? null, placement: placements.get(i) }]
-          : [],
-      );
-    },
-  }) ?? [];
+      offsets.push(offset);
+    });
+    const placements = affiliatePlacements(tops);
+    return tops.flatMap((n, i) =>
+      n.type === 'mzAffiliate'
+        ? [{ pos: offsets[i], service: String(n.attrs?.service ?? ''), format: String(n.attrs?.format ?? ''), label: (n.attrs?.label as string | null) ?? null, placement: placements.get(i) }]
+        : [],
+    );
+  }, [editor, editorCreated, editTick]);
 
   // ── このブラウザへの控え（未保存の内容）────────────────────────────────────
   const clearBackup = useCallback(() => {
