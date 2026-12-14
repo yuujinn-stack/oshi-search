@@ -26,13 +26,12 @@ import { affiliateDisplayMode, getAffiliateService } from '@/lib/magazine/affili
 import GuideCallout from '@/components/magazine/public/GuideCallout';
 
 // 推しサーチ MAGAZINE 記事ページ。本文はサーバーで HTML に描画する（検索エンジンがそのまま読める）。
-// ISR（1時間・初回アクセス時に生成）＋公開・非公開・更新時に即時に作り直す（revalidateMagazine）。
+// ページはリクエストごとに組み立てる（force-dynamic）。記事のデータは unstable_cache（タグ magazine・magazine-article:{slug}）に
+// 1時間キャッシュし、公開・非公開・更新時に revalidateMagazine() で即時に作り直す（DB の読み取りは増えない）。
+// ISR（ページ全体のキャッシュ）にしない理由（2026-12-14 Vercel の Preview で確認）：記事を非公開にして 404 を返しても、
+// Vercel のキャッシュには 404 が書き戻されず、公開中だったときのページが STALE/HIT として出続けることがあった。
 // 公開中でない記事は 404。公開後にスラッグを変えた記事の旧URLは 308 で新URLへ転送する。
-export const revalidate = 3600;
-export const dynamicParams = true;
-export function generateStaticParams() {
-  return [];
-}
+export const dynamic = 'force-dynamic';
 
 const SLUG_RE = /^[a-z0-9-]{1,80}$/;
 type Props = { params: Promise<{ slug: string }> };

@@ -3,11 +3,9 @@ import { notFound } from 'next/navigation';
 import CategoryListing, { categoryListingMetadata, parsePageParam } from '@/components/magazine/public/CategoryListing';
 
 // 推しサーチ MAGAZINE カテゴリー別の記事一覧（2ページ目以降）。範囲外・不正なページ番号は 404。
-export const revalidate = 3600;
-export const dynamicParams = true;
-export function generateStaticParams() {
-  return [];
-}
+// リクエストごとに組み立てる（記事の一覧は unstable_cache のタグで即時更新）。404 になったページの古いキャッシュが
+// Vercel に残らないように ISR にしない（記事ページと同じ理由。src/app/magazine/[slug]/page.tsx）
+export const dynamic = 'force-dynamic';
 
 type Props = { params: Promise<{ slug: string; page: string }> };
 

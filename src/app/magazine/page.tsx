@@ -8,8 +8,10 @@ import ArticleCard from '@/components/magazine/public/ArticleCard';
 import GuideCallout from '@/components/magazine/public/GuideCallout';
 import JsonLd from '@/components/magazine/public/JsonLd';
 
-// 推しサーチ MAGAZINE トップ。ISR（1時間）＋記事の公開・更新時に即時に作り直す（revalidateMagazine）。
-export const revalidate = 3600;
+// 推しサーチ MAGAZINE トップ。リクエストごとに組み立てる（記事の一覧は unstable_cache・タグ magazine で1時間キャッシュし、
+// 公開・非公開・更新時に revalidateMagazine() で即時に作り直す）。Vercel のページキャッシュの反映待ちの間に
+// 非公開にした記事が一覧に残らないよう、ページ全体はキャッシュしない（記事ページと同じ方針）。
+export const dynamic = 'force-dynamic';
 
 const TITLE = `${MAGAZINE_NAME}｜推し活をもっと楽しむWebマガジン`;
 const DESCRIPTION = '応援広告（センイル広告）や推し活サービスの選び方など、推し活に役立つ情報を推しサーチ編集部が調べてお届けするWebマガジンです。';
