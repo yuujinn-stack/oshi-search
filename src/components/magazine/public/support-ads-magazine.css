@@ -1,0 +1,7 @@
+/* /support-ads の「応援広告の記事をもっと読む」（SupportAdsMagazineList）。.sam-* だけに効く */
+.sam-list { margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--graphic-border, #D9D8D1); }
+.sam-item { display: flex; flex-direction: column; gap: 2px; padding: 12px 2px; text-decoration: none; border-bottom: 1px solid var(--graphic-border, #D9D8D1); }
+.sam-item:hover .sam-title { color: var(--graphic-orange-text, #C84A00); text-decoration: underline; text-underline-offset: 3px; }
+.sam-title { font-size: 14.5px; font-weight: 700; line-height: 1.6; color: var(--graphic-ink, #0A0A0A); }
+.sam-date { font-family: var(--graphic-font-mono, monospace); font-size: 11px; color: var(--graphic-subtle, #7A7973); }
+.sam-more { display: inline-block; margin-top: 12px; font-size: 13.5px; font-weight: 700; color: var(--graphic-orange-text, #C84A00); text-decoration: underline; text-underline-offset: 3px; }

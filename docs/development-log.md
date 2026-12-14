@@ -7233,3 +7233,119 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 人物ページ（目黒蓮・賀喜遥香）：従来どおり「今すぐ見られる作品」の直後に広告カード、リンクコード完全一致。/support-ads の広告枠も従来どおり。
   - 配信中の JS に affiliate_click / oshi_ad / after_watch_now（人物）/ home_after_oshikatsu（トップ）を確認。
   - 360/390/768/1280px：横スクロール0、ページエラー0、バナー幅300px（360pxでは294px）で画面内。
+
+## Task 221：推しサーチ MAGAZINE（/magazine）Phase 0・Phase 1A — 安全な開発環境と記事管理の基盤（2026-12-13・worktree `~/dev/oshi-search-magazine`・ブランチ feat/magazine・未commit・本番DB変更/本番デプロイ/main マージなし）
+
+**目的：** WordPress の有料テーマ並みの記事メディア「推しサーチ MAGAZINE」を既存の Next.js・Neon・Vercel Blob・管理画面認証の上に作る。今回は Phase 0（開発環境の安全確保）と Phase 1A（DB・記事管理 API・エディター・画像・下書き/公開管理・プレビュー）。公開ページ（Phase 1B）・推しアド広告/GA4/Markdown 取り込み（Phase 1C）は未着手。
+
+**Phase 0（安全な開発環境）：**
+- 調査結果: ローカル main の `.env.local` の DATABASE_URL は本番 Neon（エンドポイント `ep-ancient-field-ao4wlt3e`）。Vercel の DATABASE_URL は Preview と Production で共有（＝Preview も本番DB）。BLOB_READ_WRITE_TOKEN は全環境で同じストア
+- Neon の開発用ブランチ `dev-magazine`（ユーザーが作成）を worktree の `.env.local` にだけ設定。worktree は origin/main から作成し upstream を解除、node_modules は自前（npm ci）
+- `src/lib/magazine/db-guard.ts`：本番エンドポイントへのマガジンの書き込み・テーブル作成を、本番デプロイ（VERCEL_ENV=production）以外から拒否。管理 API・スクリプト・db-init のマガジン部分が必ず通す
+- `scripts/magazine/check-db.ts`（接続先の確認・読み取りのみ）・`db-setup.ts`（開発用DBへのテーブル作成）・`cleanup-dev.ts`（開発中の確認データと Blob の magazine-dev/ の削除）
+
+**採用した方式：** Tiptap 3（MIT・無料の範囲のみ。3.35.0 に固定）。本文は ProseMirror の JSON（`content_json`）で保存し、公開ページ・プレビューは自前の React レンダラーで描画（HTML 文字列を差し込まない）。
+
+**DB（追加のみ・既存テーブルは変更なし）：** 正本は `src/lib/magazine/ddl.ts`（`drizzle/0026_magazine.sql` と同一・テストで一致を確認）。本番は `/admin/db-init` から作成（Preview からは db-guard が拒否）。
+- `magazine_categories` / `magazine_authors`（初期行「推しサーチ編集部」slug=editorial）/ `magazine_media` / `magazine_articles` / `magazine_slug_redirects`（公開後のスラッグ変更の旧スラッグ）/ `magazine_article_revisions`（記事ごとに最新30件）
+- 記事の status: draft / published / private（公開後に非公開）。`published_at` は初回公開日時（非公開でも保持）、`content_updated_at` は表示用の更新日（「更新日を今日にする」を付けて保存したときだけ変わる）。`lock_version` で楽観ロック
+
+**変更・追加したファイル：**
+- `src/lib/magazine/`：`db-guard.ts`・`ddl.ts`・`content-schema.ts`（本文の許可リスト検証・正規化・抽出）・`article-input.ts`（入力検証・スラッグ予約語・公開前チェック）・`admin-store.ts`（管理用の読み書き。更新＋転送記録＋履歴は `db.batch` で1トランザクション）・`revalidate.ts`（タグ `magazine`・`magazine-article:{slug}`・sitemap.xml）
+- `src/server/magazine/`：`media.ts`（sharp で中身から形式判定・JPEG/PNG/WebP のみ・4MB/8000px・EXIF 削除・WebP 640/1280・Blob の `magazine/`（本番）/`magazine-dev/`（それ以外））・`api.ts`（エラーの HTTP 変換。詳細はログのみ）
+- `src/app/api/admin/magazine/`：articles（一覧・作成）・articles/[id]（取得・保存・論理削除）・publish・revisions・categories・media（認証・CSRF は既存の proxy.ts）
+- `src/app/admin/magazine/`：記事一覧・編集・プレビュー（保存済みの内容・noindex）・カテゴリー管理。`src/app/admin/AdminLayoutClient.tsx` に「📰 マガジン」
+- `src/components/admin/magazine-editor/`：ArticleEditor（サイドパネル: 保存/公開/非公開/プレビュー/公開前チェック/スラッグ/カテゴリー/著者/特集/アイキャッチ/SEO/履歴）・Toolbar・MediaPicker・extensions（エディターのスキーマをサーバー検証と一致させる）・nodes（MzImage・MzBox・MzBalloon）・heading-ids（見出しの安定 id）・insert-block（表・ボックスの中でブロックを追加しても入れ物を分割しない）
+- `src/components/magazine/ArticleRenderer.tsx`・`magazine-article.css`（.mz-article 配下のみ。Graphic Pop の変数＋既定値）
+- `src/db/schema.ts`（magazine* の Drizzle 定義を追加）・`src/app/api/admin/db-init/route.ts`（マガジンの DDL を db-guard 付きで実行・TABLE_NAMES に追加）
+- `package.json`：@tiptap/react・pm・starter-kit・extension-blockquote・extension-list・extension-text-style・extension-highlight・extension-table・extensions（すべて 3.35.0 固定）
+- テスト：`src/lib/__tests__/magazine-*.test.ts(x)`（db-guard・本文検証（XSS・URL・深さ・サイズ・循環）・入力検証・DDL・画像処理・レンダラー）
+
+**設計上の判断・注意点：**
+- 本文に置けるのは段落・H2〜H4・箇条書き・番号リスト・引用・区切り線・画像（マガジン用 Blob のみ）・表・ボックス（ポイント/注意/補足/メリット/デメリット）・吹き出し。文字色・マーカーはパレットのみ。リンクは http/https・サイト内パス・#見出し のみ。知らないノード/マークはエラー、知らない属性は捨てる
+- ノードを追加するときは content-schema.ts・ArticleRenderer・エディターの extensions の3か所を変える（一致しないと保存できない）
+- 公開済み記事のスラッグ変更は旧スラッグを `magazine_slug_redirects` に記録（Phase 1B の公開ページで 308 転送する）。ほかの記事は旧スラッグを使えない
+- 公開中の記事は削除不可（先に非公開）。削除は論理削除。使われているカテゴリーは削除不可
+- 画像は public Blob のため URL を知っていれば誰でも見られる。記事に載せる画像以外は置かない
+- 確認: tsc・vitest 全件（234 ファイル/3544 件）・`next build --webpack` 成功。開発サーバー＋開発用ブランチで API の通し確認（未ログイン 401/307・別 Origin 403・衝突 409・予約語/重複スラッグ 400・公開/非公開/転送/更新日/削除）と Playwright でエディター操作・画像アップロード・保存・プレビュー（スマホ幅）を確認。確認データは cleanup-dev.ts で削除済み
+- Preview デプロイを使う前に、Vercel の Preview の DATABASE_URL をブランチ feat/magazine 限定で開発用ブランチに向ける必要がある（ユーザーの確認後に設定）
+
+## Task 222：推しサーチ MAGAZINE Phase 1B — 公開ページ（トップ・記事・カテゴリー）・SEO・サイトマップ・既存サイトからの導線（2026-12-13・worktree `~/dev/oshi-search-magazine`・ブランチ feat/magazine・未commit・本番DB変更/本番デプロイ/main マージ/Preview 設定変更なし）
+
+**目的：** マガジンの公開ページを、WordPress の有料テーマ並みの読みやすさ・完成度で作る。Graphic Pop（黒インク＋オレンジ）に合わせ、スマホの長文の読みやすさを優先。
+
+**公開の切り替え：** `MAGAZINE_PUBLIC_ENABLED='true'` のときだけ公開（`src/lib/magazine/public-config.ts`）。未設定なら /magazine 配下は 404、サイトマップ・フッター・/support-ads の関連記事にも出ない（main に入っても本番で有効にするまで既存サイトは変わらない）。ローカルの worktree の .env.local だけ true。
+
+**追加・変更したファイル：**
+- 公開ページ `src/app/magazine/`：`layout.tsx`（.oshi-graphic-page--magazine＋公開切り替え）・`page.tsx`（トップ：ロゴ・特集・新着・カテゴリー・推しサーチへの導線）・`[slug]/page.tsx`（記事）・`category/[slug]/page.tsx`・`magazine.css`（.mz-site 配下のみ）
+- 部品 `src/components/magazine/public/`：Masthead・ArticleCard（hero/grid/row/mini）・Thumb（アイキャッチ無しは文字だけのサムネイル）・Toc（目次・details で開閉）・ShareButtons＋CopyLinkButton（X・LINE・Facebook・はてブ・URLコピー。外部スクリプトなし）・AuthorBox・Breadcrumbs・JsonLd・AdSlot（広告枠の位置。next dev のときだけ枠を表示、Phase 1C で推しアド）・GuideCallout（/support-ads への導線）・SupportAdsMagazineList（＋support-ads-magazine.css）
+- `src/lib/magazine/`：`public-config.ts`・`public-core.ts`（並べ方・関連記事・サイトマップ・抜粋・日付の純粋関数）・`public-store.ts`（公開用の読み取り。unstable_cache＋タグ）・`seo.ts`（JSON-LD の安全なシリアライズ・BlogPosting・BreadcrumbList）・`sitemap.ts`・`revalidate.ts`（/magazine 配下・/sitemap.xml・/support-ads も作り直す）
+- `ArticleRenderer.tsx`（最初の H2 の前に目次・広告枠を差し込む `beforeFirstH2`、表の上にスマホ用の「横にスクロールできます」）・`magazine-article.css`（本文リンクをオレンジに）
+- 既存：`src/app/sitemap.ts`（末尾にマガジンの項目。失敗しても空にして既存分は出す）・`src/app/layout.tsx`（フッターに「推しサーチ MAGAZINE」・公開時のみ）・`src/app/support-ads/page.tsx`（下部に「応援広告の記事をもっと読む」・公開時かつ記事があるときのみ・失敗してもガイド本体は表示・revalidate=3600）
+- テスト：`magazine-public.test.ts`・`magazine-sitemap.test.ts`
+
+**設計上の判断・注意点：**
+- 公開中の条件（status='published' かつ published_at<=now() かつ未削除）は SQL で必ず付ける。下書き・非公開・削除済みはどの公開ページ・サイトマップにも出ない
+- 記事・カテゴリーは ISR（1時間・初回アクセス時に生成）。公開・非公開・更新・スラッグ変更・カテゴリー変更で revalidateMagazine() が即時に作り直す。非公開にした記事は直後から 404（キャッシュ済みでも）
+- DB 読み取りの失敗：ビルド中（テーブル未作成など）は空として扱いビルドを止めない。実行中は例外にして ISR の直前のページを出し続ける（空のページを1時間キャッシュしない）。サイトマップと /support-ads は常に空にして既存ページを守り、console.error に残す
+- 旧スラッグは magazine_slug_redirects から 308（転送先が公開中のときだけ）
+- スラッグは /^[a-z0-9-]{1,80}$/ 以外を 404（キャッシュの肥大化と不正な入力を防ぐ）
+- 記事0件のカテゴリーはナビ・トップに出さず、URL を直接開いたら noindex。記事が1件も無いうちはトップも noindex
+- Graphic Pop の `section h2`（英字ラベル・!important の色）と衝突しないよう、記事本文は section の外に置く。トップ・関連記事のセクション見出しはこの仕組みを使い、ラベルを `--graphic-sec-label` で指定。h1 の英字ラベルは記事タイトルでは非表示
+- `.mz-site a { color: inherit }` は :where() で詳細度 0 にした（クラスの色を優先。シェアボタンの文字色の不具合を修正）
+- カテゴリーの記事数の相関サブクエリは列をテーブル名つきで書く（Drizzle の列参照は "id" だけになり、内側の a.id と解釈されて 0 件になった）
+- MAGAZINE_PUBLIC_ENABLED を有効にすると、サイトマップ（/sitemap.xml）は1時間ごとに作り直される（これまでは静的でデプロイ時のみ）。/support-ads も1時間ごと
+- 確認: tsc・vitest 全件（236 ファイル/3554 件）・`next build --webpack`。`next start`（本番ビルド）＋開発用ブランチで SEO・キャッシュの通し確認 53 項目すべて OK（本文のサーバー描画・title/description/canonical/OGP/Twitter・JSON-LD・alt・見出し階層・ISR の HIT・下書き/非公開/noindex/スラッグ変更/更新の即時反映・308・不正URL 404・/support-ads・フッター）。公開切り替えを外すと /magazine 404・サイトマップ/フッター/関連記事に出ないことも確認。スクリーンショットは worktree の `.screenshots/phase1b/`（git 管理外）
+- 開発用DBにデザイン確認用のサンプル記事5件（すべて【テスト記事】・料金や条件の記載なし）と Blob の magazine-dev/ にテスト画像を作成。不要になったら scripts/magazine/cleanup-dev.ts で削除
+
+## Task 223：推しサーチ MAGAZINE Phase 1C — 推しアド広告ブロック・Markdown 取り込み・GA4 計測・自動保存・画像管理・OGP の JPEG 化・1B の残課題（2026-12-14・worktree `~/dev/oshi-search-magazine`・ブランチ feat/magazine・未commit・本番DB変更/本番デプロイ/main マージ/Preview 設定変更なし）
+
+**目的：** マガジンの最初の収益化（推しアド）と、ChatGPT・Claude で書いた記事を取り込んで投稿できる運用の土台を作る。あわせて Phase 1A・1B の残課題を片付ける。
+
+**推しアドの広告ブロック（記事ごとに任意の位置へ）：**
+- 本文ノード `mzAffiliate`（attrs: service・format=card/button/banner・label）。本文の最上位にだけ置ける。保存するのはキーだけで、リンクコードは保存しない
+- `src/lib/magazine/affiliates.ts`：広告の一覧（いまは推しアドのみ）。バナーは既存 `oshi-ad-link.ts` の承認済みコード（rk=0100q6rn00ovvr）をそのまま再利用（改変なし・独自パラメータなし）。カードの文言は既存の人物ページ・/support-ads と同じ確認済みの内容だけ（料金・条件は書かない）
+- 文字のボタンは、ASP で発行した「テキストリンク」のコードを `textLinkHtml` に登録したときだけ有効。未登録の間は、ボタンの文言を見出しにして承認済みのバナーを表示する（バナーのリンク先だけを抜き出して文字リンクにすると表示計測が付かず素材の改変になるため）
+- 掲載位置は保存せず、本文の中の位置から決める（`affiliatePlacements`：最初の H2 より前＝記事冒頭／後ろに本文が無い＝記事末尾／それ以外＝本文中）
+- 表示：本番ビルドかつ `NEXT_PUBLIC_OSHI_AD_ENABLED='true'`（Production のみ）で本物のコード。管理画面のプレビュー・next dev はダミー表示（広告サーバーへ接続しない）。それ以外（Preview 等）は非表示
+- PR 表記：各広告ブロックに「PR」、広告がある記事は見出しの下に「この記事には広告（アフィリエイトリンク）が含まれます…」を自動表示
+- rel：承認済みバナーは元のコードの rel="nofollow" のまま（改変しない。Google は広告リンクに nofollow も可としている）。登録したテキストリンク・本文の ASP リンク（直接は貼れない）には sponsored を付ける
+- 本文に ASP のリンクを直接貼ることは禁止（content-schema の検証・エディターのリンク入力・Markdown 取り込みのすべてで弾く）
+- 旧 AdSlot（開発時だけの枠）は削除。サイドバーの広告枠は作らない（記事ごとに選ぶ方針のため）
+- エディター：ツールバーの「＋ブロックを追加」に広告（PR）、サイドパネル「広告（PR）」で記事冒頭/カーソル位置/記事末尾に追加・一覧（掲載位置つき）。ボタンの文言は本文のブロックの欄で記事ごとに変更。カーソル位置に入れるときは段落を分けず、最上位のブロックの直後に入れる
+- 記事一覧に「広告」列（PR の数）
+
+**Markdown 取り込み：** `src/lib/magazine/markdown-import.ts`（mdast-util-from-markdown 2.1.0＋GFM の表のみ。HTML に変換せず構文木から許可ノードだけを組み立てる）・`MarkdownImportDialog.tsx`
+- 先頭の # はタイトル候補（チェックで記事タイトルに）、##〜#### は H2〜H4、#####以降・2つ目の # は変換して警告。段落内の改行は改行（hardBreak）
+- HTML・画像・危険な URL（javascript: 等）・ASP の URL は取り込まず、行番号つきで警告。コードは文字として取り込み警告。<br> は改行
+- 本文があるときは「末尾に追加／先頭に追加／置き換え（確認のチェック必須）」。取り込み後は通常のエディターで編集・保存時にサーバーでも再検証
+- 記事一覧の「Markdown から作成」→ 下書きを作って取り込み画面を開く（source='markdown'）
+
+**GA4（既存の sendGaEvent を再利用・本番ホスト以外では送らない）：**
+- 記事の閲覧数：既存の page_view（ページパス /magazine/〜）で見る。新しい閲覧イベントは作らない（重複を避ける）
+- `affiliate_click`（既存イベント名）：affiliate_name='oshi_ad'・page_type='magazine'・placement（magazine_article_top/body/bottom）・article_slug・ad_format。1秒以内の連続クリックは1回
+- `magazine_link_click`（新規）：article_slug・link_type（person/work/group/product/vod/support_ads_guide/magazine_article/magazine_category/magazine_top/site_other/external）・link_path（サイト内はパスのみ、外部はドメインのみ）・link_area（body/guide/related/sidebar/author/breadcrumbs/backlinks/affiliate_card）。広告のリンクコード・シェアボタン・#目次は対象外（`ArticleLinkTracker`・`link-tracking.ts`）
+- GA4 管理画面で必要な設定：イベントスコープのカスタムディメンション article_slug・ad_format・link_type・link_path・link_area（affiliate_name・page_type・placement が未登録ならそれも）
+
+**操作性：**
+- 自動保存：下書き・非公開の記事だけ、編集が止まって4秒後に保存（PATCH の autosave=true）。サーバーは公開中の記事への自動保存を拒否（400）し、UPDATE の条件にも status<>'published' を付ける（保存の直前に公開された場合も書かない）。履歴は自動保存では10分に1件まで。OGP 画像の作り直しもしない
+- 全状態で、未保存の内容をブラウザ（localStorage）に控え、次に開いたとき「復元する／破棄する」を表示（サーバーの版が新しいときは使わない）
+- 保存・自動保存・公開などは1つずつ順番に実行（lockVersion を ref で持ち、衝突しない）。保存中に入力が続いた場合は入力欄を上書きしない
+- 画像の管理画面 `/admin/magazine/media`：一覧・alt/キャプションの修正（今後の既定値。記事内の画像は各記事の画像の下の欄で直す）・使用状況（記事＝削除済みを含む・アイキャッチ・保存履歴）・削除。削除は使われていない画像だけ（サーバーでも確認）で、Blob はこの環境の保存先（本番 magazine/・それ以外 magazine-dev/）のファイルだけを消す（`isDeletableMagazineBlobUrl`）
+- 貼り付けた文字色・マーカーの色はパレットに正規化（パレット外は色なし）。エディターの表示と保存結果が食い違わない
+
+**OGP：** アイキャッチを設定・変更した保存時に 1200×630 の JPEG（sharp・attention で切り抜き・mozjpeg 82）を `{magazine|magazine-dev}/og/m{画像ID}.jpg` に作り、`magazine_articles.og_image_url`（既存の列）に保存。og:image / twitter:image / JSON-LD はこれを優先（無ければ本文用の WebP）。本文用の画像は WebP のまま。アイキャッチの URL は画像 ID からサーバー側で決め直す
+
+**Phase 1B の残課題：**
+- 308 の Location 重複：Next.js 16.2.7 の不具合。ISR の初回（MISS）で app-render が `res.setHeader('location')` し、さらに同じ値をキャッシュ用の metadata.headers から `appendHeader` するため2つになる（HIT は1つ）。16.5.1 でも同じ処理。値は同じでブラウザ・curl は正しく転送する。Vercel 上での挙動は Preview で要確認。必要なら旧スラッグの転送を proxy.ts 側に移す案あり
+- サイトマップの DB 負荷：マガジンを既存の /sitemap.xml に入れると、公開切り替え時に /sitemap.xml が1時間ごと（＋記事の公開・更新のたび）に作り直され、人物・作品などの重い読み取り8本が毎回走っていた。→ マガジン専用の `/magazine/sitemap.xml`（src/app/magazine/sitemap.ts・ISR 1時間・公開ページと同じキャッシュを使うため追加の DB 読み取りはほぼ無し）に分け、`src/app/sitemap.ts` は元に戻した（静的・デプロイ時のみに戻る）。robots.txt に公開時だけ2つ目のサイトマップを追加
+- 一覧の重さ：カテゴリー一覧を24件ずつに分けた（`/magazine/category/[slug]/page/[n]`・canonical は各ページ・範囲外/「1」/不正値は 404）。トップは最大13件のまま。記事の一覧データは1件あたり約0.7KB・最大1000件を1つのキャッシュに持つ（約700KB。2MB の上限まで余裕）。数千件になったら一覧の読み取りをカテゴリー別・ページ別に分ける
+- 公開切り替え（MAGAZINE_PUBLIC_ENABLED）は維持
+
+**変更・追加したファイル：**
+- 追加：`src/lib/magazine/affiliates.ts`・`link-tracking.ts`・`markdown-import.ts`、`src/server/magazine/og-image.ts`、`src/components/magazine/MagazineAffiliateBlock.tsx`・`public/ArticleLinkTracker.tsx`・`public/CategoryListing.tsx`、`src/components/admin/magazine-editor/MarkdownImportDialog.tsx`・`nodes/MzAffiliate.tsx`、`src/app/admin/magazine/media/`（page・MediaManager）、`src/app/magazine/sitemap.ts`・`category/[slug]/page/[page]/page.tsx`、テスト `magazine-phase1c`・`magazine-markdown-import`・`magazine-media-1c`
+- 変更：content-schema（mzAffiliate・ASP リンク禁止・色の正規化）・article-input（autosave）・admin-store（自動保存・OGP・画像の使用状況/削除・一覧の広告数）・public-store（ogImageUrl）・public-core（ページ分け）・revalidate（/magazine/sitemap.xml）・sitemap・server/magazine/media（Blob 削除の安全確認）、API（articles・articles/[id]・media・media/[id]）、ArticleRenderer・magazine-article.css・記事ページ・カテゴリーページ・プレビュー・ShareButtons・magazine.css、エディター（ArticleEditor・Toolbar・extensions・insert-block・editor.css）、管理（記事一覧・ナビ・NewArticleButton・編集ページ）、`src/app/robots.ts`、`package.json`（mdast-util-from-markdown 2.1.0・mdast-util-gfm-table 2.0.1・micromark-extension-gfm-table 2.1.2・@types/mdast 4.0.4、すべて固定・MIT）
+- 削除：`src/components/magazine/public/AdSlot.tsx`。`src/app/sitemap.ts` は Task 222 の変更を取り消し（main と同一）
+
+**確認：** tsc・vitest 全件（239 ファイル/3588 件）・`next build --webpack` 成功。`next start`（本番ビルド・両フラグ true）＋開発用ブランチで API の確認（公開中への自動保存の拒否・10分に1件の履歴・ASP リンクの拒否・OGP 1200×630 JPEG・使用中/削除済み記事で使用中の画像の削除拒否・未使用画像の削除）と Playwright の通し操作（非公開→Markdown 取り込み（警告3件）→広告3種の挿入→色の貼り付け→自動保存→プレビュー（ダミー・広告サーバー接続0）→再公開→公開ページ PC/SP（横スクロール0・PR 表記・コード改変なし）→GA4 の dataLayer に affiliate_click・magazine_link_click→非公開で 404→再公開→公開中は自動保存されずブラウザの控えから復元の案内）。ブラウザは oshi-search.jp を 127.0.0.1 に向け、GA4・AccessTrade への通信はすべて遮断（バナー画像はローカルの代替画像）。スクリーンショットは `.screenshots/phase1c/`（git 管理外）
+- 開発用DBのテスト記事「応援広告のデザインのチェックリスト」に、確認用の Markdown の節と広告ブロック3つ（冒頭カード・本文中ボタン・末尾バナー）を残してある。サンプル記事4件は保存し直して OGP の JPEG を作成済み
