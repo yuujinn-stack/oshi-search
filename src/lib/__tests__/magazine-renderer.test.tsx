@@ -88,7 +88,7 @@ describe('ArticleRenderer', () => {
 });
 
 // ── 広告ブロック（Phase 1C）────────────────────────────────────────────────────
-import { ACCESSTRADE_OSHI_AD_BANNER_HTML } from '@/components/affiliate/oshi-ad-link';
+import { ACCESSTRADE_OSHI_AD_BANNER_HTML, ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML } from '@/components/affiliate/oshi-ad-link';
 import { afterEach, vi } from 'vitest';
 
 describe('ArticleRenderer の広告ブロック', () => {
@@ -115,7 +115,7 @@ describe('ArticleRenderer の広告ブロック', () => {
     expect(html.split(ACCESSTRADE_OSHI_AD_BANNER_HTML).length - 1).toBe(2); // カード＋末尾のバナー
     expect(html).toContain('class="mz-aff__pr');
     expect(html).toContain('aria-label="広告（PR）：推しアド"');
-    expect(html).toContain('推しアドで渋谷の枠を探す'); // ボタンの文言（テキストリンク未登録のためバナーの見出しとして）
+    expect(html).not.toContain('推しアドで渋谷の枠を探す'); // 記事ごとの文言は広告の近くに出さない（規約の確認が取れるまで）
     expect(html).toContain('料金・空き状況・申込条件は、公式サイトで必ず確認してください。');
     expect(html).not.toMatch(/accesstrade\.net[^"]*(&amp;|&|\?)(utm_|article|slug)/); // 独自パラメータを足していない
   });
@@ -126,7 +126,29 @@ describe('ArticleRenderer の広告ブロック', () => {
     const html = renderWith(doc('button', '今すぐ見る'), { preview: true });
     expect(html).not.toContain('accesstrade');
     expect(html).toContain('確認用のダミー表示');
-    expect(html).toContain('今すぐ見る');
+    expect(html).toContain('#推しアド'); // テキストリンクのダミーは広告素材の文言のまま
+    expect(html).not.toContain('今すぐ見る');
+  });
+
+  test('本番・フラグ有効：テキストリンクは取得した SSL リンクコードをそのまま埋め込む（文言・表示計測の img を含む・装飾なし）', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_OSHI_AD_ENABLED', 'true');
+    const html = renderWith(doc('button', '今すぐ見る'));
+    expect(html).toContain(ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML);
+    expect(html.split('0100q70q00ovvr').length - 1).toBe(2); // cc と rr の2か所だけ（そのほかに足していない）
+    expect(html).not.toContain('今すぐ見る');
+    expect(html).toContain('class="mz-aff mz-aff--button"');
+    expect(html).toMatch(/class="mz-aff__pr mz-aff__pr--corner">PR</);
+    expect(html.split(ACCESSTRADE_OSHI_AD_BANNER_HTML).length - 1).toBe(1); // 末尾のバナーは従来どおり
+  });
+
+  test('Vercel の Preview：テキストリンクもダミー（広告サーバーに接続しない）', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('NEXT_PUBLIC_OSHI_AD_ENABLED', 'true');
+    const html = renderWith(doc('button'));
+    expect(html).not.toContain('accesstrade');
+    expect(html).toContain('mz-aff__textlink--mock');
   });
 
   test('本番でフラグが無効なら広告ブロックは何も出さない（本文はそのまま）', () => {

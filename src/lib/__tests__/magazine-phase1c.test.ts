@@ -8,6 +8,7 @@ import {
   hasAffiliateBlocks,
   isAffiliateUrl,
   parseAccessTradeTextLink,
+  GA_AD_FORMAT,
 } from '@/lib/magazine/affiliates';
 import { normalizeCssColor, paletteMarkerColor, paletteTextColor, validateArticleContent } from '@/lib/magazine/content-schema';
 import { classifyMagazineLink } from '@/lib/magazine/link-tracking';
@@ -39,14 +40,34 @@ describe('広告の一覧（affiliates.ts）', () => {
     expect(isAffiliateUrl('/support-ads')).toBe(false);
   });
 
-  test('テキストリンクのコードからリンク先と表示計測の画像を取り出す（値は変えない）', () => {
-    const code = '<a href="https://h.accesstrade.net/sp/cc?rk=0100abcd00xyz" rel="nofollow" referrerpolicy="no-referrer-when-downgrade">推しアド</a><img src="https://h.accesstrade.net/sp/rr?rk=0100abcd00xyz" width="1" height="1" border="0" alt="" />';
-    expect(parseAccessTradeTextLink(code)).toEqual({
-      href: 'https://h.accesstrade.net/sp/cc?rk=0100abcd00xyz',
-      impressionSrc: 'https://h.accesstrade.net/sp/rr?rk=0100abcd00xyz',
+  test('推しアドのテキストリンク：取得した SSL リンクコードを1文字も変えずに登録している', () => {
+    const s = getAffiliateService('oshi_ad')!;
+    expect(s.textLinkHtml).toBe(
+      '<a href="https://h.accesstrade.net/sp/cc?rk=0100q70q00ovvr" rel="nofollow" referrerpolicy="no-referrer-when-downgrade">#推しアド<img src="https://h.accesstrade.net/sp/rr?rk=0100q70q00ovvr" width="1" height="1" border="0" alt=""></a>',
+    );
+    expect(s.textLinkCustomLabelAllowed).toBe(false); // 規約の確認が取れるまで文言は変えない
+    expect(parseAccessTradeTextLink(s.textLinkHtml)).toEqual({
+      href: 'https://h.accesstrade.net/sp/cc?rk=0100q70q00ovvr',
+      impressionSrc: 'https://h.accesstrade.net/sp/rr?rk=0100q70q00ovvr',
+      text: '#推しアド',
+      rk: '0100q70q00ovvr',
     });
+    // バナーとは別の素材（rk が違う）
+    expect(s.bannerHtml).not.toContain('0100q70q00ovvr');
+  });
+
+  test('テキストリンクのコードの確認：img が a の外の形も読める・rk の食い違いや不審なコードは null', () => {
+    const outside = '<a href="https://h.accesstrade.net/sp/cc?rk=0100abcd00xyz" rel="nofollow">推しアド</a><img src="https://h.accesstrade.net/sp/rr?rk=0100abcd00xyz" width="1" height="1" alt="" />';
+    expect(parseAccessTradeTextLink(outside)?.text).toBe('推しアド');
+    expect(parseAccessTradeTextLink('<a href="https://h.accesstrade.net/sp/cc?rk=aaa">x</a><img src="https://h.accesstrade.net/sp/rr?rk=bbb">')).toBeNull();
+    expect(parseAccessTradeTextLink('<a href="https://h.accesstrade.net/sp/cc?rk=aaa" onclick="x()">x<img src="https://h.accesstrade.net/sp/rr?rk=aaa"></a>')).toBeNull();
+    expect(parseAccessTradeTextLink('<a href="https://h.accesstrade.net/sp/cc?rk=aaa">x</a>')).toBeNull(); // 表示計測が無い
     expect(parseAccessTradeTextLink(null)).toBeNull();
     expect(parseAccessTradeTextLink('<a href="https://evil.example/cc?rk=1">x</a>')).toBeNull();
+  });
+
+  test('GA4 の ad_format：card / text / banner', () => {
+    expect(GA_AD_FORMAT).toEqual({ card: 'card', button: 'text', banner: 'banner' });
   });
 
   test('掲載位置：最初の H2 より前は記事冒頭、後ろに本文が無ければ記事末尾、それ以外は本文中', () => {

@@ -7,6 +7,14 @@ export const ACCESSTRADE_OSHI_AD_BANNER_HTML =
   '<a href="https://h.accesstrade.net/sp/cc?rk=0100q6rn00ovvr" rel="nofollow" referrerpolicy="no-referrer-when-downgrade"><img src="https://h.accesstrade.net/sp/rr?rk=0100q6rn00ovvr" alt="#推しアド" border="0" width="300" height="250"></a>';
 
 /**
+ * #推しアド（AccessTrade）の承認済みテキストリンクのSSLリンクコード（広告素材名「テキスト1」・素材ID 1222154、2026-12-14 取得）。
+ * 推しサーチ MAGAZINE の広告ブロック（テキストリンク形式）だけが使う。バナーと同じく、文字列を一切改変しない
+ * （リンク先・rel・referrerpolicy・表示計測用の img・文言「#推しアド」を含めてそのまま描画する）。
+ */
+export const ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML =
+  '<a href="https://h.accesstrade.net/sp/cc?rk=0100q70q00ovvr" rel="nofollow" referrerpolicy="no-referrer-when-downgrade">#推しアド<img src="https://h.accesstrade.net/sp/rr?rk=0100q70q00ovvr" width="1" height="1" border="0" alt=""></a>';
+
+/**
  * 推しアド広告の表示可否。NEXT_PUBLIC_OSHI_AD_ENABLED が明示的に 'true' の場合のみ表示する（opt-in）。
  * 未設定・'false'・その他の値は非表示（案件終了後や設定漏れ時に広告が出続けるのを防ぐ）。
  */
