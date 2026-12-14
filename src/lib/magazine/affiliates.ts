@@ -162,14 +162,17 @@ export function hasAffiliateBlocks(content: readonly TopNode[]): boolean {
  * 広告ブロックの表示方法。
  * - 管理画面のプレビュー … 常にダミー表示（運営者の閲覧で表示・クリックの計測を発生させない）
  * - 本番ビルド（NODE_ENV=production）かつ広告のフラグが有効 … 本物のリンクコード
- * - 開発環境（next dev）… ダミー表示（位置と見た目の確認用。広告サーバーへは接続しない）
- * - それ以外（フラグが無効の本番・Preview）… 表示しない
+ * - 開発環境（next dev）・Vercel の Preview … ダミー表示（位置と見た目の確認用。広告サーバーへは接続しない）
+ *   （Preview はサーバー側の VERCEL_ENV で判定する。広告のフラグは Production のみのため、Preview で本物は出ない）
+ * - それ以外（フラグが無効の本番）… 表示しない
  */
 export function affiliateDisplayMode(
   service: Pick<MagazineAffiliateService, 'isEnabled'>,
-  opts: { preview?: boolean; nodeEnv?: string } = {},
+  opts: { preview?: boolean; nodeEnv?: string; vercelEnv?: string } = {},
 ): 'live' | 'mock' | null {
   if (opts.preview) return 'mock';
+  const vercelEnv = opts.vercelEnv ?? (typeof process !== 'undefined' ? process.env.VERCEL_ENV : undefined);
+  if (vercelEnv === 'preview') return 'mock';
   const env = opts.nodeEnv ?? process.env.NODE_ENV;
   if (env === 'production' && service.isEnabled()) return 'live';
   if (env === 'development') return 'mock';

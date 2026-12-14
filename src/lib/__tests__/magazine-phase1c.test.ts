@@ -90,6 +90,10 @@ describe('広告の一覧（affiliates.ts）', () => {
     expect(affiliateDisplayMode(off, { nodeEnv: 'production' })).toBeNull();
     expect(affiliateDisplayMode(on, { nodeEnv: 'development' })).toBe('mock');
     expect(affiliateDisplayMode(on, { nodeEnv: 'test' })).toBeNull();
+    // Vercel の Preview はフラグに関係なくダミー（本物の広告コード・計測を出さない）
+    expect(affiliateDisplayMode(on, { nodeEnv: 'production', vercelEnv: 'preview' })).toBe('mock');
+    expect(affiliateDisplayMode(off, { nodeEnv: 'production', vercelEnv: 'preview' })).toBe('mock');
+    expect(affiliateDisplayMode(on, { nodeEnv: 'production', vercelEnv: 'production' })).toBe('live');
   });
 });
 
