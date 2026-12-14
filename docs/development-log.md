@@ -7349,3 +7349,38 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 
 **確認：** tsc・vitest 全件（239 ファイル/3588 件）・`next build --webpack` 成功。`next start`（本番ビルド・両フラグ true）＋開発用ブランチで API の確認（公開中への自動保存の拒否・10分に1件の履歴・ASP リンクの拒否・OGP 1200×630 JPEG・使用中/削除済み記事で使用中の画像の削除拒否・未使用画像の削除）と Playwright の通し操作（非公開→Markdown 取り込み（警告3件）→広告3種の挿入→色の貼り付け→自動保存→プレビュー（ダミー・広告サーバー接続0）→再公開→公開ページ PC/SP（横スクロール0・PR 表記・コード改変なし）→GA4 の dataLayer に affiliate_click・magazine_link_click→非公開で 404→再公開→公開中は自動保存されずブラウザの控えから復元の案内）。ブラウザは oshi-search.jp を 127.0.0.1 に向け、GA4・AccessTrade への通信はすべて遮断（バナー画像はローカルの代替画像）。スクリーンショットは `.screenshots/phase1c/`（git 管理外）
 - 開発用DBのテスト記事「応援広告のデザインのチェックリスト」に、確認用の Markdown の節と広告ブロック3つ（冒頭カード・本文中ボタン・末尾バナー）を残してある。サンプル記事4件は保存し直して OGP の JPEG を作成済み
+
+## Task 224：推しサーチ MAGAZINE — Vercel Preview（feat/magazine）の準備と動作確認（2026-12-14・ブランチ feat/magazine を push・本番DB変更/本番デプロイ/main マージなし）
+
+**目的：** 本番公開の前に、Vercel の Preview でマガジンを開発用DBにつないで動かし、ISR/キャッシュ・OGP・旧スラッグ・既存ページへの影響を本番と同じ基盤で確認する。
+
+**Vercel の環境変数（ユーザー許可の範囲のみ）：**
+- 追加：`DATABASE_URL`（Preview・ブランチ feat/magazine のみ・Sensitive。値は Neon 開発用ブランチ dev-magazine＝ep-shy-boat-aoelwwe6）／`MAGAZINE_PUBLIC_ENABLED=true`（Preview・feat/magazine のみ）
+- 変更なし：Production・ほかのブランチの Preview（既存の DATABASE_URL は Preview, Production 共通のまま）
+- DB の接続に使う環境変数は `DATABASE_URL` だけ（src/db/client.ts。フォールバックなし。NEON_API_KEY は管理画面の使用量表示の読み取りのみ）
+
+**本番DBに繋がらないことの確認・仕組み：**
+- ビルド時：`next.config.ts` で `checkMagazineBuildTarget()`（src/lib/magazine/db-guard.ts）。本番デプロイ以外で MAGAZINE_PUBLIC_ENABLED='true' または feat/magazine のビルドなら、接続先が本番エンドポイントまたは確認不能のときビルドを中止し、開発用DBならエンドポイントIDだけをログに出す。
+  - 実際に、環境変数の追加前の最初の push（本番DB を指していた）はこのガードで中止された（DB に接続する前）。追加後のビルドログは「開発用DB（ep-shy-boat-aoelwwe6）（VERCEL_ENV=preview・ブランチ=feat/magazine）」
+- 実行時：`/api/admin/magazine/db-target`（管理者のみ）で endpointId=ep-shy-boat-aoelwwe6・isProductionEndpoint=false・vercelEnv=preview を確認
+- 定期処理：Vercel の cron は本番デプロイでしか動かない（さらに CRON_SECRET 必須）。閲覧数などの Redis 記録は既存の shouldRecordTracking() で Preview では記録しない。GA4 は本番ホスト（oshi-search.jp）以外で読み込まない（Preview で gtag 未定義を確認）。推しアドの広告フラグは Production のみ → Preview の公開ページはダミー表示（Preview でもダミーを出すよう affiliateDisplayMode を変更）
+
+**Preview の公開範囲：** Vercel Authentication（既存の Deployment Protection）で未ログインは 302 で Vercel のログインへ。応答に `x-robots-tag: noindex`（Vercel の Preview の既定）。設定の変更なし・追加費用なし。
+
+**Preview の確認で見つかって直した不具合：**
+- 記事を非公開にしても、Vercel ではページのキャッシュ（ISR）に 404 が書き戻されず、公開中だったページが STALE/HIT で出続けることがあった（ローカルの next start では再現しない）。→ マガジンの公開ページ（トップ・記事・カテゴリー）をリクエストごとの描画（force-dynamic）に変更。記事データは unstable_cache（タグ）のままなので DB の読み取りは増えない。修正後、非公開の直後から 404・再公開の直後から 200・トップの一覧も即時（3回ずつ確認）
+- マガジン専用サイトマップが公開・非公開で作り直されなかった → force-dynamic に（一覧はキャッシュ済みデータ）
+- 記事を開いたとき、編集画面の「広告（PR）」の一覧に既存の広告が出なかった（エディターの作成後に数え直していなかった）→ 作成時・変更時に数え直す
+- 308 の Location 重複は Vercel 上では発生しない（MISS/REVALIDATED/HIT とも1つ）。重複はローカルの next start の ISR だけで、記事ページが force-dynamic になったため今後はローカルでも出ない
+
+**テストの通信先の再発防止（前回、Node 側のテスト通信が本番ホストに向かいかけた件）：**
+- ブラウザは Preview・Blob・Google Fonts 以外への通信をすべて遮断して記録。Vercel の認証ヘッダー（x-vercel-trusted-oidc-idp-token）は Preview のホストへの通信にだけ付ける
+- 管理 API はブラウザ内の同一オリジンの fetch だけで呼ぶ（Node から直接呼ばない）。URL は assertPreview() で検査し、ページが Preview 以外のホストへ移ったら即中止
+- `vercel env run` は worktree の .env.local（古いトークン）も読むため、.env.local の無い別フォルダから実行する
+- 確認中に遮断した外部通信：vercel.live（Preview のツールバー）・既存ページの広告（h.accesstrade.net・ad.jp.ap.valuecommerce.com）・画像 CDN（image.tmdb.org・thumbnail.image.rakuten.co.jp）。GA4 への通信は 0
+
+**Preview での確認結果：** 公開ページ（トップ・記事・カテゴリー）／管理画面・新規作成（Markdown から作成）・Markdown 取り込み・アイキャッチのアップロード・画像管理（使用中は削除不可・未使用は削除）・広告ブロック3種・下書きの自動保存・プレビュー（ダミー）・公開/非公開/再公開・公開中の記事の更新の即時反映・旧スラッグ 308・OGP（/magazine-dev/og/m9.jpg・image/jpeg・1200×630）・/magazine/sitemap.xml（即時反映）・robots.txt（2つのサイトマップ）・既存の /sitemap.xml にマガジンが無い・PC/スマホで横スクロール0・ページエラー0。既存ページ（トップ・人物・作品・グループ・VOD・写真集・ショッピング・推し活・応援広告ガイド・検索）はすべて 200
+- 開発用DB に Preview 確認用の【テスト記事】（ID 14・スラッグ test-preview-ad-design-data-1218-v2・広告3つ）を公開中で残してある
+- スクリーンショット：worktree の `.screenshots/preview/`（git 管理外）
+
+**コミット（feat/magazine）：** bd2ec3f（Phase 0〜1C 一式）・e1916e6（Preview の広告をダミー表示）・cdb76d0（専用サイトマップを force-dynamic）・c95bfa4（公開ページを force-dynamic）・eca3d14（編集画面の広告一覧）・本記録
