@@ -57,4 +57,4 @@
 
 /* マーカー：色の指定が無いもの（既定の黄色）は公開ページと同じ下半分の蛍光ペンで表示する */
 .mz-editor-content mark:not([data-color]) { background: linear-gradient(transparent 58%, #fef08a 58%); color: inherit; }
-.mz-editor-aff__note { margin: 8px 0 0 !important; font-size: 11.5px; color: #475569; }
+.mz-editor-aff__info { margin: 8px 0 0 !important; font-size: 11.5px; color: #475569; }

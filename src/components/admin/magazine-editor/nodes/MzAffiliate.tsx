@@ -48,7 +48,7 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
         )}
       </div>
       {a.format === 'button' && textLink && !labelEditable && (
-        <p className="mz-editor-aff__note">
+        <p className="mz-editor-aff__info">
           テキストリンクは広告素材の文言「{textLink.text}」のまま表示します（文言の変更・装飾は規約の確認が取れるまで行いません）。
         </p>
       )}
