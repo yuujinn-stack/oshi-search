@@ -12,9 +12,13 @@ import {
   OFFICIAL_CHECKED_AT,
   SUPPORT_ADS_PATH,
 } from '@/lib/support-ads/content';
+import SupportAdsMagazineList from '@/components/magazine/public/SupportAdsMagazineList';
 import './support-ads.css';
 
-// 応援広告を初めて検討する人向けのガイド。DB・外部APIは使わない静的ページ。
+// 応援広告を初めて検討する人向けのガイド。本文は DB・外部APIを使わない静的な内容。
+// 下部の「応援広告の記事をもっと読む」だけ推しサーチ MAGAZINE の記事を読む（公開設定のときだけ・失敗しても本文は表示）。
+// 記事の公開・更新時は revalidateMagazine() がこのページも作り直す。それ以外は1時間ごと。
+export const revalidate = 3600;
 // 事実（料金・許諾・申込条件）は src/lib/support-ads/content.ts に集約（推しアド公式サイトで確認できた内容のみ）。
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://oshi-search.jp';
@@ -32,7 +36,7 @@ export const metadata: Metadata = {
   openGraph: { title: PAGE_TITLE, description: PAGE_DESCRIPTION, type: 'article', url: CANONICAL_URL },
 };
 
-export default function SupportAdsPage() {
+export default async function SupportAdsPage() {
   // 広告枠は AccessTrade の成果条件・リンク先を確認してから表示する（oshi-ad-link.ts 参照）
   const adEnabled = isSupportAdsCtaEnabled();
 
@@ -217,6 +221,8 @@ export default function SupportAdsPage() {
             <SupportAdsCta placement="support_ads_bottom" />
           </section>
         )}
+
+        <SupportAdsMagazineList sectionStyle={secLabel('MAGAZINE')} />
 
         <p className="sa-source">
           このページの料金・条件は、{OFFICIAL_CHECKED_AT}時点で推しアド公式サイト（使い方ガイド・よくある質問・費用ガイド）に掲載されていた内容を、推しサーチが独自に整理したものです。

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { sql } from 'drizzle-orm';
 import { db, neonSql } from '@/db/client';
+import { MAGAZINE_DDL, MAGAZINE_TABLE_NAMES } from '@/lib/magazine/ddl';
+import { checkMagazineDbTarget } from '@/lib/magazine/db-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -535,6 +537,9 @@ TABLE_NAMES.push('oshikatsu_affiliate_services', 'oshikatsu_affiliate_creatives'
 // サイト全体の表示設定（drizzle/0025_site_settings.sql）
 TABLE_NAMES.push('site_settings');
 
+// 推しサーチ MAGAZINE（drizzle/0026_magazine.sql・正本は src/lib/magazine/ddl.ts）
+TABLE_NAMES.push(...MAGAZINE_TABLE_NAMES);
+
 // drizzle/neon-http の db.execute() は fullResults: true で呼ばれるため
 // 戻り値は { rows: Row[], fields: FieldDef[], ... } のオブジェクト。
 // 直接配列として扱うと rows[0] が undefined になるため、.rows を明示的に取り出す。
@@ -617,6 +622,21 @@ export async function POST() {
       await db.execute(stmt);
     } catch (e) {
       createErrors.push(String(e).slice(0, 120));
+    }
+  }
+
+  // 推しサーチ MAGAZINE（CREATE ... IF NOT EXISTS と著者の初期行の INSERT ... ON CONFLICT DO NOTHING のみ）
+  // Preview も本番DBを共有しているため、本番DBへは本番デプロイからだけ作成する（src/lib/magazine/db-guard.ts）
+  const magazineTarget = checkMagazineDbTarget(process.env.DATABASE_URL, process.env.VERCEL_ENV);
+  if (!magazineTarget.ok) {
+    createErrors.push(`MAGAZINE: ${magazineTarget.reason}`);
+  } else {
+    for (const stmt of MAGAZINE_DDL) {
+      try {
+        await db.execute(sql.raw(stmt));
+      } catch (e) {
+        createErrors.push(String(e).slice(0, 120));
+      }
     }
   }
 
