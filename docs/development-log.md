@@ -7457,3 +7457,9 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - そのほか：カテゴリー管理画面の古い注記（「Phase 1B で作成」）を現在の説明に差し替え
 - 確認：tsc・vitest 240ファイル/3615件・next build。ローカルの本番ビルド（oshi-search.jp を 127.0.0.1 に向け、AccessTrade・GA4 はすべて横取り）で、DOM のテキストリンクが取得したコードと完全一致・文言/rel/referrerpolicy・PR 表記・PC/SP 横スクロール0・affiliate_click（text/body・banner/bottom・card/top、1秒以内の重複なし）・表示計測（rr）の要求あり（横取り・未送信）を確認。Preview（feat/magazine・88244cd）でダミー表示・HTML に広告サーバーの URL なし・PC/SP・エディターの表示を確認。スクリーンショット：`.screenshots/textlink/`
 - 本番反映は未実施（release/magazine への取り込み→PR→マージ→本番デプロイが次の手順）
+
+### Task 229 追記：本番反映（2026-12-14・公開フラグ無効のまま）
+- GitHub PR #3（release/magazine 4dddaa5 → main・ユーザーがマージ）→ main 5b1accd（内容は 4dddaa5 と同一）
+- Vercel（oshi-search-tjju）本番デプロイ dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP（Ready・oshi-search.jp に割り当て）。ロールバック先 dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz（49a1c1b）
+- 確認（GET のみ・広告のクリックなし・本番DBへの書き込みなし）：既存の公開ページ15か所は前回と同じ（sitemap.xml の件数だけデプロイ時のデータで 16160→16185、マガジンの URL 0）。人物ページの既存バナー（rk=0100q6rn00ovvr）表示あり。/magazine 配下 404・フッターにリンクなし・Production の MAGAZINE_PUBLIC_ENABLED 未設定。マガジン管理画面（記事一覧・カテゴリー6件・画像・テーブル作成）200・エラーなし・記事0件
+- エディターの広告形式（カード・テキストリンク・バナー）は、本番では記事が無いため未確認（下書きの作成＝DB 書き込みが必要）。同一コードを Preview とローカルの本番ビルドで確認済み。最初の記事の下書きを作るときに確認する
