@@ -7,18 +7,23 @@
 // - 独自の計測パラメータは URL に足さない。クリックの計測は GA4（affiliate_click）だけで行う
 // - 表示の可否は既存のフラグ（NEXT_PUBLIC_OSHI_AD_ENABLED、Production のみ true）に従う
 //
-// ボタン（文字のリンク）について
-//   承認済みのバナーコードのリンク先だけを抜き出して文字リンクにすると、表示計測（rr の画像）が付かずクリックだけが記録される
-//   （ASP 側では素材の改変・不自然なクリック率に見える）。そのため、文字のボタンは ASP で発行した「テキストリンク」のコードを
-//   textLinkHtml に登録したときだけ有効にする。未登録の間は、ボタンの文言を見出しにして承認済みのバナーを表示する。
-import { ACCESSTRADE_OSHI_AD_BANNER_HTML, isOshiAdEnabled } from '@/components/affiliate/oshi-ad-link';
+// テキストリンクについて
+//   ASP で発行した「テキストリンク」のSSLリンクコード（textLinkHtml）を、バナーと同じく文字列のまま描画する。
+//   文言（推しアドは「#推しアド」）・リンク先・表示計測用の img を変えない。記事ごとの文言の差し替えやボタン風の装飾は、
+//   ASP・広告主の規約で許可が確認できるまで行わない（記事 JSON の label は保存されていても表示には使わない）。
+//   バナーのリンク先だけを抜き出して文字リンクを作ることはしない（表示計測が付かず、素材の改変になるため）。
+//   記事 JSON のキーは互換のため 'button' のまま（管理画面・GA4 では「テキストリンク」＝ad_format 'text'）。
+import { ACCESSTRADE_OSHI_AD_BANNER_HTML, ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML, isOshiAdEnabled } from '@/components/affiliate/oshi-ad-link';
 
 export const AFFILIATE_FORMATS = [
   { key: 'card', label: 'サービス紹介カード' },
-  { key: 'button', label: 'ボタン' },
+  { key: 'button', label: 'テキストリンク' },
   { key: 'banner', label: 'バナーのみ' },
 ] as const;
 export type AffiliateFormat = (typeof AFFILIATE_FORMATS)[number]['key'];
+
+/** GA4 affiliate_click の ad_format に送る値（記事 JSON のキーと分ける：'button' は現在テキストリンク） */
+export const GA_AD_FORMAT: Record<AffiliateFormat, string> = { card: 'card', button: 'text', banner: 'banner' };
 
 export const AFFILIATE_LABEL_MAX = 40;
 
@@ -38,8 +43,10 @@ export interface MagazineAffiliateService {
   defaultButtonLabel: string;
   /** ASP で発行した承認済みのバナーコード（改変しない） */
   bannerHtml: string;
-  /** ASP で発行した承認済みのテキストリンクのコード（改変しない）。未登録なら null（ボタンはバナーで表示） */
+  /** ASP で発行した承認済みのテキストリンクのSSLリンクコード（改変せずそのまま描画）。未登録なら null（テキストリンク形式はバナーで表示） */
   textLinkHtml: string | null;
+  /** 記事ごとに文言を変えてよいか（規約で許可が確認できたときだけ true にする。false の間は textLinkHtml の文言のまま） */
+  textLinkCustomLabelAllowed: boolean;
   /** 関連する既存ガイド（サイト内。広告ではない） */
   guidePath: string | null;
   guideLabel: string | null;
@@ -62,7 +69,9 @@ export const MAGAZINE_AFFILIATES: readonly MagazineAffiliateService[] = [
     notice: '料金・空き状況・申込条件は、公式サイトで必ず確認してください。',
     defaultButtonLabel: '推しアドで掲載枠を探す',
     bannerHtml: ACCESSTRADE_OSHI_AD_BANNER_HTML,
-    textLinkHtml: null,
+    // 2026-12-14 取得（広告素材名「テキスト1」・素材ID 1222154）。文言「#推しアド」は変えない
+    textLinkHtml: ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML,
+    textLinkCustomLabelAllowed: false,
     guidePath: '/support-ads',
     guideLabel: '初めての応援広告｜費用・始め方を見る',
     isEnabled: isOshiAdEnabled,
@@ -94,15 +103,22 @@ export function isAffiliateUrl(href: string): boolean {
 }
 
 /**
- * AccessTrade のテキストリンクのコード（<a href="https://h.accesstrade.net/sp/cc?rk=…">…</a><img src="https://h.accesstrade.net/sp/rr?rk=…">）
- * から、リンク先と表示計測用の画像 URL を取り出す（値は改変しない）。形式が違えば null。
+ * AccessTrade のテキストリンクのコード（<a href="https://h.accesstrade.net/sp/cc?rk=…">文言<img src="https://h.accesstrade.net/sp/rr?rk=…"></a>。
+ * img が a の外にある形も可）から、リンク先・表示計測用の画像・文言を取り出す（確認用。描画はコードの文字列をそのまま使う）。
+ * クリック用と表示計測用の rk が同じで、どちらも h.accesstrade.net の SSL の URL でなければ null。
  */
-export function parseAccessTradeTextLink(html: string | null): { href: string; impressionSrc: string | null } | null {
+export function parseAccessTradeTextLink(html: string | null): { href: string; impressionSrc: string; text: string; rk: string } | null {
   if (!html) return null;
-  const href = /<a\s[^>]*href="(https:\/\/h\.accesstrade\.net\/sp\/cc\?rk=[0-9a-z]+)"/i.exec(html)?.[1];
-  if (!href) return null;
-  const img = /<img\s[^>]*src="(https:\/\/h\.accesstrade\.net\/sp\/rr\?rk=[0-9a-z]+)"/i.exec(html)?.[1] ?? null;
-  return { href, impressionSrc: img };
+  const a = /<a\s[^>]*href="https:\/\/h\.accesstrade\.net\/sp\/cc\?rk=([0-9a-z]+)"[^>]*>([^<]*)/i.exec(html);
+  const img = /<img\s[^>]*src="https:\/\/h\.accesstrade\.net\/sp\/rr\?rk=([0-9a-z]+)"/i.exec(html);
+  if (!a || !img || a[1] !== img[1]) return null;
+  if (/<script|on[a-z]+\s*=|javascript:/i.test(html)) return null;
+  return {
+    href: `https://h.accesstrade.net/sp/cc?rk=${a[1]}`,
+    impressionSrc: `https://h.accesstrade.net/sp/rr?rk=${img[1]}`,
+    text: a[2].trim(),
+    rk: a[1],
+  };
 }
 
 // ── 掲載位置（GA4 の placement）──────────────────────────────────────────────
