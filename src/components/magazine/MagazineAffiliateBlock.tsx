@@ -1,16 +1,18 @@
 'use client';
-// 推しサーチ MAGAZINE：記事内の広告ブロック（推しアドなど。サービス紹介カード・ボタン・バナー）。
+// 推しサーチ MAGAZINE：記事内の広告ブロック（推しアドなど。サービス紹介カード・テキストリンク・バナー）。
 //
 // - リンクコードは ASP で発行された承認済みのコードを改変せずに使う（src/lib/magazine/affiliates.ts）。
-//   バナーは既存の OshiAdBanner・SupportAdsCta と同じく、コードの文字列をそのまま埋め込む（属性の欠落・書き換えを避けるため）
+//   バナー・テキストリンクとも、既存の OshiAdBanner・SupportAdsCta と同じく、コードの文字列をそのまま埋め込む
+//   （リンク先・rel・referrerpolicy・表示計測用の img・文言を変えない。属性の欠落・書き換えを避けるため）
+// - テキストリンクは文言（例「#推しアド」）を変えず、ボタン風の装飾もしない（規約で許可が確認できるまで）。記事 JSON の label は使わない
 // - クリックの計測は GA4 の affiliate_click（既存の人物ページ・/support-ads と同じイベント名・affiliate_name）。
-//   page_type='magazine'・placement（記事冒頭/本文中/記事末尾）・article_slug・ad_format を付ける。
+//   page_type='magazine'・placement（記事冒頭/本文中/記事末尾）・article_slug・ad_format（card/text/banner）を付ける。
 //   リンクコード自体には手を入れず、外側の要素の onClick でバブリングを検知する。1秒以内の連続クリックは1回だけ
-// - mode='mock' は管理画面のプレビューと開発環境用。ASP のサーバーへは一切接続しない（表示・クリックの計測を発生させない）
-// - バナー画像の読み込みに失敗したとき（広告ブロッカーなど）は、壊れた画像を見せないよう広告ブロックごと隠す
+// - mode='mock' は管理画面のプレビュー・開発環境・Vercel の Preview 用。ASP のサーバーへは一切接続しない（表示・クリックの計測を発生させない）
+// - 表示計測用の画像（バナー画像・テキストリンクの 1px 画像）の読み込みに失敗したとき（広告ブロッカーなど）は、広告ブロックごと隠す
 import { useEffect, useRef, useState } from 'react';
 import { sendGaEvent } from '@/lib/ga-event';
-import { getAffiliateService, parseAccessTradeTextLink, type AffiliateFormat, type AffiliatePlacement } from '@/lib/magazine/affiliates';
+import { GA_AD_FORMAT, getAffiliateService, parseAccessTradeTextLink, type AffiliateFormat, type AffiliatePlacement } from '@/lib/magazine/affiliates';
 
 interface Props {
   serviceKey: string;
@@ -21,7 +23,8 @@ interface Props {
   mode: 'live' | 'mock';
 }
 
-export default function MagazineAffiliateBlock({ serviceKey, format, label, placement, articleSlug, mode }: Props) {
+// label は記事 JSON に残っていても表示には使わない（テキストリンクの文言は広告素材のまま）
+export default function MagazineAffiliateBlock({ serviceKey, format, placement, articleSlug, mode }: Props) {
   const service = getAffiliateService(serviceKey);
   const creativeRef = useRef<HTMLDivElement>(null);
   const lastClickAtRef = useRef(0);
@@ -52,12 +55,12 @@ export default function MagazineAffiliateBlock({ serviceKey, format, label, plac
       page_type: 'magazine',
       placement,
       article_slug: articleSlug,
-      ad_format: format,
+      ad_format: GA_AD_FORMAT[format],
     });
   };
 
-  const textLink = format === 'banner' ? null : parseAccessTradeTextLink(service.textLinkHtml);
-  const buttonLabel = label || service.defaultButtonLabel;
+  // テキストリンク形式：登録済みのテキストリンクのコードをそのまま。未登録ならバナーで代用
+  const textLink = format === 'button' ? parseAccessTradeTextLink(service.textLinkHtml) : null;
 
   const banner =
     mode === 'live' ? (
@@ -75,29 +78,25 @@ export default function MagazineAffiliateBlock({ serviceKey, format, label, plac
       </div>
     );
 
-  const button = textLink ? (
-    mode === 'live' ? (
-      <>
-        <a href={textLink.href} rel="sponsored nofollow noopener" referrerPolicy="no-referrer-when-downgrade" className="mz-aff__button" onClick={track}>
-          {buttonLabel}
-        </a>
-        {textLink.impressionSrc && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={textLink.impressionSrc} width={1} height={1} alt="" className="mz-aff__pixel" />
-        )}
-      </>
-    ) : (
-      <span className="mz-aff__button mz-aff__button--mock">{buttonLabel}</span>
-    )
-  ) : null;
+  const text =
+    textLink && service.textLinkHtml ? (
+      mode === 'live' ? (
+        <div
+          ref={creativeRef}
+          className="mz-aff__textlink"
+          onClick={track}
+          // 承認済みのテキストリンクのSSLリンクコードを改変せずに埋め込む（文言・表示計測の img を含む）
+          dangerouslySetInnerHTML={{ __html: service.textLinkHtml }}
+        />
+      ) : (
+        <div className="mz-aff__textlink mz-aff__textlink--mock">
+          <span className="mz-aff__textlink-dummy">{textLink.text}</span>
+          <small>確認用のダミー表示（広告サーバーには接続しません）</small>
+        </div>
+      )
+    ) : null;
 
-  // ボタンの文字リンクが未登録のときは、ボタンの文言を見出しにして承認済みのバナーを出す
-  const cta = button ?? (
-    <>
-      {format !== 'banner' && <p className="mz-aff__lead">{buttonLabel}</p>}
-      {banner}
-    </>
-  );
+  const cta = text ?? banner;
 
   if (format === 'card') {
     return (

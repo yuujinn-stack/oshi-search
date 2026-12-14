@@ -261,34 +261,18 @@
 }
 .mz-article .mz-aff__creative--mock span { font-weight: 900; font-size: 15px; }
 .mz-article .mz-aff__creative--mock small { font-size: 11px; color: var(--mz-muted); }
-.mz-article .mz-aff__lead {
-  margin: 0;
-  font-weight: 900;
-  font-size: 15.5px;
-  color: var(--mz-ink);
-  text-align: center;
-}
-.mz-article .mz-aff__lead::before { content: '▼ '; color: var(--mz-orange); font-size: 12px; }
-.mz-article .mz-aff__button {
-  display: flex; align-items: center; justify-content: center;
-  width: 100%; max-width: 420px; min-height: 56px;
-  padding: 12px 20px;
-  font-weight: 900; font-size: 16px; line-height: 1.4;
-  text-align: center;
-  text-decoration: none;
-  color: #FFFFFF;
-  background: var(--mz-orange);
-  border: 2px solid var(--mz-ink);
-  box-shadow: 4px 4px 0 var(--mz-ink);
-  transition: transform 0.12s, box-shadow 0.12s;
-}
-.mz-article a.mz-aff__button { color: #FFFFFF; text-decoration: none; }
-.mz-article a.mz-aff__button:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--mz-ink); color: #FFFFFF; }
-.mz-article .mz-aff__button::after { content: '→'; margin-left: 8px; }
-.mz-article .mz-aff__pixel { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* テキストリンク（承認済みのコードをそのまま。文言・装飾は変えず、本文と同じリンクの見た目で中央に置く） */
+.mz-article .mz-aff__textlink { font-size: 16px; line-height: 1.8; text-align: center; }
+.mz-article .mz-aff__textlink img { display: inline; width: 1px; height: 1px; border: 0; vertical-align: baseline; }
+.mz-article .mz-aff__textlink--mock { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 12px; border: 1.5px dashed var(--mz-orange); background: #FFFFFF; }
+.mz-article .mz-aff__textlink-dummy { color: var(--mz-orange-text); text-decoration: underline; text-underline-offset: 3px; }
+.mz-article .mz-aff__textlink--mock small { font-size: 11px; color: var(--mz-muted); }
 
-/* ボタン・バナーだけの形式：薄い枠で囲み、PR を左上に */
-.mz-article .mz-aff--button,
+/* バナーだけの形式：薄い枠で囲み、PR を左上に */
+/* テキストリンクの形式：本文の流れに近い控えめな枠（PR を左に並べる） */
+.mz-article .mz-aff--button { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 14px 16px; background: var(--mz-panel); border: 1px solid var(--mz-border); }
+.mz-article .mz-aff--button .mz-aff__pr--corner { position: static; }
+.mz-article .mz-aff--button .mz-aff__cta { display: block; }
 .mz-article .mz-aff--banner {
   padding: 34px 16px 18px;
   background: var(--mz-panel);

@@ -8,7 +8,8 @@ import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, MAGAZINE_AFFILIATES, getAffilia
 function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: ReactNodeViewProps) {
   const a = node.attrs as { service: string; format: string; label: string | null };
   const service = getAffiliateService(a.service);
-  const hasTextLink = !!parseAccessTradeTextLink(service?.textLinkHtml ?? null);
+  const textLink = parseAccessTradeTextLink(service?.textLinkHtml ?? null);
+  const labelEditable = a.format === 'button' && !!textLink && !!service?.textLinkCustomLabelAllowed;
   return (
     <NodeViewWrapper className={`mz-editor-aff${selected ? ' is-selected' : ''}`} data-drag-handle contentEditable={false}>
       <div className="mz-editor-aff__head">
@@ -33,23 +34,26 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
             ))}
           </select>
         </label>
-        {a.format !== 'banner' && (
+        {labelEditable && (
           <label className="mz-editor-aff__label">
-            <span>ボタンの文言（空なら「{service?.defaultButtonLabel}」）</span>
+            <span>リンクの文言</span>
             <input
               type="text"
               value={a.label ?? ''}
               maxLength={AFFILIATE_LABEL_MAX}
-              placeholder={service?.defaultButtonLabel}
+              placeholder={textLink?.text}
               onChange={(e) => updateAttributes({ label: e.target.value || null })}
             />
           </label>
         )}
       </div>
-      {a.format !== 'banner' && !hasTextLink && (
-        <p className="mz-editor-aff__warn">
-          {service?.name} は文字のボタン用の広告コードが未登録のため、ボタンの文言を見出しにして承認済みのバナーを表示します。
+      {a.format === 'button' && textLink && !labelEditable && (
+        <p className="mz-editor-aff__info">
+          テキストリンクは広告素材の文言「{textLink.text}」のまま表示します（文言の変更・装飾は規約の確認が取れるまで行いません）。
         </p>
+      )}
+      {a.format === 'button' && !textLink && (
+        <p className="mz-editor-aff__warn">{service?.name} はテキストリンクの広告コードが未登録のため、承認済みのバナーを表示します。</p>
       )}
       <button type="button" onClick={() => deleteNode()} className="mz-editor-aff__remove">広告ブロックを削除</button>
     </NodeViewWrapper>

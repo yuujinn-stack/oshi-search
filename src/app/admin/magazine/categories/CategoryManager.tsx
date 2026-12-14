@@ -128,7 +128,7 @@ export default function CategoryManager({ initial }: { initial: Category[] }) {
           ),
         )}
       </ul>
-      <p className="text-xs text-slate-500">公開済みのカテゴリーのスラッグを変えると URL が変わります（カテゴリーページは Phase 1B で作成）。</p>
+      <p className="text-xs text-slate-500">カテゴリーページの URL は /magazine/category/（スラッグ）です。記事があるカテゴリーのスラッグを変えると URL が変わり、旧 URL は転送されないため、公開後は変えないでください。記事が0件のカテゴリーは公開ページのナビ・トップ・サイトマップに出ません。</p>
     </div>
   );
 }

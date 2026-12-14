@@ -7415,3 +7415,45 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 改善案：関数リージョンを hnd1（東京）または sin1（シンガポール・DB と同じ）にする。サイト全体の本番設定の変更のため、マガジン公開とは別作業で比較してから決める
   - 比較の方法案：同じコミットを hnd1・sin1 の Preview（またはリージョン指定のデプロイ）で用意し、主要ページ（トップ・人物・作品・マガジン記事）の TTFB・LCP（Speed Insights）・DB アクセス時間（サーバーログ）・関数の実行時間と使用量を同じ時間帯に比較する
 - CDN にキャッシュしない方式（マガジンの公開ページ）の使用量：閲覧1回ごとに関数1回（記事データは unstable_cache から読むため DB アクセスは増えない）。既存の人物ページなどと同じ方式
+
+## Task 226：推しサーチ MAGAZINE — システムを本番に反映（公開フラグ無効）（2026-12-14）
+
+- GitHub PR #2（release/magazine → main・ユーザーがマージ）→ main 49a1c1b。中身は release/magazine と同一（origin/main c27ca1e からの差分 102ファイル）
+- Vercel（oshi-search-tjju）本番デプロイ dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz（Ready・Commit 49a1c1b・oshi-search.jp に割り当て）。反映前（ロールバック先）は dpl_GbuU5NUjncD61Tpe1hTJPxMxTFUC（oshi-search-tjju-iscjweq6d・c27ca1e）
+- Production の MAGAZINE_PUBLIC_ENABLED は未設定のまま（マガジンは非公開）。Production の環境変数・関数リージョンは変更なし
+- 反映前後の比較（GET のみ・JavaScript なし）：トップ・人物・作品・VOD（Hulu・Netflix）・お買い物診断・写真集・検索・応援広告ガイド・グループ・推し活サービス・robots.txt・sitemap.xml の状態・タイトル・人物/作品/楽天リンク数が同じ。sitemap.xml の件数は 16032→16160（デプロイ時にその時点のデータで作り直されたため）。マガジンの URL は0件
+- /magazine 配下（トップ・記事・カテゴリー・ページ送り）はすべて 404（noindex・マガジンの中身なし）。フッター・/support-ads にマガジンなし。/magazine/sitemap.xml は空のサイトマップ（200・0件・robots.txt には載らない）
+- 本番の管理画面：既存の各画面 200・メニューに「📰 マガジン」。/admin/magazine/setup 200。GET /api/admin/magazine/db-setup（読み取りのみ）で接続先＝本番DB（ep-ancient-field-ao4wlt3e）・6テーブルすべて未作成・実行予定の SQL 15文（DROP/DELETE/UPDATE/ALTER/TRUNCATE なし）を確認。本番DBへの書き込みはしていない
+- 次：Neon の復元可能期間の確認 → /admin/magazine/setup でテーブル作成 → カテゴリー・記事の登録 → 公開フラグ有効化と再デプロイ
+
+## Task 227：推しサーチ MAGAZINE — 本番DBにマガジン専用テーブルを作成（2026-12-14・公開フラグは無効のまま）
+
+- Neon 本番（プロジェクト oshi-search・ブランチ production・Launch plan・History retention 6 hours・シンガポール）。ユーザー確認
+- 作業直前の時刻：2026-12-14 16:08:25 JST（07:08:25Z）。この時点へは Neon の復元で 2026-12-14 22:08 JST ごろまで戻せる（6時間）
+- 事前確認（読み取りのみ）：/api/admin/magazine/db-setup の接続先＝本番DB（ep-ancient-field-ao4wlt3e・VERCEL_ENV=production）、6テーブルすべて未作成、本番の画面の SQL 15文がリポジトリの MAGAZINE_DDL と完全一致、追加以外の文0件、インデックス名がほかで使われていないこと。/api/admin/db-init（GET）で既存27テーブルの列構成と行数を保存
+- 実行：本番の /admin/magazine/setup の画面で、確認のチェック→「マガジンのテーブルを作成する」（2026-12-14 16:09:51 JST・07:09:51Z）。15/15 文成功
+- 結果：magazine_categories 0行・magazine_authors 1行（editorial／推しサーチ編集部）・magazine_media 0行・magazine_articles 0行・magazine_slug_redirects 0行・magazine_article_revisions 0行
+- 事後確認：既存27テーブルの列構成は実行前と同一・行数の変化なし。マガジン管理画面（記事一覧・カテゴリー・画像・テーブル作成）は 200・エラー表示なし（記事0・カテゴリー0・画像0）。既存の公開ページ15か所は反映直後の確認と同じ（状態・タイトル・リンク数）。/magazine は 404、フッターにリンクなし、Production の MAGAZINE_PUBLIC_ENABLED は未設定、本番デプロイは dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz のまま
+- 画面のスクリーンショット：worktree `~/dev/oshi-search-release/.screenshots/production/`（setup-before.png・setup-after.png、git 管理外）
+- 次：本番の管理画面でカテゴリー・記事を登録 → GA4 のカスタムディメンション登録 → 公開フラグの有効化と再デプロイ
+
+## Task 228：推しサーチ MAGAZINE — 本番のカテゴリー登録（2026-12-14・公開フラグは無効のまま）
+
+- 本番の /admin/magazine/categories の「＋ カテゴリーを追加」から6件を登録（既存の管理機能のみ・追加開発なし）。名前・スラッグ・説明・SEOタイトル・メタディスクリプション・並び順・表示=ON
+  - 応援広告 support-ads（10）／推し活 oshi-katsu（20）／芸能・エンタメ entertainment（30）／ドラマ・映画 drama-movie（40）／動画配信サービス vod（50）／推し活グッズ goods（60）
+  - 説明・メタディスクリプションは料金や条件などの具体的な数値を書かない一般的な案内文。事前に parseCategoryInput で検証し、メタは推奨70〜120文字の範囲（76〜88文字）
+- 登録後、保存内容が入力どおりであることを API で確認。記事は0件（テスト・架空の記事は登録していない）
+- 記事0件のカテゴリーは、ナビ・トップ・マガジンのサイトマップに出ない（既存の仕様）。公開フラグ無効のため /magazine 配下は 404 のまま
+- 注意：開発用DBのカテゴリーのスラッグは「oshikatsu」、本番は「oshi-katsu」（コード上の特別扱いは support-ads だけなので影響なし）
+- スクリーンショット：~/dev/oshi-search-release/.screenshots/production/categories-after.png
+
+## Task 229：推しサーチ MAGAZINE — 推しアドのテキストリンク（AccessTrade・素材「テキスト1」ID 1222154）（2026-12-14・本番未反映）
+
+- 取得した SSL リンクコードを `src/components/affiliate/oshi-ad-link.ts` に `ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML` として**改変せずに**追加（バナーの定数の隣・既存の定数と動作は無変更。追加8行のみ）。rk=0100q70q00ovvr（バナーは 0100q6rn00ovvr）
+- `src/lib/magazine/affiliates.ts`：推しアドの textLinkHtml に登録、`textLinkCustomLabelAllowed: false`（規約で許可が確認できるまで文言を変えない）。`parseAccessTradeTextLink` は img が a の内側・外側どちらの形も読み、cc と rr の rk が同じ SSL の URL・不審な属性なしのときだけ有効（確認用。描画はコード文字列をそのまま）。`GA_AD_FORMAT`（card/text/banner）
+- 形式：記事 JSON のキー 'button' は互換のため残し、管理画面・GA4 では「テキストリンク」＝ad_format 'text'。カード・バナーは承認済みのバナーのまま。テキストリンクはコードをそのまま描画（文言「#推しアド」・rel=nofollow・referrerpolicy・表示計測の 1px img を維持）。ボタン風の装飾なし（本文のリンクと同じ見た目・PR ラベルを左に）。記事ごとの文言（label）はカード・テキストリンクとも表示しない（エディターの文言欄も非表示にし、案内を表示）
+- 表示：本番ビルド＋フラグ有効でだけ本物のコード。管理画面のプレビュー・next dev・Vercel の Preview はダミー（広告サーバーに接続しない）。表示計測の画像の読み込みに失敗したら（広告ブロッカー等）ブロックごと非表示
+- 計測：affiliate_click（affiliate_name=oshi_ad・page_type=magazine・placement・article_slug・ad_format=text）。magazine_link_click からは除外
+- そのほか：カテゴリー管理画面の古い注記（「Phase 1B で作成」）を現在の説明に差し替え
+- 確認：tsc・vitest 240ファイル/3615件・next build。ローカルの本番ビルド（oshi-search.jp を 127.0.0.1 に向け、AccessTrade・GA4 はすべて横取り）で、DOM のテキストリンクが取得したコードと完全一致・文言/rel/referrerpolicy・PR 表記・PC/SP 横スクロール0・affiliate_click（text/body・banner/bottom・card/top、1秒以内の重複なし）・表示計測（rr）の要求あり（横取り・未送信）を確認。Preview（feat/magazine・88244cd）でダミー表示・HTML に広告サーバーの URL なし・PC/SP・エディターの表示を確認。スクリーンショット：`.screenshots/textlink/`
+- 本番反映は未実施（release/magazine への取り込み→PR→マージ→本番デプロイが次の手順）
