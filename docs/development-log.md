@@ -7425,3 +7425,14 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - /magazine 配下（トップ・記事・カテゴリー・ページ送り）はすべて 404（noindex・マガジンの中身なし）。フッター・/support-ads にマガジンなし。/magazine/sitemap.xml は空のサイトマップ（200・0件・robots.txt には載らない）
 - 本番の管理画面：既存の各画面 200・メニューに「📰 マガジン」。/admin/magazine/setup 200。GET /api/admin/magazine/db-setup（読み取りのみ）で接続先＝本番DB（ep-ancient-field-ao4wlt3e）・6テーブルすべて未作成・実行予定の SQL 15文（DROP/DELETE/UPDATE/ALTER/TRUNCATE なし）を確認。本番DBへの書き込みはしていない
 - 次：Neon の復元可能期間の確認 → /admin/magazine/setup でテーブル作成 → カテゴリー・記事の登録 → 公開フラグ有効化と再デプロイ
+
+## Task 227：推しサーチ MAGAZINE — 本番DBにマガジン専用テーブルを作成（2026-12-14・公開フラグは無効のまま）
+
+- Neon 本番（プロジェクト oshi-search・ブランチ production・Launch plan・History retention 6 hours・シンガポール）。ユーザー確認
+- 作業直前の時刻：2026-12-14 16:08:25 JST（07:08:25Z）。この時点へは Neon の復元で 2026-12-14 22:08 JST ごろまで戻せる（6時間）
+- 事前確認（読み取りのみ）：/api/admin/magazine/db-setup の接続先＝本番DB（ep-ancient-field-ao4wlt3e・VERCEL_ENV=production）、6テーブルすべて未作成、本番の画面の SQL 15文がリポジトリの MAGAZINE_DDL と完全一致、追加以外の文0件、インデックス名がほかで使われていないこと。/api/admin/db-init（GET）で既存27テーブルの列構成と行数を保存
+- 実行：本番の /admin/magazine/setup の画面で、確認のチェック→「マガジンのテーブルを作成する」（2026-12-14 16:09:51 JST・07:09:51Z）。15/15 文成功
+- 結果：magazine_categories 0行・magazine_authors 1行（editorial／推しサーチ編集部）・magazine_media 0行・magazine_articles 0行・magazine_slug_redirects 0行・magazine_article_revisions 0行
+- 事後確認：既存27テーブルの列構成は実行前と同一・行数の変化なし。マガジン管理画面（記事一覧・カテゴリー・画像・テーブル作成）は 200・エラー表示なし（記事0・カテゴリー0・画像0）。既存の公開ページ15か所は反映直後の確認と同じ（状態・タイトル・リンク数）。/magazine は 404、フッターにリンクなし、Production の MAGAZINE_PUBLIC_ENABLED は未設定、本番デプロイは dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz のまま
+- 画面のスクリーンショット：worktree `~/dev/oshi-search-release/.screenshots/production/`（setup-before.png・setup-after.png、git 管理外）
+- 次：本番の管理画面でカテゴリー・記事を登録 → GA4 のカスタムディメンション登録 → 公開フラグの有効化と再デプロイ
