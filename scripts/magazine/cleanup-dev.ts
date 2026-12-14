@@ -6,11 +6,12 @@
 // - DB は記事・画像・履歴・転送の行を消す（カテゴリー・著者は残す）
 import { neon } from '@neondatabase/serverless';
 import { list, del } from '@vercel/blob';
-import { assertMagazineDbWritable } from '../../src/lib/magazine/db-guard';
+import { assertMagazineDbWritable, assertMagazineDevDb } from '../../src/lib/magazine/db-guard';
 
 const PREFIX = 'magazine-dev/';
 
 async function main() {
+  assertMagazineDevDb(); // 登録済みの開発用DBだけ（本番・ほかの DB には実行しない）
   const info = assertMagazineDbWritable();
   if (info.isProductionEndpoint) throw new Error('本番DBでは実行しません');
   const apply = process.argv.includes('--apply');

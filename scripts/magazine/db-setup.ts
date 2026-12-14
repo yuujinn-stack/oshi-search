@@ -4,7 +4,7 @@
 // - 最初に db-guard で接続先を確認する（本番エンドポイントなら何もせずに終了）
 // - 実行するのは src/lib/magazine/ddl.ts の CREATE ... IF NOT EXISTS / ON CONFLICT DO NOTHING だけ（何度実行しても同じ結果）
 import { neon } from '@neondatabase/serverless';
-import { assertMagazineDbWritable } from '../../src/lib/magazine/db-guard';
+import { assertMagazineDbWritable, assertMagazineDevDb } from '../../src/lib/magazine/db-guard';
 import { MAGAZINE_DDL, MAGAZINE_TABLE_NAMES } from '../../src/lib/magazine/ddl';
 
 const DEV_CATEGORIES = [
@@ -13,6 +13,7 @@ const DEV_CATEGORIES = [
 ];
 
 async function main() {
+  assertMagazineDevDb(); // 登録済みの開発用DBだけ（本番・ほかの DB には実行しない）
   const info = assertMagazineDbWritable();
   console.log(`[magazine:db-setup] 接続先: ${info.host}（${info.reason}）`);
   const sql = neon(process.env.DATABASE_URL!);

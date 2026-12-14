@@ -1,5 +1,5 @@
 // 推しサーチ MAGAZINE 管理画面の上部ナビ（記事一覧・画像・カテゴリー）。
-export default function MagazineAdminNav({ current }: { current: 'articles' | 'media' | 'categories' }) {
+export default function MagazineAdminNav({ current }: { current: 'articles' | 'media' | 'categories' | 'setup' }) {
   const item = (href: string, label: string, active: boolean) => (
     <a
       href={href}
@@ -15,6 +15,7 @@ export default function MagazineAdminNav({ current }: { current: 'articles' | 'm
       {item('/admin/magazine', '記事一覧', current === 'articles')}
       {item('/admin/magazine/media', '画像', current === 'media')}
       {item('/admin/magazine/categories', 'カテゴリー', current === 'categories')}
+      {item('/admin/magazine/setup', 'テーブル作成', current === 'setup')}
     </div>
   );
 }
