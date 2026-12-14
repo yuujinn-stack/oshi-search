@@ -7436,3 +7436,13 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 事後確認：既存27テーブルの列構成は実行前と同一・行数の変化なし。マガジン管理画面（記事一覧・カテゴリー・画像・テーブル作成）は 200・エラー表示なし（記事0・カテゴリー0・画像0）。既存の公開ページ15か所は反映直後の確認と同じ（状態・タイトル・リンク数）。/magazine は 404、フッターにリンクなし、Production の MAGAZINE_PUBLIC_ENABLED は未設定、本番デプロイは dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz のまま
 - 画面のスクリーンショット：worktree `~/dev/oshi-search-release/.screenshots/production/`（setup-before.png・setup-after.png、git 管理外）
 - 次：本番の管理画面でカテゴリー・記事を登録 → GA4 のカスタムディメンション登録 → 公開フラグの有効化と再デプロイ
+
+## Task 228：推しサーチ MAGAZINE — 本番のカテゴリー登録（2026-12-14・公開フラグは無効のまま）
+
+- 本番の /admin/magazine/categories の「＋ カテゴリーを追加」から6件を登録（既存の管理機能のみ・追加開発なし）。名前・スラッグ・説明・SEOタイトル・メタディスクリプション・並び順・表示=ON
+  - 応援広告 support-ads（10）／推し活 oshi-katsu（20）／芸能・エンタメ entertainment（30）／ドラマ・映画 drama-movie（40）／動画配信サービス vod（50）／推し活グッズ goods（60）
+  - 説明・メタディスクリプションは料金や条件などの具体的な数値を書かない一般的な案内文。事前に parseCategoryInput で検証し、メタは推奨70〜120文字の範囲（76〜88文字）
+- 登録後、保存内容が入力どおりであることを API で確認。記事は0件（テスト・架空の記事は登録していない）
+- 記事0件のカテゴリーは、ナビ・トップ・マガジンのサイトマップに出ない（既存の仕様）。公開フラグ無効のため /magazine 配下は 404 のまま
+- 注意：開発用DBのカテゴリーのスラッグは「oshikatsu」、本番は「oshi-katsu」（コード上の特別扱いは support-ads だけなので影響なし）
+- スクリーンショット：~/dev/oshi-search-release/.screenshots/production/categories-after.png
