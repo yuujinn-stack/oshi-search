@@ -7463,3 +7463,25 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - Vercel（oshi-search-tjju）本番デプロイ dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP（Ready・oshi-search.jp に割り当て）。ロールバック先 dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz（49a1c1b）
 - 確認（GET のみ・広告のクリックなし・本番DBへの書き込みなし）：既存の公開ページ15か所は前回と同じ（sitemap.xml の件数だけデプロイ時のデータで 16160→16185、マガジンの URL 0）。人物ページの既存バナー（rk=0100q6rn00ovvr）表示あり。/magazine 配下 404・フッターにリンクなし・Production の MAGAZINE_PUBLIC_ENABLED 未設定。マガジン管理画面（記事一覧・カテゴリー6件・画像・テーブル作成）200・エラーなし・記事0件
 - エディターの広告形式（カード・テキストリンク・バナー）は、本番では記事が無いため未確認（下書きの作成＝DB 書き込みが必要）。同一コードを Preview とローカルの本番ビルドで確認済み。最初の記事の下書きを作るときに確認する
+
+## Task 230：推しサーチ MAGAZINE — 一般公開（2026-12-15）
+
+- 公開前の確認（追加開発なし）：本番の記事ID 1「推しの誕生日に広告を出したい！何か月前から準備すればいい？」（senil-ad-birthday-schedule）の管理画面プレビューを、ユーザーが PC・スマホ（400px）で目視確認（アイキャッチ・目次・本文・見出し・本文画像・テキストリンク/サービス紹介カードのダミー表示・PR 表記・参考情報/リンク）。管理パスワードは Claude Code からは読まない方針（安全機能の設定は変更しない）
+- スマホの表：本番と同じコード（feat/magazine＝4dddaa5 と src 同一）を開発用DBで 400/390/360px 確認。ページ全体の横はみ出しなし、表は .mz-table-wrap 内だけ横スクロール（最小幅520px・案内「表は横にスクロールできます →」・1列目固定）。右側の見出しが切れて見えるのは仕様
+- 開発者ツール：Console の警告10件は link preload の未使用（Next.js の先読み・既存ページでも出る）。Issues 3件（form field の id/name 1件・遅延読み込み画像のサイズ指定 2件）。エラー・Mixed Content・CSP なし。いずれも公開を妨げないとユーザーが判断
+- 今後の改善候補（未対応・追加開発はしていない）
+  1. 遅延読み込みの画像に width/height を明示する（Issues「Lazy-loaded images should have explicit dimensions」2件。レイアウトのずれ防止）
+  2. 入力欄に id または name を付ける（Issues「A form field element should have an id or name attribute」1件）
+  3. スマホで表を右端までスクロールすると、固定した1列目の横に2列目の文字の端が少し見えることがある（Chromium・border-collapse と sticky の組み合わせ。読むのに支障なし）
+- 公開作業（2026-12-15）
+  1. ユーザーが本番の管理画面で記事ID 1 を「公開する」（公開前チェックのエラーなし）。直後も外からは 404（公開フラグ無効のため）を確認
+  2. Production だけに `MAGAZINE_PUBLIC_ENABLED=true` を追加（vercel env add・Preview には付けない。Preview は従来どおり feat/magazine 限定のものだけ）
+  3. 本番 dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP（5b1accd）を再デプロイ → dpl_FVe5yKTq7XVL13pUN9xAd49bsGCv（Ready・oshi-search.jp に割り当て。コードは同一）
+- 公開後の確認（GET のみ・JavaScript を実行しない＝GA4・広告の計測なし・広告のクリックなし）
+  - /magazine・記事・/magazine/category/support-ads は 200、存在しない記事は 404
+  - 記事の title・description・canonical・og:image（magazine/og/m2.jpg・1200×630 JPEG・200）・twitter:card=summary_large_image・noindex なし・JSON-LD（BlogPosting・BreadcrumbList）
+  - 記事冒頭の PR 表記あり、テキストリンク（rk=0100q70q00ovvr）とサービス紹介カードが本物のコード（ダミー表示 0）
+  - /magazine/sitemap.xml に3件（トップ・カテゴリー・記事）、robots.txt の Sitemap が2行、既存の /sitemap.xml は 16185件でマガジンの URL 0
+  - 既存の主要ページは状態・題名・リンク数が公開直前と同じ。変化はフッターの MAGAZINE リンク（各ページ約470バイト増）と /support-ads の記事一覧だけ。canonical・robots・既存の推しアドのバナーは変化なし
+- ロールバック：記事だけなら管理画面で「非公開にする」。マガジン全体なら dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP へ Instant Rollback ＋ Production の MAGAZINE_PUBLIC_ENABLED を削除。既存サイトの問題なら dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz / dpl_GbuU5NUjncD61Tpe1hTJPxMxTFUC
+- 残り：ユーザーによる表示（PC/SP・本物の広告はクリックしない）・OGP（LINE/X）・GA4 リアルタイム・Search Console（magazine/sitemap.xml の送信・URL 検査）。Preview 用の環境変数（feat/magazine・release/magazine）の整理。関数リージョンの比較は別タスク
