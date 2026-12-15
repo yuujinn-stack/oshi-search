@@ -7485,3 +7485,6 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 既存の主要ページは状態・題名・リンク数が公開直前と同じ。変化はフッターの MAGAZINE リンク（各ページ約470バイト増）と /support-ads の記事一覧だけ。canonical・robots・既存の推しアドのバナーは変化なし
 - ロールバック：記事だけなら管理画面で「非公開にする」。マガジン全体なら dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP へ Instant Rollback ＋ Production の MAGAZINE_PUBLIC_ENABLED を削除。既存サイトの問題なら dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz / dpl_GbuU5NUjncD61Tpe1hTJPxMxTFUC
 - 残り：ユーザーによる表示（PC/SP・本物の広告はクリックしない）・OGP（LINE/X）・GA4 リアルタイム・Search Console（magazine/sitemap.xml の送信・URL 検査）。Preview 用の環境変数（feat/magazine・release/magazine）の整理。関数リージョンの比較は別タスク
+- ユーザーによる公開後の確認（2026-12-15・広告の自己クリックなし）
+  - 確認済み：PC の記事表示・記事冒頭の PR 表記・推しアドのテキストリンク・サービス紹介カード（バナー）が正常。Search Console で magazine/sitemap.xml を送信（成功・3ページ検出）、記事のインデックス登録をリクエスト済み。GA4 で page_view と magazine_link_click（1件）の計測を確認
+  - 未確認：スマートフォン実機での広告表示、OGP（LINE・X）、実際の affiliate_click（自己クリックはしない方針。実際の利用が発生してから GA4 で ad_format 別に確認）
