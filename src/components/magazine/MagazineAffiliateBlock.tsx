@@ -1,5 +1,5 @@
 'use client';
-// 推しサーチ MAGAZINE：記事内の広告ブロック（推しアドなど。サービス紹介カード・テキストリンク・バナー）。
+// 推しサーチ MAGAZINE：記事内の広告ブロック（推しアドなど。サービス紹介カード・テキストリンク・バナー・コンパクトカード）。
 //
 // - リンクコードは ASP で発行された承認済みのコードを改変せずに使う（src/lib/magazine/affiliates.ts）。
 //   バナー・テキストリンクとも、既存の OshiAdBanner・SupportAdsCta と同じく、コードの文字列をそのまま埋め込む
@@ -10,9 +10,12 @@
 //   リンクコード自体には手を入れず、外側の要素の onClick でバブリングを検知する。1秒以内の連続クリックは1回だけ
 // - mode='mock' は管理画面のプレビュー・開発環境・Vercel の Preview 用。ASP のサーバーへは一切接続しない（表示・クリックの計測を発生させない）
 // - 表示計測用の画像（バナー画像・テキストリンクの 1px 画像）の読み込みに失敗したとき（広告ブロッカーなど）は、広告ブロックごと隠す
+// - コンパクトカード：小さな広告画像（承認済みのバナーのコードのまま・縮小表示）＋サービス名＋短い説明＋CTA。
+//   CTA は、サービスの ctaButtonAllowed が true のときだけ文言を変えられるオレンジのボタン（リンク先・1px の表示計測は
+//   承認済みのテキストリンクのもの）。false の間は承認済みのテキストリンクのコードを装飾なしでそのまま表示する
 import { useEffect, useRef, useState } from 'react';
 import { sendGaEvent } from '@/lib/ga-event';
-import { GA_AD_FORMAT, getAffiliateService, parseAccessTradeTextLink, type AffiliateFormat, type AffiliatePlacement } from '@/lib/magazine/affiliates';
+import { GA_AD_FORMAT, compactCtaButton, getAffiliateService, parseAccessTradeTextLink, type AffiliateFormat, type AffiliatePlacement } from '@/lib/magazine/affiliates';
 
 interface Props {
   serviceKey: string;
@@ -23,8 +26,8 @@ interface Props {
   mode: 'live' | 'mock';
 }
 
-// label は記事 JSON に残っていても表示には使わない（テキストリンクの文言は広告素材のまま）
-export default function MagazineAffiliateBlock({ serviceKey, format, placement, articleSlug, mode }: Props) {
+// label は、コンパクトカードの CTA ボタン（許可済みのサービスだけ）の文言にだけ使う。テキストリンクの文言は広告素材のまま
+export default function MagazineAffiliateBlock({ serviceKey, format, label, placement, articleSlug, mode }: Props) {
   const service = getAffiliateService(serviceKey);
   const creativeRef = useRef<HTMLDivElement>(null);
   const lastClickAtRef = useRef(0);
@@ -59,8 +62,8 @@ export default function MagazineAffiliateBlock({ serviceKey, format, placement, 
     });
   };
 
-  // テキストリンク形式：登録済みのテキストリンクのコードをそのまま。未登録ならバナーで代用
-  const textLink = format === 'button' ? parseAccessTradeTextLink(service.textLinkHtml) : null;
+  // テキストリンク形式（とコンパクトカードの CTA）：登録済みのテキストリンクのコードをそのまま。未登録ならバナーで代用
+  const textLink = format === 'button' || format === 'compact' ? parseAccessTradeTextLink(service.textLinkHtml) : null;
 
   const banner =
     mode === 'live' ? (
@@ -97,6 +100,67 @@ export default function MagazineAffiliateBlock({ serviceKey, format, placement, 
     ) : null;
 
   const cta = text ?? banner;
+
+  if (format === 'compact') {
+    const button = compactCtaButton(service);
+    const buttonLabel = label?.trim() || service.defaultButtonLabel;
+    const image =
+      mode === 'live' ? (
+        <div
+          ref={creativeRef}
+          className="mz-aff__creative mz-aff__thumb"
+          onClick={track}
+          // 承認済みのバナーのコードを改変せずに埋め込む（表示は縦横比を保って縮小するだけ）
+          dangerouslySetInnerHTML={{ __html: service.bannerHtml }}
+        />
+      ) : (
+        <div className="mz-aff__creative mz-aff__creative--mock mz-aff__thumb" aria-hidden="true">
+          <span>広告画像</span>
+          <small>ダミー</small>
+        </div>
+      );
+    let action;
+    if (button) {
+      action =
+        mode === 'live' ? (
+          <a href={button.href} rel="sponsored nofollow" referrerPolicy="no-referrer-when-downgrade" className="mz-aff__btn" onClick={track}>
+            {buttonLabel}
+            {/* 承認済みのテキストリンクの表示計測用の画像（1px） */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={button.impressionSrc} width={1} height={1} alt="" className="mz-aff__pixel" />
+          </a>
+        ) : (
+          <span className="mz-aff__btn mz-aff__btn--mock">{buttonLabel}</span>
+        );
+    } else if (text) {
+      // ボタン表示の許可が確認できるまで：承認済みのテキストリンクのコードを装飾なしでそのまま
+      action = mode === 'live' ? (
+        <div className="mz-aff__textlink" onClick={track} dangerouslySetInnerHTML={{ __html: service.textLinkHtml ?? '' }} />
+      ) : (
+        <div className="mz-aff__textlink mz-aff__textlink--mock">
+          <span className="mz-aff__textlink-dummy">{textLink?.text}</span>
+          <small>確認用のダミー表示（広告サーバーには接続しません）</small>
+        </div>
+      );
+    } else {
+      action = null;
+    }
+    return (
+      <aside className="mz-aff mz-aff--compact" aria-label={`広告（PR）：${service.name}`} data-mz-area="affiliate_compact">
+        <div className="mz-aff__compact-main">
+          {image}
+          <div className="mz-aff__compact-body">
+            <div className="mz-aff__head">
+              <span className="mz-aff__pr">PR</span>
+              <span className="mz-aff__service">{service.name}</span>
+            </div>
+            <p className="mz-aff__compact-desc">{service.description}</p>
+          </div>
+        </div>
+        {action && <div className="mz-aff__compact-action">{action}</div>}
+      </aside>
+    );
+  }
 
   if (format === 'card') {
     return (

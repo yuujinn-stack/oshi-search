@@ -3,13 +3,15 @@
 // リンクコードは保存しない（公開ページで src/lib/magazine/affiliates.ts の承認済みコードから表示する）。
 // エディターではダミーの見た目で表示し、広告サーバーには接続しない。
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, MAGAZINE_AFFILIATES, getAffiliateService, parseAccessTradeTextLink } from '@/lib/magazine/affiliates';
+import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, MAGAZINE_AFFILIATES, compactCtaButton, getAffiliateService, parseAccessTradeTextLink } from '@/lib/magazine/affiliates';
 
 function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: ReactNodeViewProps) {
   const a = node.attrs as { service: string; format: string; label: string | null };
   const service = getAffiliateService(a.service);
   const textLink = parseAccessTradeTextLink(service?.textLinkHtml ?? null);
   const labelEditable = a.format === 'button' && !!textLink && !!service?.textLinkCustomLabelAllowed;
+  const isCompact = a.format === 'compact';
+  const ctaButton = service ? compactCtaButton(service) : null;
   return (
     <NodeViewWrapper className={`mz-editor-aff${selected ? ' is-selected' : ''}`} data-drag-handle contentEditable={false}>
       <div className="mz-editor-aff__head">
@@ -46,7 +48,25 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
             />
           </label>
         )}
+        {isCompact && (
+          <label className="mz-editor-aff__label">
+            <span>ボタンの文言（{AFFILIATE_LABEL_MAX}文字まで・空なら「{service?.defaultButtonLabel}」）</span>
+            <input
+              type="text"
+              value={a.label ?? ''}
+              maxLength={AFFILIATE_LABEL_MAX}
+              placeholder={service?.defaultButtonLabel}
+              onChange={(e) => updateAttributes({ label: e.target.value || null })}
+            />
+          </label>
+        )}
       </div>
+      {isCompact && !ctaButton && (
+        <p className="mz-editor-aff__info">
+          {service?.name} は、広告の文言の変更・ボタン装飾の許可を ASP・広告主の規約で確認するまで、ボタンの代わりに承認済みのテキストリンク
+          「{textLink?.text ?? '（未登録）'}」を装飾なしで表示します。ボタンの文言は保存され、許可の設定後にボタンとして表示されます。
+        </p>
+      )}
       {a.format === 'button' && textLink && !labelEditable && (
         <p className="mz-editor-aff__info">
           テキストリンクは広告素材の文言「{textLink.text}」のまま表示します（文言の変更・装飾は規約の確認が取れるまで行いません）。

@@ -265,37 +265,42 @@ html:not([data-proto]):has(.oshi-graphic-page) .mz-site .mz-post__title::before 
 .mz-post__guide { margin-top: 40px; }
 .mz-post__guide-lead { margin: 0 0 10px; font-size: 13.5px; line-height: 1.8; color: var(--mz-body); }
 
-/* 目次 */
+/* 目次（H2 だけ・番号は 01, 02…。スマホは最初は折りたたみ、PC は開く。src/components/magazine/public/Toc.tsx） */
 .mz-toc { margin: 2.2em 0; background: #FFFFFF; border: 2px solid var(--mz-ink); }
-.mz-toc details > summary { border-left: 0; }
 .mz-toc__head {
-  display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; cursor: pointer; list-style: none;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px 16px; cursor: pointer;
+  font: inherit; text-align: left; border: 0; border-radius: 0;
   background: var(--mz-ink); color: #FFFFFF;
 }
-.mz-toc__head::-webkit-details-marker { display: none; }
+.mz-toc__head:focus-visible { outline: 3px solid var(--mz-orange); outline-offset: -3px; }
 .mz-toc__title { font-family: var(--mz-font-jp); font-size: 16px; font-weight: 900; letter-spacing: 0.08em; }
 .mz-toc__en { font-family: var(--mz-font-mono); font-size: 10.5px; font-weight: 700; letter-spacing: 0.2em; color: var(--mz-orange); }
-.mz-toc__toggle { margin-left: auto; position: relative; width: 14px; height: 14px; align-self: center; }
+.mz-toc__count { margin-left: auto; font-size: 11.5px; font-weight: 700; color: #C9C9C2; }
+.mz-toc__toggle { position: relative; flex: 0 0 auto; width: 14px; height: 14px; }
 .mz-toc__toggle::before, .mz-toc__toggle::after { content: ''; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; background: #FFFFFF; }
 .mz-toc__toggle::after { transform: rotate(90deg); transition: transform 0.2s; }
-.mz-toc details[open] .mz-toc__toggle::after { transform: rotate(0deg); }
-.mz-toc__list { margin: 0; padding: 8px 16px 12px; list-style: none; background: none; border: 0; }
-.mz-article .mz-toc__list { padding: 8px 16px 12px; background: none; border: 0; }
-.mz-toc__item + .mz-toc__item { margin-top: 0; }
-.mz-toc__item a { display: flex; gap: 10px; padding: 9px 0; font-size: 14.5px; line-height: 1.6; color: var(--mz-ink); text-decoration: none; }
-.mz-toc__item--h2 + .mz-toc__item--h2, .mz-toc__item--h3 + .mz-toc__item--h2 { border-top: 1px dashed var(--mz-border); }
-.mz-toc__item a:hover .mz-toc__text { color: var(--mz-orange-text); text-decoration: underline; text-underline-offset: 3px; }
-.mz-toc__num { flex: 0 0 auto; font-family: var(--mz-font-mono); font-size: 13px; font-weight: 700; color: var(--mz-orange-text); }
-.mz-toc__item--h2 .mz-toc__text { font-weight: 700; }
-.mz-toc__item--h3 a { padding: 4px 0 4px 32px; font-size: 13.5px; color: var(--mz-body); }
-.mz-toc__item--h3 a::before { content: '–'; color: var(--mz-subtle); }
+.mz-toc[data-open='true'] .mz-toc__toggle::after { transform: rotate(0deg); }
+.mz-toc[data-open='false'] .mz-toc__list { display: none; }
+@media (min-width: 768px) {
+  .mz-toc[data-open='auto'] .mz-toc__toggle::after { transform: rotate(0deg); }
+}
+@media (max-width: 767px) {
+  .mz-toc[data-open='auto'] .mz-toc__list { display: none; }
+}
+/* 本文の番号付きリスト（.mz-article ol の decimal）の番号を目次では出さない（自前の 01, 02 だけ） */
+.mz-toc__list, .mz-article .mz-toc__list { margin: 0; padding: 8px 16px 12px; list-style: none; background: none; border: 0; }
+.mz-toc__item, .mz-article .mz-toc__item { list-style: none; }
 .mz-article .mz-toc__item::marker { content: none; }
+.mz-toc__item + .mz-toc__item { margin-top: 0; border-top: 1px dashed var(--mz-border); }
+.mz-toc__item a { display: flex; gap: 10px; padding: 9px 0; font-size: 14.5px; line-height: 1.6; color: var(--mz-ink); text-decoration: none; }
+.mz-toc__item a:hover .mz-toc__text { color: var(--mz-orange-text); text-decoration: underline; text-underline-offset: 3px; }
+.mz-toc__num { flex: 0 0 auto; font-family: var(--mz-font-mono); font-size: 13px; font-weight: 700; line-height: 1.85; color: var(--mz-orange-text); }
+.mz-toc__text { font-weight: 700; }
 .mz-toc--compact { margin: 0; }
-.mz-toc--compact .mz-toc__head { padding: 10px 14px; }
+.mz-toc--compact .mz-toc__head { min-height: 0; padding: 10px 14px; }
 .mz-toc--compact .mz-toc__title { font-size: 14px; }
 .mz-toc--compact .mz-toc__list { max-height: 52vh; overflow-y: auto; padding: 4px 14px 8px; }
 .mz-toc--compact .mz-toc__item a { font-size: 13px; padding: 7px 0; }
-.mz-toc--compact .mz-toc__item--h3 a { font-size: 12.5px; padding-left: 28px; }
 
 /* シェア */
 .mz-share { margin-top: 40px; padding-top: 20px; border-top: 2px solid var(--mz-ink); }

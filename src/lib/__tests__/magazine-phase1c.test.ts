@@ -66,8 +66,8 @@ describe('広告の一覧（affiliates.ts）', () => {
     expect(parseAccessTradeTextLink('<a href="https://evil.example/cc?rk=1">x</a>')).toBeNull();
   });
 
-  test('GA4 の ad_format：card / text / banner', () => {
-    expect(GA_AD_FORMAT).toEqual({ card: 'card', button: 'text', banner: 'banner' });
+  test('GA4 の ad_format：card / text / banner / compact', () => {
+    expect(GA_AD_FORMAT).toEqual({ card: 'card', button: 'text', banner: 'banner', compact: 'compact' });
   });
 
   test('掲載位置：最初の H2 より前は記事冒頭、後ろに本文が無ければ記事末尾、それ以外は本文中', () => {

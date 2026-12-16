@@ -7488,3 +7488,28 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - ユーザーによる公開後の確認（2026-12-15・広告の自己クリックなし）
   - 確認済み：PC の記事表示・記事冒頭の PR 表記・推しアドのテキストリンク・サービス紹介カード（バナー）が正常。Search Console で magazine/sitemap.xml を送信（成功・3ページ検出）、記事のインデックス登録をリクエスト済み。GA4 で page_view と magazine_link_click（1件）の計測を確認
   - 未確認：スマートフォン実機での広告表示、OGP（LINE・X）、実際の affiliate_click（自己クリックはしない方針。実際の利用が発生してから GA4 で ad_format 別に確認）
+
+## Task 231：推しサーチ MAGAZINE — 記事ページのスマホ UI 改善（表・目次・コンパクト広告カード・リンクボタン）（2026-12-16・本番未反映）
+
+- 目的：スマホで2列の表の右側が見切れる・目次の番号が二重（Safari）・広告カードとボタンの選択肢を増やしたい、への対応。白・黒・オレンジのデザインは維持
+- 調査結果：表は全列 `min-width: 520px`＋見出し行 `white-space: nowrap` のため、2列でも横スクロールになっていた。目次の二重番号は `.mz-article ol { list-style: decimal }` が目次の ol にも当たり、`::marker { content: none }` が Safari で効かないため。固定ヘッダー（.site-header・スマホ約70px）に対し見出しの scroll-margin-top が 80px
+- 表（`ArticleRenderer.tsx`・`magazine-article.css`）
+  - 列数（colspan 込み）を数え、3列まで：画面幅に収めて折り返す（min-width・nowrap を削除、`overflow-wrap: anywhere`、スマホは文字 13.5px・余白 8px 10px）。横スクロールの案内・role=region を出さない
+  - 4列以上（`.mz-table-block--wide`・`WIDE_TABLE_COLUMNS=4`）：スマホは表の枠内だけ横スクロール（セル最小 7.5em）・左端の列を固定・案内を表示
+  - 罫線を `border-collapse: separate` に変更（固定列の横に後ろの列の文字がにじむ問題も解消）
+- 目次（`public/Toc.tsx` をクライアントコンポーネントに・`magazine.css`）
+  - H2 だけ・番号は自前の 01, 02…（ol の番号は list-style: none で消す）・見出しに「N項目」
+  - 開閉は button＋aria-expanded/aria-controls。初期状態は CSS（data-open="auto"：767px 以下は折りたたみ、768px 以上は開く）で決めるため、読み込み後に画面がずれない。PC サイドバーの目次も H2 だけ
+  - 見出しの scroll-margin-top を 96px に（固定ヘッダーに隠れない）。ページ内リンク（#見出しID）の移動はそのまま
+- コンパクト広告カード（広告の表示形式 `compact`・GA4 の ad_format `compact`）
+  - 小さな広告画像（承認済みバナーのコードのまま、縦横比を保って 108px／PC 150px に縮小）・サービス名・短い説明・PR 表記・CTA
+  - CTA は `affiliates.ts` のサービスごとの `ctaButtonAllowed` が true のときだけ、管理画面で文言を変えられるオレンジのボタン（文字は黒・高さ50px・リンク先と 1px の表示計測は承認済みテキストリンクのもの・rel="sponsored nofollow"・URL に何も足さない）。推しアドは規約の許可が未確認のため false（ユーザー判断 2026-12-16）→ ボタンの位置に承認済みのテキストリンク「#推しアド」を装飾なしでそのまま表示。許可を確認できたら true にするだけでボタンになる
+  - 既存のサービス紹介カード・テキストリンク・バナーは変更なし。エディターの広告ブロックで「コンパクトカード」を選ぶとボタン文言の入力欄（未許可の間は案内を表示）
+- リンクボタン（新ブロック `mzButton`・本文の最上位のみ）
+  - 「＋ブロックを追加」→「リンクボタン」。設定：文言（40文字まで）・リンク先 URL・表示形式（オレンジ／黒／アウトライン）・新しいタブ・広告/PR のリンク。内部/外部はリンク先から自動判定して表示（保存しない）
+  - rel：外部は noopener noreferrer、広告/PR は sponsored nofollow（＋PR 表記）。広告（ASP）の URL は使えない（ユーザー判断 2026-12-16：広告ブロックを使う方針を維持）。保存時の検証（content-schema.ts）とエディターの両方で弾く
+  - GA4：magazine_link_click の link_area は `link_button`。コンパクトカードの CTA（.mz-aff__btn）は通常のリンク計測から除外（affiliate_click で計測）
+- 変更ファイル：src/lib/magazine/content-schema.ts・affiliates.ts、src/components/magazine/ArticleRenderer.tsx・MagazineAffiliateBlock.tsx・magazine-article.css・public/Toc.tsx・public/ArticleLinkTracker.tsx、src/app/magazine/magazine.css、src/components/admin/magazine-editor/Toolbar.tsx・extensions.ts・editor.css・nodes/MzAffiliate.tsx・nodes/MzButton.tsx（新規）、テスト src/lib/__tests__/magazine-mobile-ux.test.tsx（新規・23件）・magazine-phase1c.test.ts（ad_format の期待値）
+- 既存データ：記事の JSON・SEO・URL・内部リンクは変更なし（表示の変更は描画側だけなので、公開済みの記事にもデプロイ後に反映される）。DB のスキーマ変更なし
+- 確認：tsc・vitest 241ファイル/3638件・next build。開発用DBに確認用の【テスト記事】test-mobile-ux-check（ID 15・noindex）を追加し、Chromium と WebKit（Safari 相当）で 375/390/430/1280px を確認：ページの横はみ出し0、2・3列の表は収まり案内なし・4列は表内スクロール＋案内、目次は H2 のみ・番号1つ・スマホは初期折りたたみ・開閉と aria-expanded・移動先の見出しがヘッダー下（96px）、ボタン高さ 52px（スマホは横幅いっぱい）、コンソールの警告・エラーなし。PC の既存デザイン（見出し・カード・サイドバー）に変化なし
+- 未確認：管理画面のエディター上の表示（ログインが必要なため。エディターのスキーマとサーバー側の検証が一致することはテストで確認）。管理画面のプレビュー（/admin/magazine/[id]/preview）の目次は従来の簡易表示のまま
