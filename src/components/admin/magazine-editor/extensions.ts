@@ -16,6 +16,7 @@ import { MzImage } from './nodes/MzImage';
 import { MzBox } from './nodes/MzBox';
 import { MzBalloon } from './nodes/MzBalloon';
 import { MzAffiliate } from './nodes/MzAffiliate';
+import { MzButton } from './nodes/MzButton';
 
 const CELL_CONTENT = '(paragraph|bulletList|orderedList)+';
 
@@ -88,6 +89,7 @@ export function magazineEditorExtensions() {
     MzBox,
     MzBalloon,
     MzAffiliate,
+    MzButton,
     HeadingIds,
     CharacterCount,
     Placeholder.configure({ placeholder: '本文を入力…（見出し・ボックス・表などは上のツールバーから追加できます）' }),

@@ -17,7 +17,7 @@ export default function ArticleLinkTracker({ articleSlug, children }: { articleS
       onClickCapture={(e) => {
         const target = e.target as HTMLElement | null;
         const a = target?.closest?.('a');
-        if (!a || a.closest('[data-mz-no-track], .mz-aff__creative, .mz-aff__textlink')) return;
+        if (!a || a.closest('[data-mz-no-track], .mz-aff__creative, .mz-aff__textlink, .mz-aff__btn')) return;
         const c = classifyMagazineLink(a.getAttribute('href'), window.location.origin);
         if (!c) return;
         const now = Date.now();

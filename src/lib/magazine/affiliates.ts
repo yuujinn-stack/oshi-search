@@ -13,17 +13,27 @@
 //   ASP・広告主の規約で許可が確認できるまで行わない（記事 JSON の label は保存されていても表示には使わない）。
 //   バナーのリンク先だけを抜き出して文字リンクを作ることはしない（表示計測が付かず、素材の改変になるため）。
 //   記事 JSON のキーは互換のため 'button' のまま（管理画面・GA4 では「テキストリンク」＝ad_format 'text'）。
+//
+// コンパクトカード（format 'compact'・GA4 の ad_format 'compact'）
+//   小さな広告画像（承認済みのバナーのコードをそのまま・縦横比を保って縮小）・サービス名・短い説明・CTA ボタン。
+//   広告画像（バナーの縮小表示）は、サービスごとの bannerThumbAllowed が true のときだけ表示する（規約で縮小表示の
+//   許可を確認できたら true にする）。false の間は画像なし（サービス名・説明・CTA だけ）で表示し、バナーのコードは出さない。
+//   CTA ボタン（オレンジ・文言は記事ごとに管理画面で変更）は、テキストリンクの文言の変更とボタン装飾にあたるため、
+//   サービスごとの ctaButtonAllowed が true のときだけ表示する（ASP・広告主の規約で許可を確認できたら true にする）。
+//   false の間は、ボタンの位置に承認済みのテキストリンクのコードを装飾なしでそのまま表示する。
+//   ボタンにするときも、リンク先・表示計測用の画像（1px）は承認済みのテキストリンクのものを使い、URL に何も足さない。
 import { ACCESSTRADE_OSHI_AD_BANNER_HTML, ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML, isOshiAdEnabled } from '@/components/affiliate/oshi-ad-link';
 
 export const AFFILIATE_FORMATS = [
   { key: 'card', label: 'サービス紹介カード' },
   { key: 'button', label: 'テキストリンク' },
   { key: 'banner', label: 'バナーのみ' },
+  { key: 'compact', label: 'コンパクトカード' },
 ] as const;
 export type AffiliateFormat = (typeof AFFILIATE_FORMATS)[number]['key'];
 
 /** GA4 affiliate_click の ad_format に送る値（記事 JSON のキーと分ける：'button' は現在テキストリンク） */
-export const GA_AD_FORMAT: Record<AffiliateFormat, string> = { card: 'card', button: 'text', banner: 'banner' };
+export const GA_AD_FORMAT: Record<AffiliateFormat, string> = { card: 'card', button: 'text', banner: 'banner', compact: 'compact' };
 
 export const AFFILIATE_LABEL_MAX = 40;
 
@@ -47,6 +57,16 @@ export interface MagazineAffiliateService {
   textLinkHtml: string | null;
   /** 記事ごとに文言を変えてよいか（規約で許可が確認できたときだけ true にする。false の間は textLinkHtml の文言のまま） */
   textLinkCustomLabelAllowed: boolean;
+  /**
+   * コンパクトカードの CTA を、文言を変えられるオレンジのボタンにしてよいか（テキストリンクの文言変更・ボタン装飾。
+   * ASP・広告主の規約で許可を確認できたときだけ true にする）。false の間はテキストリンクのコードをそのまま表示する
+   */
+  ctaButtonAllowed: boolean;
+  /**
+   * コンパクトカードに、承認済みのバナーを縮小して小さな広告画像として表示してよいか（ASP・広告主の規約で
+   * 縮小表示の許可を確認できたときだけ true にする）。false の間はコンパクトカードに画像を出さない
+   */
+  bannerThumbAllowed: boolean;
   /** 関連する既存ガイド（サイト内。広告ではない） */
   guidePath: string | null;
   guideLabel: string | null;
@@ -72,6 +92,10 @@ export const MAGAZINE_AFFILIATES: readonly MagazineAffiliateService[] = [
     // 2026-12-14 取得（広告素材名「テキスト1」・素材ID 1222154）。文言「#推しアド」は変えない
     textLinkHtml: ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML,
     textLinkCustomLabelAllowed: false,
+    // 2026-12-16 時点：規約での許可は未確認（確認できたら true にする。これだけでコンパクトカードの CTA がボタンになる）
+    ctaButtonAllowed: false,
+    // 2026-12-17 時点：バナーの縮小表示の許可も未確認（確認できたら true にする。これだけでコンパクトカードに広告画像が出る）
+    bannerThumbAllowed: false,
     guidePath: '/support-ads',
     guideLabel: '初めての応援広告｜費用・始め方を見る',
     isEnabled: isOshiAdEnabled,
@@ -167,6 +191,13 @@ export function affiliatePlacements(content: readonly TopNode[]): Map<number, Af
     else out.set(i, 'magazine_article_body');
   });
   return out;
+}
+
+/** コンパクトカードの CTA をボタンで表示できるか（許可済み・テキストリンクのコードが正しい） */
+export function compactCtaButton(service: Pick<MagazineAffiliateService, 'ctaButtonAllowed' | 'textLinkHtml'>): { href: string; impressionSrc: string } | null {
+  if (!service.ctaButtonAllowed) return null;
+  const t = parseAccessTradeTextLink(service.textLinkHtml);
+  return t ? { href: t.href, impressionSrc: t.impressionSrc } : null;
 }
 
 /** 記事に、表示される広告ブロックが含まれるか（PR 表記の判定用） */

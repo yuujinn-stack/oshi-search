@@ -7457,3 +7457,79 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - そのほか：カテゴリー管理画面の古い注記（「Phase 1B で作成」）を現在の説明に差し替え
 - 確認：tsc・vitest 240ファイル/3615件・next build。ローカルの本番ビルド（oshi-search.jp を 127.0.0.1 に向け、AccessTrade・GA4 はすべて横取り）で、DOM のテキストリンクが取得したコードと完全一致・文言/rel/referrerpolicy・PR 表記・PC/SP 横スクロール0・affiliate_click（text/body・banner/bottom・card/top、1秒以内の重複なし）・表示計測（rr）の要求あり（横取り・未送信）を確認。Preview（feat/magazine・88244cd）でダミー表示・HTML に広告サーバーの URL なし・PC/SP・エディターの表示を確認。スクリーンショット：`.screenshots/textlink/`
 - 本番反映は未実施（release/magazine への取り込み→PR→マージ→本番デプロイが次の手順）
+
+### Task 229 追記：本番反映（2026-12-14・公開フラグ無効のまま）
+- GitHub PR #3（release/magazine 4dddaa5 → main・ユーザーがマージ）→ main 5b1accd（内容は 4dddaa5 と同一）
+- Vercel（oshi-search-tjju）本番デプロイ dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP（Ready・oshi-search.jp に割り当て）。ロールバック先 dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz（49a1c1b）
+- 確認（GET のみ・広告のクリックなし・本番DBへの書き込みなし）：既存の公開ページ15か所は前回と同じ（sitemap.xml の件数だけデプロイ時のデータで 16160→16185、マガジンの URL 0）。人物ページの既存バナー（rk=0100q6rn00ovvr）表示あり。/magazine 配下 404・フッターにリンクなし・Production の MAGAZINE_PUBLIC_ENABLED 未設定。マガジン管理画面（記事一覧・カテゴリー6件・画像・テーブル作成）200・エラーなし・記事0件
+- エディターの広告形式（カード・テキストリンク・バナー）は、本番では記事が無いため未確認（下書きの作成＝DB 書き込みが必要）。同一コードを Preview とローカルの本番ビルドで確認済み。最初の記事の下書きを作るときに確認する
+
+## Task 230：推しサーチ MAGAZINE — 一般公開（2026-12-15）
+
+- 公開前の確認（追加開発なし）：本番の記事ID 1「推しの誕生日に広告を出したい！何か月前から準備すればいい？」（senil-ad-birthday-schedule）の管理画面プレビューを、ユーザーが PC・スマホ（400px）で目視確認（アイキャッチ・目次・本文・見出し・本文画像・テキストリンク/サービス紹介カードのダミー表示・PR 表記・参考情報/リンク）。管理パスワードは Claude Code からは読まない方針（安全機能の設定は変更しない）
+- スマホの表：本番と同じコード（feat/magazine＝4dddaa5 と src 同一）を開発用DBで 400/390/360px 確認。ページ全体の横はみ出しなし、表は .mz-table-wrap 内だけ横スクロール（最小幅520px・案内「表は横にスクロールできます →」・1列目固定）。右側の見出しが切れて見えるのは仕様
+- 開発者ツール：Console の警告10件は link preload の未使用（Next.js の先読み・既存ページでも出る）。Issues 3件（form field の id/name 1件・遅延読み込み画像のサイズ指定 2件）。エラー・Mixed Content・CSP なし。いずれも公開を妨げないとユーザーが判断
+- 今後の改善候補（未対応・追加開発はしていない）
+  1. 遅延読み込みの画像に width/height を明示する（Issues「Lazy-loaded images should have explicit dimensions」2件。レイアウトのずれ防止）
+  2. 入力欄に id または name を付ける（Issues「A form field element should have an id or name attribute」1件）
+  3. スマホで表を右端までスクロールすると、固定した1列目の横に2列目の文字の端が少し見えることがある（Chromium・border-collapse と sticky の組み合わせ。読むのに支障なし）
+- 公開作業（2026-12-15）
+  1. ユーザーが本番の管理画面で記事ID 1 を「公開する」（公開前チェックのエラーなし）。直後も外からは 404（公開フラグ無効のため）を確認
+  2. Production だけに `MAGAZINE_PUBLIC_ENABLED=true` を追加（vercel env add・Preview には付けない。Preview は従来どおり feat/magazine 限定のものだけ）
+  3. 本番 dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP（5b1accd）を再デプロイ → dpl_FVe5yKTq7XVL13pUN9xAd49bsGCv（Ready・oshi-search.jp に割り当て。コードは同一）
+- 公開後の確認（GET のみ・JavaScript を実行しない＝GA4・広告の計測なし・広告のクリックなし）
+  - /magazine・記事・/magazine/category/support-ads は 200、存在しない記事は 404
+  - 記事の title・description・canonical・og:image（magazine/og/m2.jpg・1200×630 JPEG・200）・twitter:card=summary_large_image・noindex なし・JSON-LD（BlogPosting・BreadcrumbList）
+  - 記事冒頭の PR 表記あり、テキストリンク（rk=0100q70q00ovvr）とサービス紹介カードが本物のコード（ダミー表示 0）
+  - /magazine/sitemap.xml に3件（トップ・カテゴリー・記事）、robots.txt の Sitemap が2行、既存の /sitemap.xml は 16185件でマガジンの URL 0
+  - 既存の主要ページは状態・題名・リンク数が公開直前と同じ。変化はフッターの MAGAZINE リンク（各ページ約470バイト増）と /support-ads の記事一覧だけ。canonical・robots・既存の推しアドのバナーは変化なし
+- ロールバック：記事だけなら管理画面で「非公開にする」。マガジン全体なら dpl_3Swpf3RRyfvz9BBZ5akMXNLUdqoP へ Instant Rollback ＋ Production の MAGAZINE_PUBLIC_ENABLED を削除。既存サイトの問題なら dpl_4bWLYqq45KdKViqSdhQWYtnKiWcz / dpl_GbuU5NUjncD61Tpe1hTJPxMxTFUC
+- 残り：ユーザーによる表示（PC/SP・本物の広告はクリックしない）・OGP（LINE/X）・GA4 リアルタイム・Search Console（magazine/sitemap.xml の送信・URL 検査）。Preview 用の環境変数（feat/magazine・release/magazine）の整理。関数リージョンの比較は別タスク
+- ユーザーによる公開後の確認（2026-12-15・広告の自己クリックなし）
+  - 確認済み：PC の記事表示・記事冒頭の PR 表記・推しアドのテキストリンク・サービス紹介カード（バナー）が正常。Search Console で magazine/sitemap.xml を送信（成功・3ページ検出）、記事のインデックス登録をリクエスト済み。GA4 で page_view と magazine_link_click（1件）の計測を確認
+  - 未確認：スマートフォン実機での広告表示、OGP（LINE・X）、実際の affiliate_click（自己クリックはしない方針。実際の利用が発生してから GA4 で ad_format 別に確認）
+
+## Task 231：推しサーチ MAGAZINE — 記事ページのスマホ UI 改善（表・目次・コンパクト広告カード・リンクボタン）（2026-12-16・本番未反映）
+
+- 目的：スマホで2列の表の右側が見切れる・目次の番号が二重（Safari）・広告カードとボタンの選択肢を増やしたい、への対応。白・黒・オレンジのデザインは維持
+- 調査結果：表は全列 `min-width: 520px`＋見出し行 `white-space: nowrap` のため、2列でも横スクロールになっていた。目次の二重番号は `.mz-article ol { list-style: decimal }` が目次の ol にも当たり、`::marker { content: none }` が Safari で効かないため。固定ヘッダー（.site-header・スマホ約70px）に対し見出しの scroll-margin-top が 80px
+- 表（`ArticleRenderer.tsx`・`magazine-article.css`）
+  - 列数（colspan 込み）を数え、3列まで：画面幅に収めて折り返す（min-width・nowrap を削除、`overflow-wrap: anywhere`、スマホは文字 13.5px・余白 8px 10px）。横スクロールの案内・role=region を出さない
+  - 4列以上（`.mz-table-block--wide`・`WIDE_TABLE_COLUMNS=4`）：スマホは表の枠内だけ横スクロール（セル最小 7.5em）・左端の列を固定・案内を表示
+  - 罫線を `border-collapse: separate` に変更（固定列の横に後ろの列の文字がにじむ問題も解消）
+- 目次（`public/Toc.tsx` をクライアントコンポーネントに・`magazine.css`）
+  - H2 だけ・番号は自前の 01, 02…（ol の番号は list-style: none で消す）・見出しに「N項目」
+  - 開閉は button＋aria-expanded/aria-controls。初期状態は CSS（data-open="auto"：767px 以下は折りたたみ、768px 以上は開く）で決めるため、読み込み後に画面がずれない。PC サイドバーの目次も H2 だけ
+  - 見出しの scroll-margin-top を 96px に（固定ヘッダーに隠れない）。ページ内リンク（#見出しID）の移動はそのまま
+- コンパクト広告カード（広告の表示形式 `compact`・GA4 の ad_format `compact`）
+  - 小さな広告画像（承認済みバナーのコードのまま、縦横比を保って 108px／PC 150px に縮小）・サービス名・短い説明・PR 表記・CTA
+  - CTA は `affiliates.ts` のサービスごとの `ctaButtonAllowed` が true のときだけ、管理画面で文言を変えられるオレンジのボタン（文字は黒・高さ50px・リンク先と 1px の表示計測は承認済みテキストリンクのもの・rel="sponsored nofollow"・URL に何も足さない）。推しアドは規約の許可が未確認のため false（ユーザー判断 2026-12-16）→ ボタンの位置に承認済みのテキストリンク「#推しアド」を装飾なしでそのまま表示。許可を確認できたら true にするだけでボタンになる
+  - 既存のサービス紹介カード・テキストリンク・バナーは変更なし。エディターの広告ブロックで「コンパクトカード」を選ぶとボタン文言の入力欄（未許可の間は案内を表示）
+- リンクボタン（新ブロック `mzButton`・本文の最上位のみ）
+  - 「＋ブロックを追加」→「リンクボタン」。設定：文言（40文字まで）・リンク先 URL・表示形式（オレンジ／黒／アウトライン）・新しいタブ・広告/PR のリンク。内部/外部はリンク先から自動判定して表示（保存しない）
+  - rel：外部は noopener noreferrer、広告/PR は sponsored nofollow（＋PR 表記）。広告（ASP）の URL は使えない（ユーザー判断 2026-12-16：広告ブロックを使う方針を維持）。保存時の検証（content-schema.ts）とエディターの両方で弾く
+  - GA4：magazine_link_click の link_area は `link_button`。コンパクトカードの CTA（.mz-aff__btn）は通常のリンク計測から除外（affiliate_click で計測）
+- 変更ファイル：src/lib/magazine/content-schema.ts・affiliates.ts、src/components/magazine/ArticleRenderer.tsx・MagazineAffiliateBlock.tsx・magazine-article.css・public/Toc.tsx・public/ArticleLinkTracker.tsx、src/app/magazine/magazine.css、src/components/admin/magazine-editor/Toolbar.tsx・extensions.ts・editor.css・nodes/MzAffiliate.tsx・nodes/MzButton.tsx（新規）、テスト src/lib/__tests__/magazine-mobile-ux.test.tsx（新規・23件）・magazine-phase1c.test.ts（ad_format の期待値）
+- 既存データ：記事の JSON・SEO・URL・内部リンクは変更なし（表示の変更は描画側だけなので、公開済みの記事にもデプロイ後に反映される）。DB のスキーマ変更なし
+- 確認：tsc・vitest 241ファイル/3638件・next build。開発用DBに確認用の【テスト記事】test-mobile-ux-check（ID 15・noindex）を追加し、Chromium と WebKit（Safari 相当）で 375/390/430/1280px を確認：ページの横はみ出し0、2・3列の表は収まり案内なし・4列は表内スクロール＋案内、目次は H2 のみ・番号1つ・スマホは初期折りたたみ・開閉と aria-expanded・移動先の見出しがヘッダー下（96px）、ボタン高さ 52px（スマホは横幅いっぱい）、コンソールの警告・エラーなし。PC の既存デザイン（見出し・カード・サイドバー）に変化なし
+- 未確認：管理画面のエディター上の表示（ログインが必要なため。エディターのスキーマとサーバー側の検証が一致することはテストで確認）。管理画面のプレビュー（/admin/magazine/[id]/preview）の目次は従来の簡易表示のまま
+
+## Task 232：推しサーチ MAGAZINE — スマホ UI 改善の本番反映前の最終確認・バナー縮小表示の保留（2026-12-17・本番未反映）
+
+- 目的：ユーザーの iPhone 実機での Preview 確認（デザイン・目次の折りたたみ・コンパクト広告カード・リンクボタンは問題なし）を受け、本番反映前の最終確認と PR の準備
+- 画面右側の2つのボタン
+  - パレットのボタン：`src/components/site/DesignPreviewToggle.tsx`（デザインテーマの切り替え。本番〔NEXT_PUBLIC_VERCEL_ENV=production、または未設定かつ NODE_ENV=production〕と /admin では表示しない。Production に NEXT_PUBLIC_ENABLE_DESIGN_PREVIEW は無い）
+  - 黒い丸のボタン：Vercel Toolbar（Vercel にログインしているブラウザで Preview を開いたときだけ Vercel が差し込む。サイトの HTML には含まれない）
+  - 本番の記事ページ・トップを WebKit 390px で開き、position: fixed の要素が0件であることを確認（広告・GA・API は遮断、クリックなし）→ 本番では表示されず、本文・表を隠さないため変更なし
+- バナーの縮小表示の保留（`affiliates.ts`・`MagazineAffiliateBlock.tsx`・`nodes/MzAffiliate.tsx`）
+  - サービスごとのフラグ `bannerThumbAllowed` を追加。推しアドは規約での縮小表示の許可が未確認のため false → コンパクトカードに広告画像を出さない（バナーのコード自体を出力しない）。サービス名・説明・PR 表記・承認済みテキストリンク「#推しアド」だけで表示。Preview のダミー表示も同じ見た目
+  - 許可を確認できたら true にするだけで、承認済みバナーのコードを縮小した画像が出る（ctaButtonAllowed とは別に判断する）
+  - エディターのコンパクトカードに、縮小表示を保留している旨の案内を表示
+  - 既存のサービス紹介カード・バナー・テキストリンクの表示は変更なし
+- 表の再確認（開発サーバー・WebKit と Chromium・375/390/430px・テスト記事4件）
+  - 2・3列の表は全幅で画面内に収まり、横スクロールの案内なし・nowrap なし・セル内の文字のはみ出しなし。ページの横はみ出し0
+  - 4列の表は表の枠内だけ横スクロールし、案内あり。スクロール後も1列目は position: sticky で左端に固定・背景は不透明（見出し行 黒／本文行 生成り）・右の罫線あり・固定列の上に後ろの列が重ならない（elementFromPoint で確認）・スクリーンショットでも文字のにじみなし
+- 管理画面の確認（ローカルの開発サーバー＋開発用DB。実際の管理パスワードは読まず、ローカルのプロセスだけに一時的なテスト用パスワードを渡して起動。Vercel・ファイルの設定は変更なし）
+  - 新規の下書きにリンクボタンとコンパクトカードを追加 → 下書き保存 → 再読み込みで設定が残る → 文言・表示形式・PR 指定を変えて再保存 → API の保存内容とプレビューに反映。ASP の URL の警告・「サイト内リンク」の判定・縮小表示の保留の案内を確認。コンソールのエラーなし。確認用の下書き（ID 16・17）は削除済み
+- 維持の確認：origin/main（5b1accd＝本番）との差分はマガジンのファイル16個と本ログだけ。承認済みの広告コード（src/components/affiliate/oshi-ad-link.ts）・SEO（metadata・canonical）・サイトマップ・robots・既存ページ・DB スキーマ・既存記事の URL は変更なし
+- 確認：tsc・vitest 241ファイル/3639件・next build

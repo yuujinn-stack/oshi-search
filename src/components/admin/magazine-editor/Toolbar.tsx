@@ -94,6 +94,9 @@ export default function Toolbar({ editor, onInsertImage, onImportMarkdown }: Pro
       return void chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
     }
     if (kind === 'hr') return void insertBlock(editor, { type: 'horizontalRule' });
+    if (kind === 'button') {
+      return void insertBlock(editor, { type: 'mzButton', attrs: { label: '', href: '', variant: 'orange', newTab: false, sponsored: false } });
+    }
     if (kind.startsWith('box:')) {
       return void insertBlock(editor, { type: 'mzBox', attrs: { variant: kind.slice(4) }, content: [{ type: 'paragraph' }] });
     }
@@ -170,6 +173,7 @@ export default function Toolbar({ editor, onInsertImage, onImportMarkdown }: Pro
         <option value="">＋ ブロックを追加</option>
         <option value="image">画像</option>
         <option value="table">表（3×3・見出し行つき）</option>
+        <option value="button">リンクボタン</option>
         <optgroup label="ボックス">
           {BOX_VARIANTS.map((v) => (
             <option key={v.key} value={`box:${v.key}`}>{v.label}ボックス</option>

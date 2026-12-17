@@ -53,6 +53,30 @@ export const BALLOON_PRESETS = [
 ] as const;
 export type BalloonPreset = (typeof BALLOON_PRESETS)[number]['key'];
 
+/** リンクボタン（mzButton）の表示形式 */
+export const BUTTON_VARIANTS = [
+  { key: 'orange', label: 'オレンジ' },
+  { key: 'ink', label: '黒' },
+  { key: 'outline', label: 'アウトライン' },
+] as const;
+export type ButtonVariant = (typeof BUTTON_VARIANTS)[number]['key'];
+export const BUTTON_LABEL_MAX = 40;
+
+/** リンクボタンのリンク先として使えるか（本文のリンクとして許可された URL で、広告（ASP）の URL ではない） */
+export function isAffiliateFreeButtonHref(href: unknown): href is string {
+  return isAllowedLinkHref(href) && !isAffiliateUrl(href);
+}
+
+/** リンクボタンのリンク先が、サイト内（/〜・#〜・https://oshi-search.jp/〜）か */
+export function isInternalHref(href: string): boolean {
+  if (href.startsWith('/') || href.startsWith('#')) return true;
+  try {
+    return new URL(href).origin === 'https://oshi-search.jp';
+  } catch {
+    return false;
+  }
+}
+
 export function textColorKey(value: unknown): string | null {
   return TEXT_COLORS.find((c) => c.value === value)?.key ?? null;
 }
@@ -176,7 +200,7 @@ const INLINE_TYPES = ['text', 'hardBreak'] as const;
 const LIST_TYPES = ['bulletList', 'orderedList'] as const;
 export const BLOCK_TYPES = [
   'paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'horizontalRule',
-  'mzImage', 'table', 'mzBox', 'mzBalloon', 'mzAffiliate',
+  'mzImage', 'table', 'mzBox', 'mzBalloon', 'mzAffiliate', 'mzButton',
 ] as const;
 const CELL_CHILDREN = ['paragraph', ...LIST_TYPES] as const;
 
@@ -283,6 +307,20 @@ const NODE_SPECS: Record<string, NodeSpec> = {
       if (!format) errors.push(`${path}.format: 広告の表示形式が不正です`);
       const label = optString(a.label, AFFILIATE_LABEL_MAX, errors, `${path}.label`);
       return { service: service?.key ?? '', format: format ?? 'card', label: label?.trim() || null };
+    },
+  },
+  // リンクボタン（本文の最上位にだけ置ける）。広告（ASP）の URL は使えない（広告ブロックを使う）。
+  // 内部/外部はリンク先から判定する（保存しない）。sponsored は「広告・PR」のリンク（rel に sponsored nofollow を付ける）
+  mzButton: {
+    attrs: (a, errors, path) => {
+      const label = typeof a.label === 'string' ? a.label.trim() : '';
+      if (!label) errors.push(`${path}.label: ボタンの文言を入れてください`);
+      else if (label.length > BUTTON_LABEL_MAX) errors.push(`${path}.label: ボタンの文言は${BUTTON_LABEL_MAX}文字以内にしてください`);
+      const href = typeof a.href === 'string' ? a.href.trim() : '';
+      if (!isAllowedLinkHref(href)) errors.push(`${path}.href: ボタンのリンク先が使えません（https://〜・/ で始まるサイト内のパス・#見出し だけ）`);
+      else if (isAffiliateUrl(href)) errors.push(`${path}.href: 広告（ASP）のリンクはボタンに使えません。「＋ブロックを追加」の広告ブロックを使ってください`);
+      const variant = BUTTON_VARIANTS.find((v) => v.key === a.variant)?.key ?? 'orange';
+      return { label, href, variant, newTab: a.newTab === true, sponsored: a.sponsored === true };
     },
   },
   text: {},

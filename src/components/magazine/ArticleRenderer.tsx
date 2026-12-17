@@ -9,7 +9,10 @@ import { Fragment, type ReactNode } from 'react';
 import {
   BALLOON_PRESETS,
   BOX_VARIANTS,
+  BUTTON_VARIANTS,
+  isAffiliateFreeButtonHref,
   isAllowedImageUrl,
+  isInternalHref,
   isAllowedLinkHref,
   markerColorKey,
   textColorKey,
@@ -98,12 +101,29 @@ function BalloonAvatar({ preset }: { preset: string }) {
   );
 }
 
+/** 表の列数（行ごとの colspan の合計の最大） */
+export function tableColumnCount(n: MzNode): number {
+  return Math.max(
+    0,
+    ...(n.content ?? []).map((row) =>
+      (row.content ?? []).reduce((sum, cell) => sum + (typeof cell.attrs?.colspan === 'number' && cell.attrs.colspan > 1 ? cell.attrs.colspan : 1), 0),
+    ),
+  );
+}
+
+/** この列数以上の表だけ、スマホで横スクロールにする（それより少ない表は画面幅に収めて折り返す） */
+export const WIDE_TABLE_COLUMNS = 4;
+
 function renderTable(n: MzNode, key: string): ReactNode {
   const rows = n.content ?? [];
+  const wide = tableColumnCount(n) >= WIDE_TABLE_COLUMNS;
   return (
-    <div key={key} className="mz-table-block">
-    <p className="mz-table-hint" aria-hidden="true">表は横にスクロールできます →</p>
-    <div className="mz-table-wrap" role="region" aria-label="表（横にスクロールできます）" tabIndex={0}>
+    <div key={key} className={`mz-table-block${wide ? ' mz-table-block--wide' : ''}`}>
+    {wide && <p className="mz-table-hint" aria-hidden="true">表は横にスクロールできます →</p>}
+    <div
+      className="mz-table-wrap"
+      {...(wide ? { role: 'region', 'aria-label': '表（横にスクロールできます）', tabIndex: 0 } : {})}
+    >
       <table className="mz-table">
         <tbody>
           {rows.map((row, ri) => (
@@ -187,6 +207,33 @@ function renderNode(n: MzNode, key: string): ReactNode {
           <p className="mz-box__title">{title}</p>
           <div className="mz-box__body">{renderChildren(n, key)}</div>
         </div>
+      );
+    }
+    case 'mzButton': {
+      const a = n.attrs ?? {};
+      const href = typeof a.href === 'string' ? a.href : '';
+      const label = typeof a.label === 'string' ? a.label.trim() : '';
+      if (!label || !isAffiliateFreeButtonHref(href)) return null;
+      const variant = BUTTON_VARIANTS.find((v) => v.key === a.variant)?.key ?? 'orange';
+      const internal = isInternalHref(href);
+      const newTab = a.newTab === true;
+      const rel = [
+        ...(a.sponsored === true ? ['sponsored', 'nofollow'] : []),
+        ...(internal ? [] : ['noopener', 'noreferrer']),
+      ].join(' ') || undefined;
+      return (
+        <p key={key} className="mz-btn-block" data-mz-area="link_button">
+          {a.sponsored === true && <span className="mz-btn__pr">PR</span>}
+          <a href={href} className={`mz-btn mz-btn--${variant}`} rel={rel} target={newTab ? '_blank' : undefined}>
+            <span>{label}</span>
+            {newTab && (
+              <>
+                <span className="mz-btn__ext" aria-hidden="true">↗</span>
+                <span className="mz-btn__sr">（新しいタブで開きます）</span>
+              </>
+            )}
+          </a>
+        </p>
       );
     }
     case 'mzBalloon': {
