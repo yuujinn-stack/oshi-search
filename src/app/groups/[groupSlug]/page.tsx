@@ -13,6 +13,7 @@ import OshiVodEntryCta from '@/components/oshi-vod/OshiVodEntryCta';
 import { buildOshiVodGroupPath, buildOshiVodWithPath } from '@/lib/oshi-vod/params';
 import { canSelectWholeGroup } from '@/lib/oshi-vod/picker';
 import { getWorkPublicUrl } from '@/lib/work-url';
+import { dedupeWorksByCanonicalId } from '@/lib/group-works';
 import { getInactiveProviderSlugs } from '@/lib/provider-store';
 import { getAllPersonMetas } from '@/lib/person-meta';
 import { getAllMembershipRecords } from '@/lib/group-membership-store';
@@ -465,14 +466,8 @@ export default async function GroupsPage({ params }: Props) {
 
   const allTimeMembers: EnrichedMember[] = [...enrichedMembers, ...formerMembersFromOther];
 
-  // ── 作品を workId で重複排除 ──
-  const workMap = new Map<string, WorkRecord>();
-  for (const { works } of memberDataList) {
-    for (const w of works) {
-      if (!workMap.has(w.id)) workMap.set(w.id, w);
-    }
-  }
-  const allWorks = [...workMap.values()].sort(
+  // ── 作品を統合済みの正規作品ID（work_aliases の統合先。人物ページ・作品ページのリンクと同じ単位）で重複排除 ──
+  const allWorks = dedupeWorksByCanonicalId(memberDataList.flatMap(({ works }) => works)).sort(
     (a, b) => (b.releaseYear ?? 0) - (a.releaseYear ?? 0),
   );
 
