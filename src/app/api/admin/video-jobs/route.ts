@@ -16,6 +16,8 @@ import { OSHI_SONKAMO_INPUT_KIND, OSHI_FOLLOW_INPUT_KIND, OSHI_MEDIA_INPUT_KIND,
 import { mediaJobPersonName } from '@/lib/video-media-reel';
 import { REGISTERED_JOB_NAME } from '@/lib/video-registered-groups';
 import { currentAppBuild } from '@/lib/app-build';
+import { isOshiShortGroupInput } from '@/lib/video-oshi-short-group';
+import { splitSnsOutput } from '@/lib/video-sns-output';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,6 +123,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: '登録グループ紹介は、表示するグループを選んで1本だけ作ります（人物の選択では作れません）。管理画面を再読み込みしてください。' }, { status: 400 });
       }
       const jobs = await createVideoJobs({ personNames: [REGISTERED_JOB_NAME], templateId, narrationMode, templateInput: body.templateInput, snsOutput: body.snsOutput });
+      return NextResponse.json({ jobs });
+    }
+    // 推し紹介 ショートV1のグループ版: グループ1つで1ジョブ（公開中のグループかは createVideoJobs で確かめる）
+    if (isOshiShortGroupInput(splitSnsOutput(body.templateInput).templateInput)) {
+      if (personNames.length !== 1) return NextResponse.json({ error: 'グループを1つだけ選んでください。' }, { status: 400 });
+      const jobs = await createVideoJobs({ personNames, templateId, narrationMode, templateInput: body.templateInput, snsOutput: body.snsOutput });
       return NextResponse.json({ jobs });
     }
     const registered = new Set((await getAllPersonsMerged()).map((p) => p.name));

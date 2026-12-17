@@ -7533,3 +7533,48 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 新規の下書きにリンクボタンとコンパクトカードを追加 → 下書き保存 → 再読み込みで設定が残る → 文言・表示形式・PR 指定を変えて再保存 → API の保存内容とプレビューに反映。ASP の URL の警告・「サイト内リンク」の判定・縮小表示の保留の案内を確認。コンソールのエラーなし。確認用の下書き（ID 16・17）は削除済み
 - 維持の確認：origin/main（5b1accd＝本番）との差分はマガジンのファイル16個と本ログだけ。承認済みの広告コード（src/components/affiliate/oshi-ad-link.ts）・SEO（metadata・canonical）・サイトマップ・robots・既存ページ・DB スキーマ・既存記事の URL は変更なし
 - 確認：tsc・vitest 241ファイル/3639件・next build
+
+### Task 233：推し紹介 ショートV1（冒頭「待って。」HookWait）の改良（2026-12-17〜18・本番反映は末尾の追記）
+- **目的**: 冒頭「待って。」のリールを約15秒の「出演作品 → 配信 → 関連商品 → CTA」構成に改良。新テンプレートは作らず、テンプレートID `oshi-short-v1`・Composition `HookWait` / `OshiShortV1` / `OshiShortV1Voice` は従来のまま
+- **場所**: oshi-video-maker のみ（推しサーチ側の変更なし）。worktree `~/dev/oshi-video-maker-hookwait`（ブランチ `feat/oshi-short-hook-refresh`、未コミット）。Worker の main には未反映
+- **台本**（`src/lib/narrationScript.ts` の `buildNarrationScript`）: hook「{名前}推し、待って。これ知ってる？」/ works「推しの出演作品が、こんなに簡単に探せて」/ vod「どこで見られるかも、すぐ分かる。」/ goods「しかも、{語}までまとめて探せる！」/ cta「あなたの推しも検索してみて！プロフィールのリンクからチェック！」。区分ID `goods` を追加（`question` は気になる人紹介のため型に残す）
+  - goods の語は人物ページの関連商品タブから決める（推測しない）: 「写真集」は「写真集・書籍」タブの商品名に「写真集」を確認できたときだけ、「グッズ」はグッズタブがあるときだけ、どちらも無ければ「関連商品」。関連商品の件数が読めない人物は goods なし（約12秒）
+  - 作品名・配信サービス名は読み上げず画面に表示（実データ）。気になる人紹介が使う従来の作品・配信の選び方（`getNarrationDataSource` / `getNarrationScriptClip`）は `resolveLegacyNarrationScript` としてそのまま残した（全43人の台本・CapCut台本が変更前と同一なのを確認）
+- **素材取得**（`scripts/capture-person.ts`）: 関連商品の件数・カテゴリタブ（`section#products` の `button[data-tab]`）・写真集の確認を metadata.json に追加。`products.png`（関連商品の実画面。商品画像と価格はこのブラウザ内だけ CSS で隠す。React が「¥」と数字を別テキストにするため要素単位で判定）と `search.png`（サイト内検索で候補が出た実画面）を保存。隠しきれない場合は products.png を保存しない
+- **映像**: `src/components/HookWait.tsx`（明るい地色＋ドット柄、0.7秒で「待って。」が拡大して着地・輪・小さな揺れ、1.3秒で「これ知ってる？」）、`src/compositions/OshiShortV1.tsx`（作品名カード・配信サービス・カテゴリと件数・サイト名＋検索画面）、`src/components/oshiSiteStyle.ts`（サイトの色・Instagram の UI を避ける範囲）。人物別カラーは使わない。`getPersonNameFontSize` は気になる人紹介用にそのまま
+- **同期**: `src/lib/narrationSchedule.ts` を区分の並び（4〜5区分）に対応。CapCut は発話開始の0.15秒前、自動音声も各クリップの開始に合わせて切り替え。CapCut 取り込み（`scripts/importCapcutNarration.ts`）は推し紹介だけ既存の `matchCuesToOrderedScenes` で照合（気になる人紹介は従来の5区分）
+- **その他**: 投稿文は推し紹介専用の `buildOshiShortPostCopy`（共通の `buildPostCopy` は他3テンプレートが使うため変更なし）。管理画面の事前チェックに任意項目「関連商品」、台本プレビューのラベル GOODS。QA の字幕はみ出し判定を新しい字幕に。CapCut の目安を 1.2倍・11〜16秒に。読み辞書に 関連商品・知ってる・写真集・探せて・探せる・簡単・検索 を追加（他テンプレートの台本には出てこない語）
+- **確認**: tsc OK。テスト 433件中430件 PASS（失敗3件は変更前から失敗しているメディアのグループ読みのテスト）。松村北斗で produce を実行: 自動音声 15.00秒・CapCut 形式の音声（1本＋区切りの違うSRT）12.20秒、どちらも QA 全項目 PASS（黒画面・静止フレームなし）。関連商品の無い（古い）取得データで12秒・goods なし・CTA は人物ページ上部の検索欄になることを確認
+- **注意**: 台本が変わるため、保存済みの推し紹介 ショートV1 の CapCut 音声は scriptHash が合わず作り直しになる。反映時は Worker の main へ取り込み＋kickstart（待機・生成中0件を確認してから）
+- **再調整（2026-12-17〜18・本番反映は末尾の追記）**: 自動音声は場面の開始を2/5/8/11秒に固定するのをやめ、前の台詞の終わり＋0.27秒（CTAの前だけ演出上の間として0.4秒）で次の台詞を始める（`src/lib/narrationSchedule.ts`。冒頭は「これ知ってる？」を見せきる1.8秒を最低限確保、最後はCTA画面を読む0.7秒）。動画の長さは音声の長さで決まる（`getOshiShortV1VoiceDurationInFrames`。15秒固定にしない）。CTAの「プロフィールのリンクからチェック！」ボタンはナレーションがその文を読み始める位置（文字数比の概算）に合わせる。CapCut の目安は1.2倍のまま、聞き取りやすさ優先で1.1倍程度まで可とし目安を11〜17秒に。松村北斗の自動音声で 14.07秒・QA PASS、台詞間の無音は0.22〜0.33秒（CTA前0.44秒。以前は商品・CTAの前に約1.1秒）。テスト434件中431件 PASS、失敗3件（`mediaGroup05Generic.test.ts` ほかのグループ読み M!LK 等）は変更前の HEAD（0cd5330）でも同じ3件が失敗することを確認
+- **第2次改良（2026-12-17・未反映。視聴維持率・プロフィール流入の改善）**（投稿文 `buildOshiShortPostCopy` も冒頭を「出演作品N件（推しサーチ登録数）、知ってる？」、締めを人物名のCTAに。件数は manifest の件数の文から取る）:
+  - 台本（`src/lib/narrationScript.ts`）: 冒頭を「{人物名}推し、待って。」（hook）＋「出演作品{N}件、知ってる？」（既存の区分ID `question` を再利用、ファイル `01b-question.wav`）に分割。N は推しサーチの登録件数（`resolveHookWorkCount`、10件未満・取得不可は従来の「これ知ってる？」で question なし）。works は件数を言うとき「全部まとめて探せて、」、CTA は「{人物名}の出演作品、まとめてチェック！プロフのリンクから！」（名前が長いと字幕3行）。関連商品カテゴリはサイトのタブ（新品の種類別＋中古で重複なし、合計＝総件数）をすべて（最大6）表示
+  - 読み（`src/lib/speechScript.ts`）: 「N件」の読み `countKenToKana`（いっけん・ろっけん・はっけん・じゅっけん・ひゃっけん）を追加。以前は数字+件が読みに変換されなかった。他テンプレートの台本に「数字+件」は無く、気になる人紹介の台本43人分は変更前と同一
+  - 映像（`src/compositions/OshiShortV1.tsx`）: 冒頭は約2秒で出演作品の実画面へ切り替え、件数を大きなオレンジの数字＋「推しサーチの登録件数」で表示（`CountCaption`、数字は最初から実数でカウントアップしない）。実画面は新しい `SiteScreen`（横幅1004px＝約93%、縦横比維持・切り出し・ゆっくりスクロール/ズーム）。関連商品は商品画面（白い画像枠）をやめ、総件数＋カテゴリ別アイコンと件数のカード。CTA は検索画面を主役に（1004×約935px、奥から手前へ拡大、検索欄と候補をオレンジ枠で強調、サイト名は検索画面のときだけ小さく添える）。HookWait 本体は変更なし
+  - 尺: 自動音声の末尾の余白0.7→0.5秒。音声なし版の基準は hook60・works105・vod75・goods75・cta90 フレーム
+  - 確認: tsc OK、テスト437件中434件 PASS（失敗3件は変更前から）。松村北斗 自動音声 14.67秒・QA PASS（冒頭1.8秒/作品4.4秒/配信1.9秒/商品2.2秒/CTA4.3秒、台詞間の無音0.22〜0.37秒、CTA前0.44秒）。CapCut形式（1.15倍・区切りの違うSRT）で6区分とも一致度1.00、12.30秒・QA PASS。関連商品データの無い取得データ（目黒蓮）は11.0秒・商品シーンなし・件数95を表示
+- **グループ版（2026-12-17〜18・本番反映は末尾の追記）**: 推し紹介 ショートV1 をグループでも作れるようにした（新テンプレートなし・ID `oshi-short-v1` のまま。人物版の構成・デザインは変更なし）
+  - 確認結果: 変更前はグループ非対応（管理画面のジョブ作成APIは登録人物名のみ受付、撮影は人物ページのみ、台本も人物用）。既存のグループ対応（推し活で損してるかも？の `captureSonkamoPages.ts`、推しサーチ紹介動画の `--group`）を参考にした
+  - 撮影 `scripts/capture-group.ts`（新規）: トップの検索でグループ名→候補（search.png）→グループページ。h1 がグループ名と一致するか確認。数値（現役メンバー・出演作品・関連商品）、メンバー名、配信サービス別作品のサービス名、関連商品の区分と件数を読む。works.png＝見出し〜数値〜メンバー一覧、vod.png＝配信サービス別作品。計測（/api/track 等）は遮断。素材フォルダは `group-<英数字>`（`src/lib/groupTarget.ts`）
+  - 件数: グループページの「出演作品」はメンバーの出演作品を作品IDで重複除外した件数（グループ自体の出演作品という区分は無い）→「メンバーの出演作品N件」と表示・ナレーション。関連商品の区分（本・写真集/CD/Blu-ray・DVD/グッズ）は中古品をキーワードで振り分けるため重なり・未分類があり得る → 区分の合計が総件数と一致しないとき（SixTONES: 337≠339）は区分の件数を出さず「掲載中」
+  - 台本: hook「{グループ名}推し、待って。」question「メンバーの出演作品N件、知ってる？」CTA「{グループ名}メンバーの出演作品、まとめてチェック！プロフのリンクから！」。読みはグループ名の読み辞書→推しサーチの登録読み（SixTONES→ストーンズ）。自動音声は音声合成にだけ読みを渡し、manifest・字幕は原稿のまま。投稿文もグループ用
+  - 起動: `produce.ts --group=<グループ名> --templateId=oshi-short-v1`（CapCut は `--narrationSource=capcut --audio --srt`）。Worker はテンプレート固有入力 `{"version":1,"target":"group"}` のジョブだけ `--group` で起動。CapCut 取り込みに任意の `--slug`
+  - 共通の幅の見積もり（`oshiSiteStyle.estimateTextWidthPx`、このテンプレート専用）で英大文字0.8・数字0.64に（SixTONES がはみ出したため）。冒頭の名前の最小文字サイズ84→64px（長い英字名だけ）
+  - 確認: tsc OK、テスト437件すべて PASS（以前の失敗3件は worktree に Worker の登録読みファイル assets/pronunciation/registered-readings.json が無かったため。コピー後は合格）。SixTONES 自動音声14.90秒 QA PASS、CapCut形式（読み台本のSRT）6区分とも一致度1.00 QA PASS（試験音声が1.0倍のため尺警告のみ）。松村北斗の再生成で台本・SRT・投稿文は前回と同一、映像も実質同一。気になる人紹介の台本43人分は変更なし
+  - 未対応: 管理画面（oshi-search の /admin/video-maker とジョブ作成API）でグループを選んでこのテンプレートのジョブを作る部分、Worker の CapCut 台本準備（人物ページ前提）
+- **グループ版の追加修正（2026-12-18・未反映）**: 出演作品シーンに「メンバー名 × 実際の出演作品名」を追加（グループ版のみ。人物版・他テンプレートは変更なし）
+  - 取得: `scripts/capture-group.ts` がメンバー一覧のリンクから各メンバーの人物ページを開き（見出し h1 が名前と一致したページだけ）、「出演作品」欄（「配信中の出演作品」ではない方）の `a.work-card-title` と件数を `metadata.memberWorks` に保存
+  - 選定: `narrationScript.pickGroupMemberWorks`（純粋関数・テスト `groupMemberWorks.test.ts`）。1人1作品・登録件数の多い最大4人・並びはページのメンバー順。2人以上のメンバーの一覧に出る作品（グループの冠番組・コンサート等）と作品名にグループ名を含む作品は除外（グループとしての出演とメンバー個人の出演作品を混同しない）。2組未満ならカードなし。ナレーション・件数（重複除外の389件）は変更なし
+  - 表示: `OshiShortV1.tsx` の WorksScene（グループ版）で件数の文の後にカード（オレンジのメンバー名＋作品名）を順に重ねる。長い作品名は省略せず2行に折り返す
+  - 関連商品: グループページの区分は中古品をキーワードで振り分けるため合計（337件）が総件数（339件）と一致せず、ページから正確な区分別件数は取れない → 「掲載中」表示を維持（推測の件数は出さない。一致するグループでは件数を表示する既存の判定のまま）
+  - 確認: tsc OK、テスト442件 PASS。SixTONES 14.90秒 QA PASS（松村北斗『九条の大罪』・京本大我『10回切って倒れない木はない』・ジェシー『パンチドランク・ウーマン −脱獄まであと××日−』・森本慎太郎『アイシー～瞬間記憶捜査・柊班～』）。松村北斗の再生成で字幕・読み台本・投稿文は前回と同一（14.67秒）
+
+### Task 233 追記：本番反映（2026-12-18）
+- **oshi-video-maker（Worker）:** ブランチ feat/oshi-short-hook-refresh の `15bc327`（改良・グループ版）・`39f7a59`（グループの CapCut 保存済み音声を人物の一覧と分けて報告）を main へ fast-forward。待機中・生成中のジョブ0件を確認してから Worker を再起動（報告テンプレート57件は前回の起動と同じ）。戻し先タグ `pre-oshi-short-refresh-20261218`（= `0cd5330`）、バックアップ `~/dev-backup/2026-12-18-oshi-short-release/`（リポジトリ bundle・保存済み CapCut 音声 oshi-short-v1 の3人分）
+- **グループ版のジョブ（oshi-search）:** テンプレート固有入力 `{ version: 1, oshiShortTarget: 'group' }`（推し活で損してるかも？の `target` と取り違えないよう専用の項目名。`src/lib/video-oshi-short-group.ts`）。Worker がテンプレートの報告に `groupTarget: true` を付けたときだけ作れる
+  - `src/server/video-jobs/job-store.ts`: `WorkerTemplateInfo.groupTarget`・`CapcutStoreReport.groupEntries`。createVideoJobs でグループ版の入力なら公開中のグループ（`listSonkamoGroups`）1つ・1ジョブを確かめ、入力をそのまま保存。CapCut の確認はグループの保存済み音声（groupEntries）だけを見る
+  - `src/app/api/worker/heartbeat/route.ts`: `groupTarget`・`capcutStore.groupEntries` を保存
+  - `src/app/api/admin/video-jobs/route.ts`: グループ版の入力なら人物の登録確認をせず createVideoJobs へ（グループの確認はそちら）
+  - 管理画面 `/admin/video-maker`: 推し紹介 ショートV1で「人物単位／グループ単位」を切り替え（`OshiShortTargetPicker.tsx`）。グループ単位はグループを1つ選んで1本。CapCut はグループの保存済み音声の状態・受信フォルダのファイル名（`group-<名前>__oshi-short-v1`）・読み台本を表示し、使用可能なときだけ生成できる。人物単位の画面・一括生成は従来どおり（グループは人物の一覧・「使用可能な人物だけまとめて生成」に入らない）
+  - グループの CapCut 台本は、そのグループの自動音声のジョブを一度作ると Worker がグループページを取得して用意する（人物の「台本を準備」の依頼には対応しない）
+- 確認: oshi-search tsc・vitest 242ファイル/3642件・next build。oshi-video-maker tsc・テスト442件

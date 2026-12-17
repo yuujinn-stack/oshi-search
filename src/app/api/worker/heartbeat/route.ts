@@ -179,6 +179,7 @@ export async function POST(req: NextRequest) {
         ...(parseSnsCtaCapability(t.snsCta) ? { snsCta: parseSnsCtaCapability(t.snsCta)! } : {}),
         // スクリーンショットの取得だけのジョブに対応（ライブDVD・Blu-ray紹介の実画面型。報告した Worker だけ）
         ...(t.capturePreview === true ? { capturePreview: true } : {}),
+        ...(t.groupTarget === true ? { groupTarget: true } : {}),
       }));
     const persons = (Array.isArray(body.persons) ? body.persons : [])
       .filter((p): p is string => typeof p === 'string')
@@ -202,6 +203,7 @@ export async function POST(req: NextRequest) {
             at: str(f.at, 40) ?? new Date().toISOString(),
           })),
         ...(Array.isArray(rawCapcut.scriptOnlyEntries) ? { scriptOnlyEntries: sanitizeEntries(rawCapcut.scriptOnlyEntries) } : {}),
+        ...(Array.isArray(rawCapcut.groupEntries) ? { groupEntries: sanitizeEntries(rawCapcut.groupEntries) } : {}),
         ...(sanitizeQueue(rawCapcut.first3Queue) ? { first3Queue: sanitizeQueue(rawCapcut.first3Queue) } : {}),
         ...(Array.isArray(rawCapcut.jobAudioEvents) ? { jobAudioEvents: sanitizeJobAudioEvents(rawCapcut.jobAudioEvents) } : {}),
         ...(typeof rawCapcut.inboxPath === 'string' && rawCapcut.inboxPath.startsWith('/') ? { inboxPath: str(rawCapcut.inboxPath, 500)! } : {}),

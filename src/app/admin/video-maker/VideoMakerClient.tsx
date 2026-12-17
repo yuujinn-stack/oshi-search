@@ -30,6 +30,8 @@ import SonkamoCapcutAudio from './SonkamoCapcutAudio';
 import { CaptureShots, capturePreviewOf } from './SiteCapturePreview';
 import FollowCapcutAutoStatus from './FollowCapcutAutoStatus';
 import type { CapcutAutoEvent } from '@/lib/video-capcut-auto-status';
+import OshiShortTargetPicker, { EMPTY_OSHI_SHORT_PICK, type OshiShortPick } from './OshiShortTargetPicker';
+import { OSHI_SHORT_GROUP_INPUT } from '@/lib/video-oshi-short-group';
 import SonkamoTargetPicker, { EMPTY_SONKAMO_PICK, sonkamoPickReady, type SonkamoGroupOption, type SonkamoPick } from './SonkamoTargetPicker';
 import { parseSonkamoScriptTemplate } from '@/lib/video-sonkamo-script';
 import OshiCardWorkPicker, { EMPTY_OSHI_CARD_PICK, type OshiCardPick } from './OshiCardWorkPicker';
@@ -78,6 +80,8 @@ interface WorkerTemplate {
   mediaScript?: unknown;
   /** SNS別CTA（TikTok 版など CTA の差し替え）に対応するナレーション方式（報告の無い古い Worker は Instagram 版だけ） */
   snsCta?: SnsCtaCapability;
+  /** 推し紹介 ショートV1だけ: グループ単位のジョブにも対応する（報告の無い古い Worker は人物単位だけ） */
+  groupTarget?: boolean;
 }
 
 interface WorkerInfo {
@@ -143,6 +147,8 @@ interface CapcutStoreReport {
   prepareFailures?: Array<{ personName: string; message: string; at: string }>;
   /** まず見る3作: 全人物の台本準備で選定した、entries に含まれない人物（台本だけ） */
   scriptOnlyEntries?: CapcutEntry[];
+  /** 推し紹介 ショートV1のグループ版: 素材取得済みのグループの CapCut 保存済み音声（人物の一覧とは別） */
+  groupEntries?: CapcutEntry[];
   first3Queue?: {
     status: 'idle' | 'running' | 'done' | 'stopped' | 'failed';
     requestedAt: string | null;
@@ -344,6 +350,8 @@ export default function VideoMakerClient({
   const [jobs, setJobs] = useState<VideoJob[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
+  // 推し紹介 ショートV1: 人物単位／グループ単位（Worker が groupTarget を報告したテンプレートだけ）
+  const [shortPick, setShortPick] = useState<OshiShortPick>(EMPTY_OSHI_SHORT_PICK);
   // 推しでサブスク比較（人物3人で1本）の選択（人物1〜3のslug）
   const [trioSlots, setTrioSlots] = useState<TrioSlots>(EMPTY_TRIO);
   // 選んだ3人で共通CapCut音声を使えるか（3人の診断結果を確認できるまでは null）
@@ -874,6 +882,31 @@ export default function VideoMakerClient({
   const capcutMode = narrationMode === 'capcut';
   // 共通音声のテンプレートは、選択した人物全員を生成できる（人物ごとのready判定なし）
   const selectedNotReady = capcutMode && !sharedCapcut ? selectedNames.filter((n) => capcutByName.get(n)?.status !== 'ready') : [];
+  // 推し紹介 ショートV1のグループ単位: グループ1つで1本（CapCut はグループの保存済み音声が使用可能なときだけ）
+  const shortGroupMode = !!template?.groupTarget && !template.templateInputKind && shortPick.target === 'group';
+  const shortGroupCapcut = shortGroupMode && template
+    ? (worker?.capcutStore?.groupEntries ?? []).find((e) => e.templateId === template.templateId && e.personName === shortPick.group) ?? null
+    : null;
+  const shortGroupReady = shortGroupMode && !!shortPick.group && (!capcutMode || shortGroupCapcut?.status === 'ready');
+
+  async function submitShortGroup() {
+    if (!template || !narrationMode || !shortGroupReady) return;
+    setSubmitting(true);
+    setMessage(null);
+    try {
+      await fetchJson<{ jobs: VideoJob[] }>('/api/admin/video-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personNames: [shortPick.group], templateId: template.templateId, narrationMode, ...snsBody, templateInput: OSHI_SHORT_GROUP_INPUT }),
+      });
+      setMessage({ kind: 'ok', text: `${shortPick.group}（グループ単位）のジョブを登録しました。Workerが順番に生成します。` });
+      await load();
+    } catch (err) {
+      setMessage({ kind: 'error', text: String(err instanceof Error ? err.message : err) });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   // 推しでサブスク比較: 3人（slug・選択順）で1ジョブだけ作る
   async function submitTrio() {
@@ -1311,7 +1344,11 @@ export default function VideoMakerClient({
         </section>
         ) : (
         <section>
-          <h2 className="text-sm font-bold text-slate-700 mb-2">3. 人物（複数選択可）</h2>
+          <h2 className="text-sm font-bold text-slate-700 mb-2">3. {template?.groupTarget ? '人物（複数選択可）またはグループ' : '人物（複数選択可）'}</h2>
+          {template?.groupTarget && (
+            <OshiShortTargetPicker groups={groups} value={shortPick} onChange={setShortPick} capcutMode={capcutMode} groupCapcut={shortGroupCapcut} />
+          )}
+          {!shortGroupMode && (
           <PersonMultiSelect
             persons={persons}
             postedPersonNames={new Set()}
@@ -1320,7 +1357,8 @@ export default function VideoMakerClient({
             showPersonPostedBadge={false}
             selectionOrderNote="この順番で1本ずつ生成されます"
           />
-          {selectedNotReady.length > 0 && (
+          )}
+          {!shortGroupMode && selectedNotReady.length > 0 && (
             <p className="text-xs text-amber-700 bg-amber-50 rounded p-2 mt-2">
               ⚠ CapCut保存済み音声がreadyではない人物が含まれているため、このままでは生成できません:{' '}
               {selectedNotReady.join('、')}（「使用可能な人物だけまとめて生成」を使うと除外して生成できます）
@@ -1424,6 +1462,21 @@ export default function VideoMakerClient({
           >
             {submitting ? '登録中...' : !cardReady ? '人物と作品を選ぶと生成できます' : `生成する（${cardPick.workIds.length}作品）`}
           </button>
+          ) : shortGroupMode ? (
+          <button
+            type="button"
+            disabled={submitting || !template || !narrationMode || !shortGroupReady}
+            onClick={() => void submitShortGroup()}
+            className="px-5 py-2 rounded-lg bg-violet-600 text-white text-sm font-bold disabled:bg-gray-300"
+          >
+            {submitting
+              ? '登録中...'
+              : !shortPick.group
+                ? 'グループを選ぶと生成できます'
+                : !shortGroupReady
+                  ? 'CapCut保存済み音声が使用可能になると生成できます'
+                  : '生成する（グループ全体で1本）'}
+          </button>
           ) : (
           <button
             type="button"
@@ -1434,7 +1487,7 @@ export default function VideoMakerClient({
             {submitting ? '登録中...' : `生成する（${selectedNames.length}件）`}
           </button>
           )}
-          {capcutMode && !sharedCapcut && !staleBuild && !unsupportedTemplate && (
+          {capcutMode && !sharedCapcut && !staleBuild && !unsupportedTemplate && !shortGroupMode && (
             <button
               type="button"
               disabled={submitting || capcutReadyTargets.length === 0}

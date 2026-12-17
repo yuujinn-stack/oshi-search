@@ -4,6 +4,7 @@ import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { videoGenerationJobs, videoWorkers } from '@/db/schema';
 import { personVideoSlug } from './person-slug';
+import { isOshiShortGroupInput } from '@/lib/video-oshi-short-group';
 import {
   OSHI_VOD_COMPARE_INPUT_KIND,
   isOshiMediaInput,
@@ -66,6 +67,8 @@ export interface WorkerTemplateInfo {
   snsCta?: SnsCtaCapability;
   /** スクリーンショットの取得だけのジョブ（template_input.capturePreview）に対応する（ライブDVD・Blu-ray紹介の実画面型）。報告の無い Worker では作らない */
   capturePreview?: boolean;
+  /** 推し紹介 ショートV1だけ: グループ単位のジョブ（テンプレート固有入力 { version: 1, oshiShortTarget: 'group' }）に対応する。報告の無い Worker では作らない */
+  groupTarget?: boolean;
 }
 
 export interface WorkerInfo {
@@ -176,6 +179,8 @@ export interface CapcutStoreReport {
    * 他テンプレートの状態・「台本を準備」の依頼の判定には使わない（entries の意味は従来どおり）。
    */
   scriptOnlyEntries?: CapcutStoreEntry[];
+  /** 推し紹介 ショートV1のグループ版: 素材取得済みのグループの CapCut 保存済み音声（personName はグループ名）。人物の一覧（entries）とは別 */
+  groupEntries?: CapcutStoreEntry[];
   first3Queue?: First3QueueProgress;
   /** フォロー獲得リールの CapCut 音声の自動取り込み（受信フォルダ）の最近の出来事（新しい順。管理画面の「詳細」に表示する） */
   jobAudioEvents?: CapcutJobAudioEvent[];
@@ -353,7 +358,17 @@ export async function createVideoJobs(input: {
   // 出力先SNSの指定は template_input とは別に扱う（テンプレート固有の入力の検証・作り直しには渡さない）
   const split = splitSnsOutput(input.templateInput);
   const snsOutput = await resolveSnsOutput(template, input.narrationMode, input.snsOutput !== undefined ? input.snsOutput : split.snsOutput, split.templateInput);
-  let templateInput = resolveJobTemplateInput(template, input.personNames, split.templateInput);
+  // 推し紹介 ショートV1のグループ版: 公開中のグループ1つ・ジョブ1件（テンプレート固有入力はそのまま保存する。他の入力の検証には渡さない）
+  const oshiShortGroup = isOshiShortGroupInput(split.templateInput);
+  if (oshiShortGroup) {
+    if (!template.groupTarget) throw new VideoJobError(`動画生成Workerが「${template.name}」のグループ版に対応していません（Worker を更新してください）。`, 409);
+    if (input.personNames.length !== 1) throw new VideoJobError('グループを1つだけ選んでください。', 400);
+    const { listSonkamoGroups } = await import('./sonkamo-target');
+    if (!(await listSonkamoGroups()).some((g) => g.name === input.personNames[0])) {
+      throw new VideoJobError(`公開中のグループではありません: ${input.personNames[0]}`, 400);
+    }
+  }
+  let templateInput = oshiShortGroup ? null : resolveJobTemplateInput(template, input.personNames, split.templateInput);
   // 推し活で損してるかも？: 人物・グループが公開中かを確かめ、撮影するページのパスをDBから付ける（再生成でも作り直す）
   if (templateInput && 'target' in templateInput && !('siteSelection' in templateInput)) {
     const { resolveSonkamoTarget, applySonkamoAudioSource } = await import('./sonkamo-target');
@@ -442,7 +457,8 @@ export async function createVideoJobs(input: {
   if (input.narrationMode === 'capcut' && !template.sharedCapcut && !perJobAudio) {
     const notReady = input.personNames
       .map((name) => {
-        const entry = [...(worker.capcutStore?.entries ?? []), ...(worker.capcutStore?.scriptOnlyEntries ?? [])]
+        // グループ版はグループの CapCut 保存済み音声（groupEntries）だけを見る（同名の人物と取り違えない）
+        const entry = (oshiShortGroup ? worker.capcutStore?.groupEntries ?? [] : [...(worker.capcutStore?.entries ?? []), ...(worker.capcutStore?.scriptOnlyEntries ?? [])])
           .find((e) => e.personName === name && e.templateId === template.templateId);
         return entry?.status === 'ready' ? null : `${name}（${entry ? capcutStatusLabel(entry.status) : 'Worker未対応・状態不明'}）`;
       })
@@ -474,8 +490,14 @@ export async function createVideoJobs(input: {
     templateVersion: template.version,
     narrationMode: input.narrationMode,
     // 従来のテンプレートは列に触れない（NULLのまま）。出力先SNSの指定は template_input の snsOutput に保存する
-    ...(templateInput || snsOutput
-      ? { templateInput: { ...(splitSnsOutput(templateInput).templateInput ?? {}), ...(snsOutput ? { snsOutput } : {}) } }
+    ...(templateInput || snsOutput || oshiShortGroup
+      ? {
+          templateInput: {
+            ...(oshiShortGroup ? { version: 1, oshiShortTarget: 'group' } : {}),
+            ...(splitSnsOutput(templateInput).templateInput ?? {}),
+            ...(snsOutput ? { snsOutput } : {}),
+          },
+        }
       : {}),
     status: 'queued' as const,
     createdAt: new Date(now + i),
