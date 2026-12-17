@@ -104,7 +104,8 @@ export default function MagazineAffiliateBlock({ serviceKey, format, label, plac
   if (format === 'compact') {
     const button = compactCtaButton(service);
     const buttonLabel = label?.trim() || service.defaultButtonLabel;
-    const image =
+    // バナーの縮小表示は、規約で許可を確認できたサービスだけ（bannerThumbAllowed）。許可前は画像なし（Preview のダミーも同じ見た目）
+    const image = !service.bannerThumbAllowed ? null :
       mode === 'live' ? (
         <div
           ref={creativeRef}

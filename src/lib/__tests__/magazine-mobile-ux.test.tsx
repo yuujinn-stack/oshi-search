@@ -143,12 +143,14 @@ describe('コンパクトカード（format compact）', () => {
     expect(GA_AD_FORMAT.compact).toBe('compact');
   });
 
-  test('許可前（推しアドは ctaButtonAllowed=false）：ボタンにせず、承認済みのバナーとテキストリンクのコードをそのまま', () => {
+  test('許可前（推しアドは ctaButtonAllowed=false・bannerThumbAllowed=false）：画像なし・ボタンにせず、承認済みのテキストリンクのコードをそのまま', () => {
     live();
     expect(getAffiliateService('oshi_ad')?.ctaButtonAllowed).toBe(false);
+    expect(getAffiliateService('oshi_ad')?.bannerThumbAllowed).toBe(false);
     const html = render(doc('推しアドで枠を探す'));
     expect(html).toContain('mz-aff--compact');
-    expect(html).toContain(ACCESSTRADE_OSHI_AD_BANNER_HTML);
+    expect(html).not.toContain('mz-aff__thumb'); // バナーの縮小表示は許可が確認できるまで出さない
+    expect(html).not.toContain('rk=0100q6rn00ovvr'); // バナーのコード自体を出さない
     expect(html).toContain(ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML);
     expect(html).not.toContain('mz-aff__btn');
     expect(html).not.toContain('推しアドで枠を探す'); // 文言の変更は許可が確認できるまで出さない
@@ -165,11 +167,25 @@ describe('コンパクトカード（format compact）', () => {
       const html = render(doc('推しアドで枠を探す'));
       expect(html).toContain('<a href="https://h.accesstrade.net/sp/cc?rk=0100q70q00ovvr" rel="sponsored nofollow" referrerPolicy="no-referrer-when-downgrade" class="mz-aff__btn">推しアドで枠を探す');
       expect(html).toContain('src="https://h.accesstrade.net/sp/rr?rk=0100q70q00ovvr"');
-      expect(html).toContain(ACCESSTRADE_OSHI_AD_BANNER_HTML); // 画像は承認済みのバナーのまま
+      expect(html).not.toContain('mz-aff__thumb'); // ボタンの許可と画像の許可は別
       // 空の文言はサービスの既定の文言
       expect(render(doc(null))).toContain('推しアドで掲載枠を探す');
     } finally {
       svc.ctaButtonAllowed = false;
+    }
+  });
+
+  test('縮小表示の許可後（bannerThumbAllowed=true）：承認済みのバナーのコードをそのまま小さな画像として表示', () => {
+    live();
+    const svc = MAGAZINE_AFFILIATES[0] as { bannerThumbAllowed: boolean };
+    svc.bannerThumbAllowed = true;
+    try {
+      const html = render(doc(null));
+      expect(html).toContain('mz-aff__thumb');
+      expect(html).toContain(ACCESSTRADE_OSHI_AD_BANNER_HTML);
+      expect(html).toContain(ACCESSTRADE_OSHI_AD_TEXT_LINK_HTML);
+    } finally {
+      svc.bannerThumbAllowed = false;
     }
   });
 
@@ -179,6 +195,7 @@ describe('コンパクトカード（format compact）', () => {
     expect(html).toContain('mz-aff--compact');
     expect(html).not.toContain('accesstrade');
     expect(html).toContain('#推しアド');
+    expect(html).not.toContain('mz-aff__thumb'); // Preview でも本番と同じく、許可前は画像なし
   });
 });
 

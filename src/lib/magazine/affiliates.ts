@@ -16,6 +16,8 @@
 //
 // コンパクトカード（format 'compact'・GA4 の ad_format 'compact'）
 //   小さな広告画像（承認済みのバナーのコードをそのまま・縦横比を保って縮小）・サービス名・短い説明・CTA ボタン。
+//   広告画像（バナーの縮小表示）は、サービスごとの bannerThumbAllowed が true のときだけ表示する（規約で縮小表示の
+//   許可を確認できたら true にする）。false の間は画像なし（サービス名・説明・CTA だけ）で表示し、バナーのコードは出さない。
 //   CTA ボタン（オレンジ・文言は記事ごとに管理画面で変更）は、テキストリンクの文言の変更とボタン装飾にあたるため、
 //   サービスごとの ctaButtonAllowed が true のときだけ表示する（ASP・広告主の規約で許可を確認できたら true にする）。
 //   false の間は、ボタンの位置に承認済みのテキストリンクのコードを装飾なしでそのまま表示する。
@@ -60,6 +62,11 @@ export interface MagazineAffiliateService {
    * ASP・広告主の規約で許可を確認できたときだけ true にする）。false の間はテキストリンクのコードをそのまま表示する
    */
   ctaButtonAllowed: boolean;
+  /**
+   * コンパクトカードに、承認済みのバナーを縮小して小さな広告画像として表示してよいか（ASP・広告主の規約で
+   * 縮小表示の許可を確認できたときだけ true にする）。false の間はコンパクトカードに画像を出さない
+   */
+  bannerThumbAllowed: boolean;
   /** 関連する既存ガイド（サイト内。広告ではない） */
   guidePath: string | null;
   guideLabel: string | null;
@@ -87,6 +94,8 @@ export const MAGAZINE_AFFILIATES: readonly MagazineAffiliateService[] = [
     textLinkCustomLabelAllowed: false,
     // 2026-12-16 時点：規約での許可は未確認（確認できたら true にする。これだけでコンパクトカードの CTA がボタンになる）
     ctaButtonAllowed: false,
+    // 2026-12-17 時点：バナーの縮小表示の許可も未確認（確認できたら true にする。これだけでコンパクトカードに広告画像が出る）
+    bannerThumbAllowed: false,
     guidePath: '/support-ads',
     guideLabel: '初めての応援広告｜費用・始め方を見る',
     isEnabled: isOshiAdEnabled,

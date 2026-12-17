@@ -67,6 +67,11 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
           「{textLink?.text ?? '（未登録）'}」を装飾なしで表示します。ボタンの文言は保存され、許可の設定後にボタンとして表示されます。
         </p>
       )}
+      {isCompact && service && !service.bannerThumbAllowed && (
+        <p className="mz-editor-aff__info">
+          {service.name} は、バナーの縮小表示の許可を ASP・広告主の規約で確認するまで、コンパクトカードに広告画像を表示しません（サービス名・説明・リンクだけで表示します）。
+        </p>
+      )}
       {a.format === 'button' && textLink && !labelEditable && (
         <p className="mz-editor-aff__info">
           テキストリンクは広告素材の文言「{textLink.text}」のまま表示します（文言の変更・装飾は規約の確認が取れるまで行いません）。
