@@ -69,7 +69,8 @@ function sleep(ms: number): Promise<void> {
 const MAX_CONSECUTIVE_EMPTY_BATCHES = 2;
 const AI_BATCH_INTERVAL_MS = 400;
 
-export default function PersonRakutenFetchButton({ personName }: { personName: string }) {
+// onDone: 楽天再取得（＋AI判定）が最後まで終わったときに呼ぶ（任意。動画生成の画面が商品の件数を読み直すのに使う）
+export default function PersonRakutenFetchButton({ personName, onDone }: { personName: string; onDone?: () => void }) {
   const [status, setStatus] = useState<Status>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [errorCategory, setErrorCategory] = useState<ProductCategory | null>(null);
@@ -263,6 +264,7 @@ export default function PersonRakutenFetchButton({ personName }: { personName: s
     setProgressLabel('楽天再取得完了');
     setStatus('done');
     busyRef.current = false;
+    onDone?.();
   }
 
   return (

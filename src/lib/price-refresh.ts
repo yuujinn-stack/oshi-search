@@ -379,7 +379,19 @@ export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
 export async function lookupPricesByCode(
   personName: string,
   candidates: readonly LookupCandidate[],
-  opts: { deadline?: number; now?: () => number; cache?: LookupCache; cacheMaxAgeMs?: number; maxConsecutiveFailures?: number; leaseYieldMs?: number } = {},
+  opts: {
+    deadline?: number;
+    now?: () => number;
+    cache?: LookupCache;
+    cacheMaxAgeMs?: number;
+    maxConsecutiveFailures?: number;
+    leaseYieldMs?: number;
+    /**
+     * 販売状況も記録するか（省略時は PRICE_REFRESH_STOCK_FIELDS=1 のときだけ）。動画の商品の販売状況の再確認
+     * （src/server/video-jobs/goods-stock-recheck.ts。Vercel 上で動き GitHub の環境変数を読めない）は true を渡す
+     */
+    withStock?: boolean;
+  } = {},
 ): Promise<LookupResult> {
   const now = opts.now ?? (() => Date.now());
   const result: LookupResult = { attempted: 0, fromCache: 0, applied: 0, notFound: 0, mismatched: 0, failed: 0, unavailable: 0, stoppedBy: 'done', reviews: [] };
@@ -387,7 +399,7 @@ export async function lookupPricesByCode(
 
   const updatesByCategory = new Map<ProductCategory, Map<string, PriceUpdate>>();
   // 販売状況も記録するか（保護トリガーの更新後に PRICE_REFRESH_STOCK_FIELDS=1）
-  const withStock = stockFieldsEnabled();
+  const withStock = opts.withStock ?? stockFieldsEnabled();
   const setUpdate = (c: LookupCandidate, u: Omit<PriceUpdate, 'identityKey'>) => {
     if (u.price === undefined && !u.stock) return;
     const map = updatesByCategory.get(c.category) ?? new Map<string, PriceUpdate>();

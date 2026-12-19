@@ -5,6 +5,7 @@ import type { RakutenCampaignState } from '@/lib/sale-video/rakuten-campaign';
 import PersonCombobox, { type PersonOption } from '@/components/admin/PersonCombobox';
 import CopyButton from './CopyButton';
 import { SiteCapturePanel } from './SiteCapturePreview';
+import GoodsStockPanel from './GoodsStockPanel';
 import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
 import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
@@ -127,6 +128,8 @@ export default function SiteReelPicker({
   const [campaign, setCampaign] = useState<RakutenCampaignState | null | undefined>(undefined);
   const fixedCta = isSale || isLiveHistory || isGoods;
   const [goodsCands, setGoodsCands] = useState<GoodsCand[] | null>(null);
+  // 商品の販売状況を再確認したら、商品の候補を読み直す（ページの再読み込みなし）
+  const [goodsReload, setGoodsReload] = useState(0);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
   const [saleLive, setSaleLive] = useState<SaleLive | null>(null);
 
@@ -177,9 +180,9 @@ export default function SiteReelPicker({
       },
       (err) => setNote({ kind: 'error', text: `商品の候補を読み込めませんでした: ${String(err instanceof Error ? err.message : err)}` }),
     );
-    // 対象が変わったときだけ読み込む（選択の変更では読み直さない）
+    // 対象が変わったとき・販売状況を再確認したときだけ読み込む（選択の変更では読み直さない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templateId, sel.kind, sel.name]);
+  }, [templateId, sel.kind, sel.name, goodsReload]);
   useEffect(() => {
     setProviderPersons(null);
     if (templateId !== 'site_vod_service_search' || !sel.provider) return;
@@ -199,15 +202,23 @@ export default function SiteReelPicker({
     async (picked: SitePick) => {
       if (!readings) return;
       // セールのリールの締めはセールの設定の文だけ、歴代ライブ映像紹介は固定の文だけ（選べない）
-      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : picked;
+      const base: SitePick = isSaleSiteTemplateId(templateId) || isLiveHistoryTemplateId(templateId) || isGoodsTemplateId(templateId) ? { ...picked, cta: defaultSiteCtaKey(templateId) } : { ...picked };
       setNote(null);
       setBusy('generate');
       try {
-        const { target } = await getJson<{ target: SiteTarget }>('/api/admin/video-jobs/site-candidates', {
+        const { target, stockRecheck } = await getJson<{ target: SiteTarget; stockRecheck?: { attempted: number; fromCache?: number; nowAvailable: number; failed: number } | null }>('/api/admin/video-jobs/site-candidates', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ templateId, siteSelection: base.selection }),
         });
+        // 販売状況を自動で再確認した（楽天APIで確認した）ときは、商品の候補・件数を読み直す。
+        // 手動の選択が無かった（自動選定）ときは、サーバーが選んだ商品を選択にする（候補を読み直しても台本の選択が変わらないように）
+        if (stockRecheck && (stockRecheck.attempted > 0 || (stockRecheck.fromCache ?? 0) > 0)) {
+          const autoPicks = (target.goodsDiscovery ?? target.goodsPick)?.picks;
+          if (autoPicks && !(base.selection.productIds ?? []).length) base.selection = { ...base.selection, productIds: autoPicks.map((p) => p.id) };
+          setGoodsReload((n) => n + 1);
+          setNote({ kind: 'ok', text: `商品の販売状況を楽天で自動再確認しました（${stockRecheck.attempted}件を確認${stockRecheck.fromCache ? `・確認済みの結果 ${stockRecheck.fromCache}件を記録` : ''}・購入可能 ${stockRecheck.nowAvailable}件${stockRecheck.failed ? `・エラーで確認できず ${stockRecheck.failed}件` : ''}）。` });
+        }
         const plan = buildSitePlan({ templateId, target, cta: base.cta, readings: { fixed: fixedReadings, registered: readings } });
         if (!plan.ok) {
           setNote({ kind: 'error', text: `台本を作れません: ${plan.missing.join(' / ')}` });
@@ -350,6 +361,10 @@ export default function SiteReelPicker({
             )}
           </div>
         )}
+        {isLiveHistory && sel.name && (
+          // ライブDVD・Blu-ray紹介: 掲載中のライブ映像の販売形態の販売状況（未確認の公演も従来どおり紹介する。購入できると確認できた公演を優先）
+          <GoodsStockPanel kind={sel.kind === 'group' ? 'group' : 'person'} name={sel.name} scope="live" minNeeded={1} unitLabel="公演" />
+        )}
         {isGoods && (
           <div className="space-y-2">
             <div className="flex gap-4 text-xs">
@@ -377,6 +392,16 @@ export default function SiteReelPicker({
                 人物
                 <PersonCombobox persons={persons} value={sel.name} onChange={(n) => setSelection({ kind: 'person', name: n, productIds: [] })} placeholder="人物を選択" />
               </label>
+            )}
+            {sel.name && (
+              <GoodsStockPanel
+                kind={sel.kind === 'group' ? 'group' : 'person'}
+                name={sel.name}
+                scope="goods"
+                mode={isGoodsDiscoveryTemplateId(templateId) ? 'discovery' : isSuperSale ? 'supersale' : 'pick'}
+                minNeeded={goodsRange.min}
+                onUpdated={() => setGoodsReload((n) => n + 1)}
+              />
             )}
             {sel.name && (
               <GoodsPickList

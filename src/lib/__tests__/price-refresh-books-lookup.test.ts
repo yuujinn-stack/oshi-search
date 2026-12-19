@@ -361,4 +361,12 @@ describe('販売状況の記録（PRICE_REFRESH_STOCK_FIELDS=1 のときだけ�
     for (const x of rowItems('写真集')) { expect(x.stockStatus).toBeUndefined(); expect(x.stockCheckedAt).toBeUndefined(); }
     expect(rowItems('写真集')[0].price).toBe(2100);
   });
+
+  it('withStock: true なら PRICE_REFRESH_STOCK_FIELDS が無くても販売状況を記録する（動画の商品の販売状況の再確認。Vercel 上で動く）', async () => {
+    delete process.env.PRICE_REFRESH_STOCK_FIELDS;
+    seed('写真集', [book('600'), book('601')]);
+    fetchMock.mockResolvedValueOnce(okRes([booksItem('600', 2100, '1')])).mockResolvedValueOnce(okRes([booksItem('601', 2000, '4')]));
+    await lookupPricesByCode(PERSON, cands([book('600'), book('601')]), { withStock: true });
+    expect(rowItems('写真集').map((x) => x.stockStatus)).toEqual(['available', 'backorder']);
+  });
 });

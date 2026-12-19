@@ -47,6 +47,22 @@ export function stockIndexOfItems(items: readonly RakutenItem[], into: StockInde
   return into;
 }
 
+/** 商品キー → その商品を保存している人物・カテゴリ・商品（販売状況の再確認で、どの行に結果を保存するかに使う） */
+export type StockOwner = { person: string; category: ProductCategory; item: RakutenItem };
+export type OwnerIndex = Map<string, StockOwner>;
+
+/**
+ * 保存済みの商品から商品キー → 保存先の索引を作る（純粋関数。キーは stockIndexOfItems と同じ）。
+ * 同じ商品が複数の人物・カテゴリにあるときは最初に見つけたものを使う（販売状況の判定は最も新しい確認結果を使うため、1か所に保存すれば足りる）
+ */
+export function ownerIndexOfItems(person: string, category: ProductCategory, items: readonly RakutenItem[], into: OwnerIndex = new Map()): OwnerIndex {
+  for (const item of items) {
+    const keys = [productIdentityKey(item), `${NO_KEY_PREFIX}${item.id}`].filter(Boolean);
+    for (const k of keys) if (!into.has(k)) into.set(k, { person, category, item });
+  }
+  return into;
+}
+
 /**
  * 人物（グループはメンバー）の保存済みの商品から販売状況の索引を作る（DB の読み取りのみ。1人ずつ順に読む）。
  * category を指定したらそのカテゴリの行だけ読む（ライブDVD・Blu-ray紹介は「Blu-ray・DVD」だけ）

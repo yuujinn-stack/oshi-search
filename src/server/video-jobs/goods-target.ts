@@ -1,14 +1,15 @@
 import 'server-only';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db/client';
-import { works as worksTable } from '@/db/schema';
-import { matchGoodsWork, type GoodsWorkFact, type GoodsWorkRow } from '@/lib/goods-pick/work-facts';
+import { personGroupMemberships, works as worksTable } from '@/db/schema';
+import { matchGoodsWork, type GoodsMembershipRow, type GoodsWorkFact, type GoodsWorkRow } from '@/lib/goods-pick/work-facts';
 import { getPersonWithConfigMerged } from '@/lib/persons';
 import { getPersonMeta } from '@/lib/person-meta';
 import { getAllStoredProductsOrThrow } from '@/lib/product-store';
 import { getAllVerdictsOrThrow } from '@/lib/judgment-store';
 import { knownUnavailableIds, pendingPriceReviewIds } from '@/lib/oshi-shopping/data';
 import type { PersonDisplayContext } from '@/lib/product-display-score';
+import type { ProductCategory } from '@/types/person';
 import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
 import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/discovery';
 import { GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
@@ -31,7 +32,7 @@ import { VideoJobError } from './job-store';
 import { loadGroupShownMembers } from './site-target';
 import { purchaseExcludedSummary, PURCHASE_STATUS_LABEL, type PurchaseCheck } from '@/lib/goods-pick/purchase';
 import { pickRakutenCampaign } from '@/lib/sale-video/rakuten-campaign';
-import { checkPurchasable, purchaseKeyOf, stockIndexOfItems, type StockIndex } from './purchase-check';
+import { checkPurchasable, ownerIndexOfItems, purchaseKeyOf, stockIndexOfItems, type OwnerIndex, type StockIndex } from './purchase-check';
 
 // 動画「推しグッズ5選」（A案）・「推しグッズ発見3選」（B案。mode='discovery'）の候補の読み込み（サーバー専用。DB は読み取りのみ。楽天APIは呼ばない）。
 // 購入できるかは、候補と同じ保存済みの商品データの販売状況（価格・在庫の定期更新が保存）で判定する（src/server/video-jobs/purchase-check.ts）。
@@ -45,12 +46,14 @@ async function personContext(name: string): Promise<PersonDisplayContext | null>
   return { name: person.name, groupName: person.group ?? '', aliases: (person.config.aliases ?? []).filter((a) => a.length >= 3), generation: meta?.generation ?? '' };
 }
 
-async function personCandidates(name: string, stock?: StockIndex) {
+async function personCandidates(name: string, stock?: StockIndex, owners?: OwnerIndex) {
   const ctx = await personContext(name);
   if (!ctx) return null;
   const [stored, verdicts] = await Promise.all([getAllStoredProductsOrThrow(ctx.name), getAllVerdictsOrThrow(ctx.name)]);
   // 販売状況の索引（同じ読み込みの商品データから。追加の読み込み・楽天APIなし）
   if (stock) for (const row of Object.values(stored)) stockIndexOfItems(row?.products ?? [], stock);
+  // 販売状況の再確認で使う、商品キー → 保存している人物・カテゴリ・商品（同じ読み込みから。owners を渡したときだけ）
+  if (owners) for (const [category, row] of Object.entries(stored)) ownerIndexOfItems(ctx.name, category as ProductCategory, row?.products ?? [], owners);
   const [priceReviewIds, unavailableIds] = await Promise.all([pendingPriceReviewIds(ctx.name), knownUnavailableIds(stored, verdicts)]);
   return goodsCandidatesOf({ storedData: stored, verdicts, ctx, priceReviewIds, unavailableIds });
 }
@@ -92,7 +95,7 @@ const keyOfCandidate = (c: GoodsPickCandidate) => purchaseKeyOf(c.url, c.id);
  * 映画・ドラマの映像作品の候補に、推しサーチの作品データ（公開中の出演作品）で確認できた出演・公開年を付ける（DB は読み取り1回。楽天APIなし）。
  * 結びつけ方は src/lib/goods-pick/work-facts.ts（作品名の完全一致だけ。推測しない）。読み込みに失敗したら付けない（台本は商品名の語で作る）
  */
-async function attachWorkFacts(list: Array<{ title: string; category: string; work?: GoodsWorkFact }>, people: string[], groupTarget: boolean): Promise<void> {
+async function attachWorkFacts(list: Array<{ title: string; category: string; work?: GoodsWorkFact }>, people: string[], groupTarget: string | null): Promise<void> {
   const videos = list.filter((c) => c.category === '映像作品（DVD・Blu-ray）');
   if (videos.length === 0 || people.length === 0) return;
   let rows: GoodsWorkRow[];
@@ -105,36 +108,54 @@ async function attachWorkFacts(list: Array<{ title: string; category: string; wo
     console.error('[goods-target] 作品データの読み込みに失敗（出演・公開年は付けない）:', String(e).slice(0, 200));
     return;
   }
+  // グループが対象のとき: メンバーの所属履歴（「{グループ}全員出演」を現在のグループの時期の作品だけにする。読めなければ「全員出演」と言わない）
+  let memberships: GoodsMembershipRow[] | null = null;
+  if (groupTarget) {
+    try {
+      memberships = await db
+        .select({ personName: personGroupMemberships.personName, groupName: personGroupMemberships.groupName, joinedAt: personGroupMemberships.joinedAt, leftAt: personGroupMemberships.leftAt })
+        .from(personGroupMemberships)
+        .where(inArray(personGroupMemberships.personName, people));
+    } catch (e) {
+      console.error('[goods-target] 所属履歴の読み込みに失敗（「全員出演」とは読まない）:', String(e).slice(0, 200));
+    }
+  }
   for (const c of videos) {
-    const w = matchGoodsWork(c.title, rows, people, groupTarget);
+    const w = matchGoodsWork(c.title, rows, people, !!groupTarget, groupTarget ? { targetGroup: groupTarget, memberships } : undefined);
     if (w) c.work = w;
   }
 }
 
-export async function loadGoodsCandidates(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick'): Promise<GoodsCandidatesLoaded | null> {
+export async function loadGoodsCandidates(
+  kind: 'person' | 'group',
+  name: string,
+  mode: GoodsMode = 'pick',
+  /** 販売状況の再確認（goods-stock-recheck.ts）用: 商品キー → 保存している人物・カテゴリ・商品を集める（任意） */
+  owners?: OwnerIndex,
+): Promise<(GoodsCandidatesLoaded & { people: string[]; stock: StockIndex }) | null> {
   let list: Awaited<ReturnType<typeof personCandidates>> = [];
   const stock: StockIndex = new Map();
   let people: string[] = [];
   if (kind === 'person') {
-    list = await personCandidates(name, stock);
+    list = await personCandidates(name, stock, owners);
     if (!list) return null;
     people = [name];
   } else {
     const g = await loadGroupShownMembers(name);
     if (!g) return null;
     const all = [];
-    for (const m of g.members) all.push(...((await personCandidates(m, stock)) ?? []));
+    for (const m of g.members) all.push(...((await personCandidates(m, stock, owners)) ?? []));
     list = all;
     people = g.members;
   }
-  await attachWorkFacts(list ?? [], people, kind === 'group');
+  await attachWorkFacts(list ?? [], people, kind === 'group' ? name : null);
   const rankedAll = rankGoodsCandidates(list ?? [], kind === 'group');
   // 購入可能かの確認: 保存済みの販売状況（価格・在庫の定期更新の結果）で、購入できると確認できた商品だけを選定の対象にする
   // （先に除く＝自動選定・候補の一覧・手動の選択が同じ商品の範囲になる。除いた商品の代わりは元の選定の関数が残りから選ぶ）
   const status = checkPurchasable(rankedAll.map(keyOfCandidate), stock);
   const ranked = rankedAll.filter((c) => status.get(keyOfCandidate(c))?.status === 'available');
   const excluded = [...status].flatMap(([key, r]) => (r.status === 'available' ? [] : [{ key, status: r.status }]));
-  const base = { ranked, rankedAll, status, excluded };
+  const base = { ranked, rankedAll, status, excluded, people, stock };
   if (mode === 'discovery') {
     // B案: 候補は B案の並び（見落としやすい種類・A案で選ばれない商品が先）。自動選定は3件
     const order = rankDiscoveryCandidates(ranked);
@@ -150,7 +171,18 @@ export async function loadGoodsCandidates(kind: 'person' | 'group', name: string
  * ジョブ作成・台本の生成: 対象（登録済みの人物・公開中のグループ）を確かめ、紹介する商品（手動の選択があればその順、無ければ自動選定）を決める。
  * 3件に満たなければ作らない（関係の無い商品で埋めない）。画像・価格は D案と同じ設定（利用許諾を確認できた画像だけ・価格は初期 OFF）
  */
-export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: string = 'site_goods_pick', nowMs = Date.now()): Promise<SiteTarget> {
+/** 台本の生成・ジョブ作成時の販売状況の自動再確認の上限（楽天APIの回数・作業時間） */
+export const AUTO_RECHECK_MAX_CALLS = 30;
+export const AUTO_RECHECK_BUDGET_MS = 60_000;
+
+export type StockRecheckNote = { attempted: number; fromCache: number; nowAvailable: number; failed: number; stoppedBy: string; available: number };
+
+export async function resolveGoodsPickTarget(
+  sel: SiteSelection,
+  templateId: string = 'site_goods_pick',
+  nowMs = Date.now(),
+  opts: { onStockRecheck?: (note: StockRecheckNote) => void } = {},
+): Promise<SiteTarget> {
   const name = sel.name;
   const discovery = isGoodsDiscoveryTemplateId(templateId);
   const superSale = isSuperSaleTemplateId(templateId);
@@ -167,8 +199,37 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
     if (!(await getPersonWithConfigMerged(name))) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
     target = { kind: 'person', name, pagePath: `/person/${encodeURIComponent(name)}` };
   }
-  const loaded = await loadGoodsCandidates(sel.kind, name, discovery ? 'discovery' : superSale ? 'supersale' : 'pick');
+  const mode: GoodsMode = discovery ? 'discovery' : superSale ? 'supersale' : 'pick';
+  let loaded = await loadGoodsCandidates(sel.kind, name, mode);
   if (!loaded) throw new VideoJobError(`登録されていない人物・グループです: ${name}`, 400);
+  // 販売状況の自動再確認（2026-12-18）: 購入できると確認できた商品が足りない（自動選定）、または選んだ商品の販売状況が未確認・期限切れ（手動の選択）の
+  // ときだけ、その商品を楽天APIで実際に確認し直してから選び直す（期限を延ばして「購入できる」とは扱わない。足りれば楽天APIは呼ばない）
+  let recheckNote = '';
+  {
+    const manualIds = sel.productIds ?? [];
+    const recheckKeys = manualIds.flatMap((id) => {
+      const c = loaded!.rankedAll.find((x) => x.id === id);
+      const st = c ? loaded!.status.get(keyOfCandidate(c))?.status : undefined;
+      return c && (st === 'stale' || st === 'unconfirmed') ? [keyOfCandidate(c)] : [];
+    });
+    const needAuto = manualIds.length === 0 && loaded.auto.length < range.min;
+    if (recheckKeys.length > 0 || needAuto) {
+      const { recheckGoodsStock } = await import('./goods-stock-recheck');
+      const r = await recheckGoodsStock(
+        { kind: sel.kind, name, scope: 'goods', mode },
+        recheckKeys.length > 0
+          ? { onlyKeys: new Set(recheckKeys), maxCalls: recheckKeys.length, budgetMs: AUTO_RECHECK_BUDGET_MS }
+          : { need: range.max, maxCalls: AUTO_RECHECK_MAX_CALLS, budgetMs: AUTO_RECHECK_BUDGET_MS },
+      );
+      if (r) {
+        opts.onStockRecheck?.({ attempted: r.attempted, fromCache: r.fromCache, nowAvailable: r.nowAvailable, failed: r.failed, stoppedBy: r.stoppedBy, available: r.after.stats.available });
+        const { RECHECK_STOP_LABEL } = await import('@/lib/goods-pick/stock-recheck');
+        recheckNote = `。販売状況を楽天で再確認: ${r.attempted}件を確認${r.fromCache ? `（ほかに確認済みの結果 ${r.fromCache}件を記録）` : ''}し、購入可能 ${r.nowAvailable}件${r.failed ? `・楽天APIのエラーで確認できず ${r.failed}件` : ''}（${RECHECK_STOP_LABEL[r.stoppedBy]}）`;
+        if (r.attempted > 0 || r.fromCache > 0) loaded = (await loadGoodsCandidates(sel.kind, name, mode))!;
+        if (!loaded) throw new VideoJobError(`登録されていない人物・グループです: ${name}`, 400);
+      }
+    }
+  }
   // 購入できると確認できた商品だけが候補（loadGoodsCandidates）。手動の選択に購入できない商品があれば、理由を付けて止める（差し替えない）
   let picks: GoodsPickCandidate[];
   if (sel.productIds && sel.productIds.length > 0) {
@@ -186,7 +247,7 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
   }
   const excludedNote = loaded.excluded.length ? `。購入可能か確認して除外: ${purchaseExcludedSummary(loaded.excluded)}` : '';
   if (picks.length < range.min) {
-    throw new VideoJobError(`${name}の推しサーチに掲載中で自動選定できる関連商品が${picks.length}件のため作れません（${range.min}件${range.min === range.max ? '' : '以上'}必要。関係の無い商品・公式性を確認できない商品で埋めません${excludedNote}）。`, 400);
+    throw new VideoJobError(`${name}の推しサーチに掲載中で自動選定できる関連商品が${picks.length}件のため作れません（${range.min}件${range.min === range.max ? '' : '以上'}必要。関係の無い商品・公式性を確認できない商品で埋めません${excludedNote}${recheckNote}）。`, 400);
   }
   const checkedAtOf = (c: GoodsPickCandidate) => loaded.status.get(keyOfCandidate(c))!.checkedAt;
   const useImages = LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified';
@@ -201,6 +262,7 @@ export async function resolveGoodsPickTarget(sel: SiteSelection, templateId: str
         ...(c.releaseDate ? { releaseDate: c.releaseDate } : {}),
         ...(c.edition ? { edition: c.edition } : {}),
         ...(c.relation ? { relation: c.relation } : {}),
+        ...(c.creditGroup ? { creditGroup: c.creditGroup } : {}),
         ...(c.feature ? { feature: c.feature } : {}),
         ...(c.work ? { work: c.work } : {}),
         ...(img ? { imageUrl: img, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS as 'display' | 'edit' } : {}),

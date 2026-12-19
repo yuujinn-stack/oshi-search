@@ -9,6 +9,14 @@
       "schedule": "0 4 * * *"
     },
     {
+      "path": "/api/cron/goods-stock-refresh",
+      "schedule": "20 9 * * *"
+    },
+    {
+      "path": "/api/cron/goods-stock-refresh",
+      "schedule": "20 21 * * *"
+    },
+    {
       "path": "/api/cron/vod-recheck",
       "schedule": "0 5 1,4,7,10,13,16,19,22,25,28 * *"
     },

@@ -3,6 +3,7 @@ import { maskSecrets } from '@/lib/mask-secrets';
 import { isSiteTemplateId } from '@/lib/video-site-reel';
 import { parseOshiSiteInput, TemplateInputError } from '@/lib/video-template-input';
 import { VideoJobError } from '@/server/video-jobs/job-store';
+import type { StockRecheckNote } from '@/server/video-jobs/goods-target';
 import {
   SITE_SHOPPING_OPTIONS,
   loadGroupShownMembers,
@@ -16,6 +17,8 @@ import {
 } from '@/server/video-jobs/site-target';
 
 export const dynamic = 'force-dynamic';
+// 台本の生成で商品の販売状況を自動で再確認する場合がある（楽天APIの呼び出しは最大30件・60秒まで。src/server/video-jobs/goods-target.ts）
+export const maxDuration = 120;
 
 /**
  * 動画「サイト誘導リール」: 管理画面の選択肢（読み取りのみ）。
@@ -88,7 +91,9 @@ export async function POST(req: NextRequest) {
   try {
     if (!isSiteTemplateId(body.templateId)) return NextResponse.json({ error: 'サイト誘導リールのテンプレートではありません' }, { status: 400 });
     const input = parseOshiSiteInput({ version: 1, siteSelection: body.siteSelection, lines: [{ id: '01-hook', text: '-', kana: '-' }, { id: '02-x', text: '-', kana: '-' }, { id: '03-cta', text: '-', kana: '-' }] });
-    return NextResponse.json({ target: await resolveSiteTarget(body.templateId, input.siteSelection) });
+    let stockRecheck: StockRecheckNote | null = null;
+    const target = await resolveSiteTarget(body.templateId, input.siteSelection, Date.now(), { onStockRecheck: (n) => (stockRecheck = n) });
+    return NextResponse.json({ target, stockRecheck });
   } catch (err) {
     if (err instanceof TemplateInputError || err instanceof VideoJobError) return NextResponse.json({ error: err.message }, { status: 400 });
     return NextResponse.json({ error: maskSecrets(String(err instanceof Error ? err.message : err)) }, { status: 500 });

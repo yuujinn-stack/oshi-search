@@ -151,6 +151,9 @@ describe('vercel.json：Instagram自動投稿のCronは毎時0分×24本（各1�
     expect(vercel.crons.filter((c) => c.path !== '/api/cron/instagram-publish')).toEqual([
       { path: '/api/cron/refresh', schedule: '0 3 * * *' },
       { path: '/api/cron/vod-refresh', schedule: '0 4 * * *' },
+      // 動画の商品の販売状況の定期の再確認（2026-12-18。1日2回）
+      { path: '/api/cron/goods-stock-refresh', schedule: '20 9 * * *' },
+      { path: '/api/cron/goods-stock-refresh', schedule: '20 21 * * *' },
       { path: '/api/cron/vod-recheck', schedule: '0 5 1,4,7,10,13,16,19,22,25,28 * *' },
     ]);
     expect(vercel.crons.length).toBeLessThanOrEqual(100);

@@ -73,6 +73,11 @@ export interface GoodsPickCandidate {
   feature: string | null;
   /** 関連の種類（人物ページと同じ並び順の判定、または掲載リストの公演で分かる場合だけ） */
   relation: GoodsRelation | null;
+  /**
+   * 「グループの作品」の根拠になったグループ名（商品データのアーティスト名・著者名、または掲載リストの公演のグループ）。
+   * 対象のグループと違えば以前の所属グループなどの作品（台本で対象のグループの作品として紹介しない）。無ければ無し
+   */
+  creditGroup?: string;
   /** 正規流通を確認できるか（楽天ブックスの商品か） */
   trust: GoodsTrust;
   /** 公式性（本人・グループが著者/アーティストか）。trust とは別 */
@@ -287,6 +292,7 @@ export function goodsCandidatesOf(input: GoodsSelectInput): Ranked[] {
       edition: live ? `${live.format} ${live.edition}${live.spec ? `（${live.spec}）` : ''}` : null,
       feature: live ? null : goodsFeatureOf(p.title),
       relation,
+      ...(byGroup && ctx.groupName ? { creditGroup: ctx.groupName } : {}),
       trust,
       official: goodsOfficialOf(p, category, ctx),
       price: Number(p.price) || 0,
@@ -361,8 +367,12 @@ export function rankGoodsCandidates(list: readonly Ranked[], groupTarget: boolea
   const tierRank = (t: number) => (groupTarget ? (t === 2 ? 0 : t === 0 ? 1 : t === 1 ? 2 : 3) : t);
   const items = [...rep.values()].map(({ best, n, strongest }) => {
     // 関連の強さは、まとめた商品のうち一番強いもの（例: グループの作品として取れた盤があればグループの作品）
-    const relation = strengthOf(strongest, groupTarget) === 'strong' && strengthOf(best, groupTarget) !== 'strong' ? strongest.relation : best.relation;
-    const c = { ...best, relation };
+    const fromStrongest = strengthOf(strongest, groupTarget) === 'strong' && strengthOf(best, groupTarget) !== 'strong';
+    const relation = fromStrongest ? strongest.relation : best.relation;
+    const creditGroup = fromStrongest ? strongest.creditGroup : best.creditGroup;
+    const { creditGroup: _cg, ...bestRest } = best;
+    void _cg;
+    const c = { ...bestRest, relation, ...(creditGroup ? { creditGroup } : {}) };
     return { c, strength: strengthOf(c, groupTarget), n };
   });
   items.sort(

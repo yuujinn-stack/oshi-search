@@ -421,6 +421,8 @@ export interface GoodsPickItem {
   edition?: string;
   /** 関連の種類（人物ページと同じ並び順の判定で分かる場合だけ） */
   relation?: '本人名入り' | '期別の作品' | 'グループの作品';
+  /** 「グループの作品」の根拠のグループ名（商品データのアーティスト名など）。対象のグループと違えば以前の所属グループなどの作品（台本の読み上げで使う。Worker は使わない） */
+  creditGroup?: string;
   /** 商品名に明示された特徴（初回盤A・DVD4枚組・フォトブック付き 等。確認できた場合だけ。推測しない） */
   feature?: string;
   /** グループが対象のときのメンバー個人の商品の、そのメンバー（推しグッズ発見3選の読み上げで使う。Worker は使わない） */
@@ -910,7 +912,9 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
   const goodsExtrasOf = (p: GoodsPickItem): GoodsNarrationExtras => {
     let cast: GoodsNarrationExtras['cast'] = null;
     const w = p.work;
-    if (w && w.cast.length > 0) {
+    // 対象のグループと違うグループ（以前の所属グループ等）の作品は、対象のグループ名を付けた出演の言葉にしない
+    const otherGroupWork = target.kind === 'group' && !!p.creditGroup && p.creditGroup !== name;
+    if (w && w.cast.length > 0 && !otherGroupWork) {
       if (target.kind === 'person') cast = w.cast.includes(name) ? { text: `${name}出演`, kana: `${k(name)}しゅつえん` } : null;
       else if (w.castAll) cast = { text: `${name}全員出演`, kana: `${k(name)}ぜんいんしゅつえん` };
       else if (w.cast.length >= 2) cast = { text: `${name}の${w.cast.length}人が出演`, kana: `${k(name)}の${ninKana(w.cast.length)}がしゅつえん` };
@@ -922,6 +926,16 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     const rn = goodsReadableName(p.title, p.category);
     const rk = rn ? siteReadingOf(rn, readings) : null;
     return { cast, named: rn && rk ? { text: rn, kana: rk } : null };
+  };
+  // 紹介文に添える名前（読みつき）。以前の所属グループ等の名前は、読みを確認できるときだけ添える（読めなければ名前を付けない文にする）
+  const goodsWhoOf = (p: GoodsPickItem): { text: string; kana: string } | null => {
+    const whoName = goodsDiscoveryWhoOf(p, target);
+    if (!whoName) return null;
+    if (target.kind === 'group' && whoName === p.creditGroup && whoName !== name) {
+      const r = siteReadingOf(whoName, readings);
+      return r ? { text: whoName, kana: r } : null;
+    }
+    return { text: whoName, kana: k(whoName) };
   };
   const hook = (text: string, kana: string, sub?: string, title?: string, note?: string) => drafts.push({ key: 'hook', text, kana, title: title ?? text.replace(/、/, '、\n'), sub, ...(note ? { note } : {}) });
   const sale = target.sale ? saleVideoConfigOf(target.sale.id) : null;
@@ -1163,8 +1177,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         const last = n > 1 && no === n;
         // 順番は画面の「01/05」で見せ、読み上げは商品の紹介に使う（5件を24秒に収めるため。最後だけ「最後は、」）
         const head = last ? { text: '最後は、', kana: 'さいごは、' } : { text: '', kana: '' };
-        const whoName = goodsDiscoveryWhoOf(p, target);
-        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p));
+        const options = goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p));
         const idx = Math.max(0, options.findIndex((o) => !usedTexts.has(o.text)));
         usedTexts.add(options[idx].text);
         goodsChoices.push({ di: drafts.length, head, options, idx });
@@ -1196,8 +1209,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       // 「激レア」「入手困難」など確認できないことは言わない。同じ文は続けない
       const usedTexts = new Set<string>();
       picks.forEach((p, i) => {
-        const whoName = goodsDiscoveryWhoOf(p, target);
-        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p))
+        const options = goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p))
           .filter((o) => !usedTexts.has(o.text))
           .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
         const sec = (o: { kana: string }) => estimateSiteSeconds(o.kana);
@@ -1237,8 +1249,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       const usedTexts = new Set<string>();
       const productSteps = steps.slice(2);
       picks.forEach((p, i) => {
-        const whoName = goodsDiscoveryWhoOf(p, target);
-        const options = goodsNarrationOptions(p, whoName ? { text: whoName, kana: k(whoName) } : null, goodsExtrasOf(p))
+        const options = goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p))
           .filter((o) => !usedTexts.has(o.text))
           .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
         // 商品1つ約3秒に収まる文から、情報の多い文を選ぶ（公式で確認した特徴＝level 3 は約3秒まで使う）
@@ -1404,9 +1415,10 @@ export const GOODS_PICK_TIMING = { hookMin: 3.2, hookMax: 5.0, stepMin: 2.8, cta
  */
 export const GOODS_DISCOVERY_SPEECH = { min: 2.45, max: 2.95 } as const;
 /** 推しグッズ発見3選の読み上げで補う名前（確認できる関連だけ。無ければ null） */
-export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member'>, target: Pick<SiteTarget, 'kind' | 'name'>): string | null {
+export function goodsDiscoveryWhoOf(p: Pick<GoodsPickItem, 'relation' | 'member' | 'creditGroup'>, target: Pick<SiteTarget, 'kind' | 'name'>): string | null {
   if (p.member) return p.member;
-  if (p.relation === 'グループの作品' && target.kind === 'group') return target.name;
+  // グループの作品: 根拠のグループが対象と違う（以前の所属グループ等）ときは、そのグループ名で紹介する（対象のグループの作品と言わない）
+  if (p.relation === 'グループの作品' && target.kind === 'group') return p.creditGroup && p.creditGroup !== target.name ? p.creditGroup : target.name;
   if (p.relation === '本人名入り' && target.kind === 'person') return target.name;
   return null;
 }

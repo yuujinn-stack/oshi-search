@@ -114,3 +114,20 @@ WHERE e ? 'stockStatus' GROUP BY 1;
 | 保護トリガーを元に戻す | **先に** `PRICE_REFRESH_STOCK_FIELDS` を外してから、`PRICE_REFRESH_STOCK_GUARD_CONFIRM=UNDO npx dotenv -e .env.local -- npx tsx scripts/price-refresh/stock-guard.ts undo` | 関数を販売状況を許可する前の内容に戻す（2026-11-27 に本番の定義を確認したものと同じ） |
 | 記録した販売状況を消す（通常は不要） | オーナーの接続で `UPDATE products SET items = (SELECT jsonb_agg(e - 'stockStatus' - 'stockCheckedAt' ORDER BY i) FROM jsonb_array_elements(items) WITH ORDINALITY AS t(e, i)) WHERE items::text LIKE '%stockStatus%';`（実行前に `backup.ts export`） | サイトの表示は変わらない |
 | コード | このブランチのコミットを revert | 価格更新は従来の動き（価格だけ）に戻る |
+
+## 6. 動画の商品の販売状況の再確認（2026-12-18 追加。Task 238）
+
+定期更新は全員を順番に回るため1巡に約25日かかり、7日の確認期限に間に合わない人物が多い。そこで動画の対象だけを Vercel 上で確認し直す。
+確認の処理は (B) コード指定と同じ `lookupPricesByCode`（`withStock: true`。Vercel では `PRICE_REFRESH_STOCK_FIELDS` を設定しなくてよい）。サイトの DB 接続（オーナー）で書くため保護トリガーの変更は不要。
+定期更新と同じ共有キャッシュ（Redis `price-lookup:*`・3日）を読み書きするため、定期更新・ほかの人物/グループで3日以内に確認した同じ商品は楽天APIを呼ばない（確認日時はそのまま記録）。
+
+| 経路 | いつ | 楽天APIの上限 |
+|---|---|---|
+| 自動（台本の生成・ジョブ作成） | 自動選定が必要件数に満たないとき／手動で選んだ商品が未確認・期限切れのときだけ | 1回最大30件・60秒 |
+| 自動（CapCut 音声付きの最終確認） | 確定した商品のうち未確認・期限切れのものだけ | 紹介する商品の数まで |
+| 手動（/admin/video-maker「商品の販売状況を再確認」） | ボタン | 1回の呼び出し10件・続きがあれば画面が繰り返す（最大20回） |
+| 定期（`/api/cron/goods-stock-refresh`） | 1日2回（JST 6:20・18:20） | 1回最大60件（1対象20件） |
+
+- 必要件数（テンプレートの自動選定で選べる数）に達したら止める。対象ごとに Redis のロック（`goods-stock-recheck:lock:*`）。
+- 定期の対象は、動画生成の画面で再確認した対象（Redis `goods-stock-recheck:watch`、30日で外れる）。最後の定期確認の日時は `goods-stock-recheck:cron-last`。
+- 止める: `vercel.json` から `goods-stock-refresh` の2行を外す（自動・手動の再確認はコードの revert で止める）。

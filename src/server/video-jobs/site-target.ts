@@ -29,6 +29,7 @@ import {
   type LiveHistoryPick,
   LIVE_HISTORY_HIDE_PRICE,
   LIVE_HISTORY_LAYOUT,
+  LIVE_HISTORY_MAX_PICKS,
   LIVE_HISTORY_PR_LABEL,
   LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS,
   LIVE_HISTORY_SCREEN_IMAGE_RIGHTS,
@@ -55,7 +56,7 @@ import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-temp
 import { isVideoTargetName } from './sonkamo-target';
 import { VideoJobError } from './job-store';
 import { liveIntroducible, purchaseExcludedSummary } from '@/lib/goods-pick/purchase';
-import { checkPurchasable, loadStockIndex, purchaseKeyOf, recheckSiteTargetPurchase, type StockIndex } from './purchase-check';
+import { booksKeyOf, checkPurchasable, loadStockIndex, purchaseKeyOf, recheckSiteTargetPurchase, type StockIndex } from './purchase-check';
 
 /** 過去のライブ映像の商品データのカテゴリ（src/lib/live-archive/data.ts と同じ） */
 const LIVE_CATEGORY = 'Blu-ray・DVD' as const;
@@ -136,7 +137,7 @@ export async function loadSiteProviderPersons(slug: string): Promise<Array<{ nam
 
 // ─── 期間限定セールのリール（A・B: 過去のライブ映像のコーナー / C: お買い物診断の予算はセールの設定の値） ───
 
-type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[]; memberNames: string[] };
+export type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[]; memberNames: string[] };
 
 /** グループの過去のライブ映像の公演（グループページ・一覧ページと同じメンバーの商品データ。発売日の古い順）。対象外・掲載0件は null */
 async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<LiveCorner | null> {
@@ -158,7 +159,8 @@ async function loadGroupLiveArchive(groupName: string, nowMs: number): Promise<{
  * 人物・グループのページに出る過去のライブ映像のコーナー（#live-archive）の公演。
  * 人物は人物ページと同じ判定（現在の所属グループのうち特集の対象で、掲載がある最初のグループ）。無ければ null
  */
-async function loadLiveCorner(kind: 'person' | 'group', name: string, nowMs: number): Promise<LiveCorner | null> {
+/** 人物・グループの過去のライブ映像のコーナー（販売状況の再確認 goods-stock-recheck.ts でも使う） */
+export async function loadLiveCorner(kind: 'person' | 'group', name: string, nowMs: number): Promise<LiveCorner | null> {
   if (kind === 'group') return loadGroupLiveEntries(name, nowMs);
   const [persons, records, personMetas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllPersonMetas()]);
   const person = persons.find((p) => p.name === name);
@@ -205,15 +207,21 @@ export function loadSaleVideoStatus(nowMs = Date.now()) {
 export const SITE_SHOPPING_OPTIONS = { uses: USE_OPTIONS.map((u) => ({ value: u.value, label: u.label })), budgets: BUDGET_OPTIONS.map((b) => ({ value: b.value, label: b.label })) };
 
 /** 管理画面で選んだ対象をDBで確かめ、撮影するページの正式なパスを付ける。足りない・合わないときは理由つきで拒否する */
-export async function resolveSiteTarget(templateId: SiteTemplateId, sel: SiteSelection, nowMs = Date.now()): Promise<SiteTarget> {
+export async function resolveSiteTarget(
+  templateId: SiteTemplateId,
+  sel: SiteSelection,
+  nowMs = Date.now(),
+  /** 販売状況を自動で再確認したときに呼ぶ（管理画面の表示用。推しグッズ5選・発見3選・楽天スーパーSALE・ライブDVD・Blu-ray紹介） */
+  opts: { onStockRecheck?: (note: import('./goods-target').StockRecheckNote) => void } = {},
+): Promise<SiteTarget> {
   const spec = SITE_TEMPLATE_SPECS[templateId];
   const name = sel.name;
   if (!name || !isVideoTargetName(name)) throw new VideoJobError(`動画生成で扱えない名前です（/ や \\ を含む名前は未対応）: ${name}`, 400);
   if (spec.target === 'person' && sel.kind !== 'person') throw new VideoJobError('このテンプレートは人物を選んでください。', 400);
   if (isSaleSiteTemplateId(templateId)) return resolveSaleSiteTarget(templateId, sel, nowMs);
-  if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs);
+  if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs, opts);
   // 推しグッズ5選（A案）: 商品の候補・選定は goods-target.ts（循環の読み込みを避けるため使うときに読む）
-  if (isGoodsTemplateId(templateId)) return (await import('./goods-target')).resolveGoodsPickTarget(sel, templateId, nowMs);
+  if (isGoodsTemplateId(templateId)) return (await import('./goods-target')).resolveGoodsPickTarget(sel, templateId, nowMs, opts);
   if (spec.target === 'group' && sel.kind !== 'group') throw new VideoJobError('このテンプレートはグループを選んでください。', 400);
   const names = await publicPersonNames();
   const needPerson = (n: string) => {
@@ -333,7 +341,7 @@ async function resolveSaleSiteTarget(templateId: SiteTemplateId, sel: SiteSelect
  * 常設の歴代ライブ映像紹介（D案）: site_bf_live と同じ対象の確認（過去のライブ映像のコーナーがある人物・グループ）。セール期間の制限なし。
  * 紹介する公演は推しサーチに掲載中の公演（一覧ページと同じ）から、発売日の古い順・重複なしで最大4公演
  */
-async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Promise<SiteTarget> {
+async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts: { onStockRecheck?: (note: import('./goods-target').StockRecheckNote) => void } = {}): Promise<SiteTarget> {
   const name = sel.name;
   let target: SiteTarget;
   if (sel.kind === 'group') {
@@ -344,7 +352,18 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number): Prom
     if (!(await publicPersonNames()).has(name)) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
     target = { kind: 'person', name, pagePath: personPath(name) };
   }
-  const corner = await loadLiveCorner(target.kind, name, nowMs);
+  let corner = await loadLiveCorner(target.kind, name, nowMs);
+  // 販売状況の自動再確認（2026-12-18）: 販売形態すべてが購入できると確認できた公演が紹介の上限（4公演・掲載が少なければその数）に満たなければ、
+  // 未確認・期限切れの販売形態を楽天APIで確認し直す（購入できると確認できた公演を優先する既存の選び方のため。未確認の公演も従来どおり紹介する）
+  if (corner) {
+    const { recheckGoodsStock } = await import('./goods-stock-recheck');
+    const { AUTO_RECHECK_BUDGET_MS, AUTO_RECHECK_MAX_CALLS } = await import('./goods-target');
+    const r = await recheckGoodsStock({ kind: target.kind, name, scope: 'live' }, { need: Math.min(LIVE_HISTORY_MAX_PICKS, corner.entries.length), maxCalls: AUTO_RECHECK_MAX_CALLS, budgetMs: AUTO_RECHECK_BUDGET_MS });
+    if (r && (r.attempted > 0 || r.fromCache > 0)) {
+      opts.onStockRecheck?.({ attempted: r.attempted, fromCache: r.fromCache, nowAvailable: r.nowAvailable, failed: r.failed, stoppedBy: r.stoppedBy, available: r.after.stats.available });
+      corner = await loadLiveCorner(target.kind, name, nowMs);
+    }
+  }
   // 商品のまとまり＝一覧ページの公演（掲載リスト×商品データ。商品番号で結び付いた盤だけ）。価格は表示する設定のときだけ入れる
   const toPick = (e: LiveArchiveEntry, items: LiveArchiveEntry['items']): LiveHistoryPick => ({
     id: e.id,
@@ -494,6 +513,28 @@ export async function resolveSiteJobInput(templateId: string, personName: string
 }
 
 /**
+ * 台本の確定後の最終確認の前に、紹介する商品（確定した商品だけ）のうち販売状況が未確認・期限切れのものを楽天APIで確認し直す。
+ * 在庫なし等と確認できた商品は確認し直さない（最終確認で理由を付けて止まる）。対象が見つからない・確認できない場合は何もしない（最終確認がそのまま判定する）
+ */
+export async function recheckSiteTargetPicks(templateId: string, target: SiteTarget): Promise<void> {
+  const live = isLiveHistoryTemplateId(templateId);
+  const goods = target.goodsDiscovery ?? target.goodsPick;
+  const keys = live
+    ? (target.liveHistory?.picks ?? []).flatMap((p) => p.items.flatMap((i) => (i.productNumber ? [booksKeyOf(i.productNumber)] : [])))
+    : (goods?.picks ?? []).map((p) => purchaseKeyOf(p.url, p.id));
+  if (keys.length === 0) return;
+  try {
+    const { recheckGoodsStock } = await import('./goods-stock-recheck');
+    await recheckGoodsStock(
+      { kind: target.kind === 'group' ? 'group' : 'person', name: target.name, scope: live ? 'live' : 'goods' },
+      { onlyKeys: new Set(keys), maxCalls: keys.length, budgetMs: 45_000, remember: false },
+    );
+  } catch (e) {
+    console.error('[site-target] 紹介する商品の販売状況の再確認に失敗（最終確認は保存済みの販売状況で行う）:', String(e).slice(0, 200));
+  }
+}
+
+/**
  * 最終確認用の販売状況の索引（選定と同じ範囲の人物の商品データを DB から読み直す。楽天APIは呼ばない）。
  * ライブDVD・Blu-ray紹介: 過去のライブ映像特集のグループのメンバーの「Blu-ray・DVD」。推しグッズ: 人物、またはグループページに表示されるメンバー
  */
@@ -553,6 +594,8 @@ export async function applySiteAudioSource(templateId: string, personName: strin
     if (!sourceInput.productManifest) throw new VideoJobError('元の動画のジョブに紹介する商品の確定情報がありません（台本を生成し直して作り直してください）。', 400);
     const diff = diffSiteProductManifest(sourceInput.productManifest, manifest);
     if (diff) throw new VideoJobError(`元の動画のジョブの商品と確定情報が合いません（${diff}）。作り直してください。`, 400);
+    // 紹介する商品のうち販売状況が未確認・期限切れのものだけ、楽天APIで確認し直してから最終確認する（2026-12-18。差し替えはしない）
+    await recheckSiteTargetPicks(templateId, siteTarget);
     siteTarget = recheckSiteTargetPurchase(templateId, siteTarget, await loadSiteTargetStock(templateId, siteTarget));
   }
   return {
