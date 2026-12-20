@@ -11,7 +11,7 @@
 | Neon `products.items[]` | `price`・`priceFetchedAt`（判定が **related** で、楽天の同一性キーが一致した商品だけ。前回の価格から **30%以上** 変わる取得価格は反映せず確認対象〔管理画面「価格更新」の「価格の確認待ち」・ログの `priceReview`〕。unrelated・判定なしの商品は変えない） | 商品の件数・並び・`id`・`title`・`itemUrl`・`affiliateUrl`・`imageUrl`・`category`・`reviewCount`・`reviewAverage`（人物ページの自動の並び順に使うため変えない）・その他すべての項目 |
 | Neon `products.fetched_at` | カテゴリ検索で価格を更新したカテゴリ行だけ（カテゴリを再検索した日時） | 行の追加・削除はしない（UPDATE のみ） |
 | Neon その他のテーブル | なし（`verdicts`・`persons`・`batch_lock` は読み取りのみ） | 判定（related / unrelated / 手動判定）・掲載状態 |
-| Redis | `price-refresh:state`（進み具合）・`price-refresh:runner-lock`・`price-refresh:halt`（自動停止の印）・`price-lookup:<code>`（取得結果、3日）・`rakuten-api:lease` / `rakuten-api:cooldown`（共通の呼び出し制御） | 既存のキー（閲覧数・人気商品・ジョブ等） |
+| Redis | `price-refresh:state`（進み具合）・`price-refresh:runner-lock`・`price-refresh:halt`（自動停止の印）・`price-lookup:<code>`（取得結果、3日）・`rakuten-api:lease` / `rakuten-api:cooldown`（共通の呼び出し制御）・`price-refresh:by-product:last-run` / `price-refresh:by-product:coverage` / `price-refresh:run-history`（商品単位モードの要約・確認状況・実行の履歴60件。表示用、Task 239） | 既存のキー（閲覧数・人気商品・ジョブ等） |
 
 ## 1. 最小権限の DB ユーザー（Neon）— 列単位の権限＋トリガー
 
@@ -241,3 +241,40 @@ COMMIT;
 - 楽天APIはすべての経路で共通の使用権（`src/lib/rakuten-api-gate.ts`、1.1秒間隔）を使う。価格更新のコード指定は10件ごとに使用権を返し、2秒空けて取り直す（1人分で使用権を持ち続けない）。カテゴリ検索は1カテゴリ（最大12回）ごと。
 - 推し活お買い物診断の一般商品は Redis のキャッシュ（取得できた商品は24時間で取り直し、取り直せなければ最長7日前までの取得結果を取得日時つきで表示）。価格更新の実行中に使用権を取れなくても、一般商品欄は空にならない。
 - 新商品の取得（/api/cron/refresh、UTC 3時）・管理画面は使用権を最大60秒待つ。定期実行の時刻は UTC 3時台を避けている。
+
+## 10. 商品単位モード（Task 239・2026-12-20）
+
+同じ楽天の商品が多くの人物に保存されている（2026-12-20 時点：コード指定できる公開中の商品 38,731 行＝8,967 種類。最多は1商品85人）。
+商品単位モードでは、商品コード（楽天ブックスの商品番号・楽天市場の店舗コード:商品ID）ごとに楽天APIを1回だけ呼び、
+同じ商品コードを保存しているすべての人物の商品データに反映する（`src/lib/price-refresh-by-product.ts`）。
+
+### 1回の実行の流れ（PRICE_REFRESH_MODE=by-product）
+1. 商品単位の確認：公開中（related）の商品を商品コードでまとめ、確認が必要な商品を優先順に、楽天API `PRICE_REFRESH_PRODUCT_MAX_API_CALLS`（既定 300）回まで確認する。
+   - 優先順：動画で使う人物の商品（未確認・期限切れ → 期限の2日前）→ 人物ページの上位（商品名に人物名を含む）→ 30日以上確認していない商品 → 未確認 → 人物ページの上位（期限の2日前）→ 期限切れ（7日）→ 購入できないと確認済み（30日ごと）
+   - 「動画で使う人物」＝動画の販売状況の再確認の「よく使う対象」（Redis `goods-stock-recheck:watch`、直近30日。読み取りだけ）のメンバー＋ `PRICE_REFRESH_PRIORITY_PERSONS`
+   - 直近1日以内に確認済みの人物の行には反映しない（保存の回数を減らす）
+   - 共有キャッシュ（`price-lookup:*`・3日）にある商品は楽天APIを呼ばない
+   - 100商品ごとに、保存の直前・直後で保存した人物の「価格以外」の指紋を比べ、変わっていたら自動停止（人物単位と同じ印）
+2. カテゴリ検索（人物単位）：残りの楽天APIの回数（1回の上限 400 − 商品単位で使った回数）と時間で、コード指定できない公開中の商品のあるカテゴリだけ検索する（コード指定はしない）。
+   対象は約300人・約600カテゴリ（楽天市場の商品コードが保存されていない商品など 8,548 行）。
+
+楽天APIの1回の上限（400）・1日の回数（4回）・429/エラーの扱い・実行ロック・自動停止・確認待ち（30%以上の変動）は従来と同じ。
+
+### 切り替え（ユーザーの確認を得てから）
+1. dry-run（読み取りだけ）：Actions → price-refresh → Run workflow、mode=dry-run。リポジトリ変数 `PRICE_REFRESH_MODE` が未設定なら、ローカルで
+   `PRICE_REFRESH_DRY_RUN=1 PRICE_REFRESH_MODE=by-product npx dotenv -e .env.local -- npx tsx scripts/price-refresh/run.ts`
+   （確認状況・次の実行で確認する商品の数と理由・反映先の行数・カテゴリ検索の対象人数を表示）
+2. 商品コードの手動テスト：mode=manual-test、product_codes に `book:…` を1〜5件（persons は空）。その商品を保存しているすべての人物の行だけが変わる（カテゴリ検索はしない）。
+   変数 `PRICE_REFRESH_MODE` が未設定でも、product_codes を指定すれば商品単位で動く
+3. 定期実行の切り替え：リポジトリ変数 `PRICE_REFRESH_MODE=by-product` を追加。次の定期実行から商品単位モード
+4. 確認：/admin/price-refresh の「商品単位の確認」（確認率・未確認・期限切れ・日ごとの楽天APIの回数・定期更新の結果）
+
+### 戻す
+リポジトリ変数 `PRICE_REFRESH_MODE` を削除する（次の実行から従来の人物単位。データの戻しは不要＝変更するのは価格・販売状況の4項目だけ）。
+緊急停止は従来どおり `PRICE_REFRESH_ENABLED` を true 以外に。
+
+### 費用の目安
+- 楽天API：増えない（1回 400・1日 1,600 の上限は同じ。商品単位で重複を除く分、同じ回数で確認できる商品が増える）
+- Neon：1回の実行で索引の読み取り約13MB（Launch の転送 500GB/月の範囲内。約1.6GB/月）、指紋の計算（100商品ごとに2回）、商品データの行の保存は1回あたり最大約400行（1行の items は平均約8KB）
+- Upstash：1回あたり数十コマンド増（共有キャッシュの MGET・SET、実行の履歴 2コマンド、要約 2コマンド）
+- GitHub Actions：作業時間の上限（20分）は同じ

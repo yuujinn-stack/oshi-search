@@ -44,3 +44,25 @@ export function resolveRunLimits(env: Env): RunLimits {
     limited,
   };
 }
+
+// ── 商品単位モード（src/lib/price-refresh-by-product.ts）──────────────────────
+//   PRICE_REFRESH_MODE=by-product          … 商品単位の確認＋カテゴリ検索（コード指定できない商品のあるカテゴリだけ）。それ以外は従来の人物単位
+//   PRICE_REFRESH_PRODUCT_MAX_API_CALLS    … 1回の楽天APIの上限のうち、商品単位の確認に使う上限（既定 300。1回の上限を超えない。残りはカテゴリ検索）
+//   PRICE_REFRESH_PRODUCT_CODES="book:…"   … 手動テスト：この商品コードだけ確認して、保存しているすべての人物に反映する（最大5件。カテゴリ検索はしない）
+export const DEFAULT_PRODUCT_MAX_API_CALLS = 300;
+export const MAX_TEST_PRODUCT_CODES = 5;
+
+export interface ByProductLimits {
+  byProduct: boolean;
+  productMaxApiCalls: number;
+  productCodes: string[];
+}
+
+export function resolveByProductLimits(env: Env, maxApiCalls: number): ByProductLimits {
+  const productCodes = [...new Set((env.PRICE_REFRESH_PRODUCT_CODES ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  return {
+    byProduct: (env.PRICE_REFRESH_MODE ?? '').trim() === 'by-product',
+    productMaxApiCalls: Math.min(intEnv(env, 'PRICE_REFRESH_PRODUCT_MAX_API_CALLS', DEFAULT_PRODUCT_MAX_API_CALLS, 0, HARD_MAX_API_CALLS), maxApiCalls),
+    productCodes,
+  };
+}

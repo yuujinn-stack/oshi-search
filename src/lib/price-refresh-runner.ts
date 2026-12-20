@@ -323,6 +323,12 @@ export interface RunOptions {
   onlyPersons?: readonly string[];
   /** コード指定の取得結果の共有キャッシュ（省略時は Redis） */
   lookupCache?: LookupCache | null;
+  /**
+   * 商品単位モード（src/lib/price-refresh-by-product.ts）の後に動かす、カテゴリ検索だけの実行。
+   * コード指定できる商品は商品単位で確認するため、(B) コード指定はしない。カテゴリ検索は、コード指定できない公開中の商品
+   * （楽天市場の商品コードを保存していない商品など）があるカテゴリ・人物だけ行う（それ以外の人物・カテゴリは楽天APIを呼ばない）
+   */
+  searchOnly?: boolean;
   /** テスト用 */
   persons?: PersonWithConfig[];
   relatedIdsOf?: (personName: string) => Promise<Set<string>>;
@@ -346,6 +352,39 @@ export async function categorySummaryFromDb(personName: string): Promise<Categor
     FROM products p WHERE p.person_name = ${personName}`) as { category: ProductCategory; items: number; eligible: number }[];
   countDbRead(0, rows);
   return Object.fromEntries(rows.map((r) => [r.category, { items: r.items, eligible: r.eligible }])) as CategorySummary;
+}
+
+/**
+ * コード指定できないかもしれない公開中の商品の条件（lookupItemsFromDb の「広めに絞る」条件の否定）。
+ * この条件の商品はカテゴリ検索でしか価格・販売状況を更新できない
+ */
+const SEARCH_ONLY_SQL = `NOT (coalesce(t.e->>'itemUrl', '') ILIKE '%books.rakuten.co.jp%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%books.rakuten.co.jp%'
+  OR coalesce(t.e->>'itemUrl', '') ILIKE '%item.rakuten.co.jp%book%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%item.rakuten.co.jp%book%'
+  OR lower(coalesce(t.e->>'itemCode', '')) ~ '^[a-z0-9][a-z0-9_-]*:[0-9]+$')`;
+
+/**
+ * カテゴリ検索だけの実行（searchOnly）用のカテゴリの要約。eligible は「判定が related で、コード指定できない商品」の数
+ * （0 のカテゴリは楽天を検索しない）。商品の中身は読まない
+ */
+export async function searchOnlyCategorySummaryFromDb(personName: string): Promise<CategorySummary> {
+  const rows = (await neonSql.query(`
+    SELECT p.category, jsonb_array_length(p.items)::int AS items,
+      (SELECT count(*)::int FROM jsonb_array_elements(p.items) t(e)
+        JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'
+        WHERE ${SEARCH_ONLY_SQL}) AS eligible
+    FROM products p WHERE p.person_name = $1`, [personName])) as { category: ProductCategory; items: number; eligible: number }[];
+  countDbRead(0, rows);
+  return Object.fromEntries(rows.map((r) => [r.category, { items: r.items, eligible: r.eligible }])) as CategorySummary;
+}
+
+/** コード指定できない公開中の商品がある人物（カテゴリ検索だけの実行の対象） */
+export async function listPersonsWithSearchOnlyItems(): Promise<string[]> {
+  const rows = (await neonSql.query(`
+    SELECT DISTINCT p.person_name FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.items) t(e)
+    JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'
+    WHERE ${SEARCH_ONLY_SQL}`)) as { person_name: string }[];
+  countDbRead(0, rows);
+  return rows.map((r) => r.person_name);
 }
 
 // コード指定の候補の並び（従来の selectLookupCandidates と同じ：取得日時の古い順〔不明は最初〕→ カテゴリの順 → 保存の順）
@@ -508,7 +547,7 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
 
   try {
     const persons = opts.persons ?? (await getAllPersonsMerged());
-    const withProducts = new Set(opts.persons ? persons.map((p) => p.name) : await listPersonsWithProducts());
+    const withProducts = new Set(opts.persons ? persons.map((p) => p.name) : opts.searchOnly ? await listPersonsWithSearchOnlyItems() : await listPersonsWithProducts());
     const byName = new Map(persons.filter((p) => withProducts.has(p.name)).map((p) => [p.name, p]));
     const states = await store.getAll();
     const minInterval = opts.minIntervalMs ?? DAY_MS;
@@ -518,7 +557,7 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
     const lookupCache = opts.lookupCache === undefined ? createRedisLookupCache(lookupFreshMs) : opts.lookupCache;
     const relatedIdsOf = opts.relatedIdsOf ?? relatedIdsFromDb;
     const fingerprintOf = opts.fingerprintOf ?? fingerprintFromDb;
-    const categorySummaryOf = opts.categorySummaryOf ?? categorySummaryFromDb;
+    const categorySummaryOf = opts.categorySummaryOf ?? (opts.searchOnly ? searchOnlyCategorySummaryFromDb : categorySummaryFromDb);
     const lookupItemsOf = opts.lookupItemsOf ?? lookupItemsFromDb;
     // 1回の実行の上限（楽天APIの回数・カテゴリ数）。超えそうなら次の作業を始めず、続きは次回（進み具合は保存済み）
     const callsUsed = () => rakutenApiCallCount() - run.calls;
@@ -619,16 +658,17 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
       // (B) コード指定（取得日時が不明・古い公開中の商品。カテゴリ検索を最後まで終えた人物だけ）
       let lookup: LookupResult | undefined;
       let lookupTruncated = false;
-      if (finishedCategories && !limitStop && !rateLimited && !errorStopped && now() < deadline && (opts.lookupPerPerson ?? 0) > 0) {
+      const lookupPerPerson = opts.searchOnly ? 0 : opts.lookupPerPerson ?? 0;
+      if (finishedCategories && !limitStop && !rateLimited && !errorStopped && now() < deadline && lookupPerPerson > 0) {
         // 候補になりうる商品だけを DB で絞って読む（人物の全商品は読まない）
         const nowMs = now();
         // 確認待ちにした商品は、同じ内容を楽天APIで取り直して同じ確認待ちを作らない（除いた分の枠は他の商品に回す）
         const excludeKeys = new Set(
           [...priceReviews, ...resumedReviews].filter((x) => x.category).map((x) => lookupExcludeKey(x.category!, x.id)),
         );
-        const stored = await lookupItemsOf(name, nowMs - lookupFreshMs, opts.lookupPerPerson! + excludeKeys.size);
+        const stored = await lookupItemsOf(name, nowMs - lookupFreshMs, lookupPerPerson + excludeKeys.size);
         const all = selectLookupCandidates(stored, {
-          nowMs, freshMs: lookupFreshMs, limit: opts.lookupPerPerson!, onlyIds: relatedIds,
+          nowMs, freshMs: lookupFreshMs, limit: lookupPerPerson, onlyIds: relatedIds,
           ...(excludeKeys.size ? { excludeKeys } : {}),
         });
         // 楽天APIの回数の上限の残りの分だけ（1件につき最大1回）。残りは次回
@@ -662,7 +702,7 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
         return { ...base, status: 'halted', stoppedBy: 'halted', halt };
       }
       // 上限でカテゴリ検索の途中・コード指定の前で止めた場合も未完了（次回は続きから）
-      const lookupSkippedByLimit = finishedCategories && !lookup && !!limitStop && (opts.lookupPerPerson ?? 0) > 0;
+      const lookupSkippedByLimit = finishedCategories && !lookup && !!limitStop && lookupPerPerson > 0;
       const lookupFinished = (!lookup && !lookupSkippedByLimit) || (!!lookup && lookup.stoppedBy === 'done' && !lookupTruncated);
       const completed = finishedCategories && lookupFinished && !rateLimited && !errorStopped;
       const usage = usageSince(personStart);

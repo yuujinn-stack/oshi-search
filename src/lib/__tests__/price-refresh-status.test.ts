@@ -10,7 +10,7 @@ vi.mock('@/lib/product-store', async () => {
 });
 vi.mock('@/lib/rakuten', () => ({ getProductsByCategory: vi.fn() }));
 
-import { getNotUpdatedItems, getPriceRefreshRunStatus, notUpdatedReasonOf } from '@/lib/price-refresh-status';
+import { dailyApiCalls, getByProductStatus, getNotUpdatedItems, getPriceRefreshRunStatus, notUpdatedReasonOf } from '@/lib/price-refresh-status';
 import { HALT_KEY, LAST_RUN_KEY, LOCK_KEY, STATE_KEY } from '@/lib/price-refresh-runner';
 
 const NOW = Date.UTC(2026, 9, 21);
@@ -62,5 +62,27 @@ describe('価格更新の状況（読み取りのみ）', () => {
     const items = await getNotUpdatedItems('成田凌', NOW);
     expect(items.map((i) => i.id)).toEqual(['bk-2', 'bk-3']);
     expect(items[0]).toMatchObject({ category: '本・雑誌', reason: 'lookup_possible', priceFetchedAt: NOW - 60 * DAY });
+  });
+});
+
+describe('日ごとの楽天APIの回数（管理画面の表示用）', () => {
+  it('日本時間の日付ごとに、商品単位・人物単位の回数を合計する（新しい順）', () => {
+    const at = (iso: string) => Date.parse(iso);
+    const h = (iso: string, p: number, q: number) => ({ at: at(iso), mode: 'by-product' as const, status: 'ok', stoppedBy: 'max_api_calls', productApiCalls: p, personApiCalls: q });
+    expect(dailyApiCalls([h('2026-12-20T01:57:00Z', 300, 100), h('2026-12-19T19:57:00Z', 280, 120), h('2026-12-19T13:57:00Z', 10, 5)])).toEqual([
+      { date: '2026-12-20', runs: 2, productApiCalls: 580, personApiCalls: 220 },
+      { date: '2026-12-19', runs: 1, productApiCalls: 10, personApiCalls: 5 },
+    ]);
+  });
+});
+
+describe('商品単位の確認の状況（読み取りのみ）', () => {
+  it('Redis は get・lrange だけを使う', async () => {
+    const cmds: string[] = [];
+    holder.redis = new Proxy({}, { get: (_t, cmd: string) => async () => { cmds.push(cmd); return cmd === 'lrange' ? [JSON.stringify({ at: Date.parse('2026-12-20T01:00:00Z'), mode: 'by-product', status: 'ok', stoppedBy: 'all_done', productApiCalls: 5, personApiCalls: 1 })] : null; } }) as never;
+    const s = await getByProductStatus();
+    expect(s?.history).toHaveLength(1);
+    expect(s?.daily).toEqual([{ date: '2026-12-20', runs: 1, productApiCalls: 5, personApiCalls: 1 }]);
+    expect(cmds.every((c) => c === 'get' || c === 'lrange')).toBe(true);
   });
 });

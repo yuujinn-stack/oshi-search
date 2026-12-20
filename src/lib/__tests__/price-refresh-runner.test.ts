@@ -514,6 +514,25 @@ describe('DB の読み込みの削減と1回の上限', () => {
   });
 });
 
+describe('商品単位モードの後のカテゴリ検索だけの実行（searchOnly）', () => {
+  it('コード指定はしない（商品単位で確認済み）。カテゴリ検索は渡された要約どおり、コード指定できない商品のあるカテゴリだけ', async () => {
+    const store = createMemoryStateStore();
+    spies.lookupPricesByCode.mockClear();
+    spies.selectLookupCandidates.mockReturnValue([{ code: 'book:1' }]);
+    const searched: string[] = [];
+    spies.refreshPersonPrices.mockImplementation(async (_p, cats: string[], o: { summary?: Record<string, { eligible: number }> }) => {
+      clock += 1000;
+      if ((o.summary?.[cats[0]]?.eligible ?? 0) > 0) searched.push(cats[0]);
+      return okCategory(0);
+    });
+    const summary = { グッズ: { items: 10, eligible: 2 }, 写真集: { items: 10, eligible: 0 } };
+    const r = await runPriceRefreshBatch({ budgetMs: 600_000, lookupPerPerson: 60, searchOnly: true, store, now, persons: [P('a')], relatedIdsOf: async () => new Set<string>(), categorySummaryOf: async () => summary, lookupItemsOf: async () => ({}) });
+    expect(spies.lookupPricesByCode).not.toHaveBeenCalled();
+    expect(searched).toEqual(['グッズ']);
+    expect(r.persons[0].completed).toBe(true);
+  });
+});
+
 describe('確認待ちの重複を作らない（同じ回のカテゴリ検索とコード指定）', () => {
   const DAY = 24 * 60 * 60 * 1000;
   const key = (category: string, id: string) => JSON.stringify([category, id]);

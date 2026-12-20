@@ -18,6 +18,10 @@
 //   （上限の決め方は scripts/price-refresh/limits.ts。dry-run で人物を指定しなければ、次の実行で処理する人物・順番・見込みを表示）
 //   PRICE_REFRESH_PRIORITY_PERSONS="名前,名前" … 更新の対象になった人物の中で先に処理する（SNS 動画でよく使う人物。間隔・上限は同じ）
 //   PRICE_REFRESH_STOCK_FIELDS=1     … 販売状況（stockStatus・stockCheckedAt）も記録する（保護トリガーの更新後だけ。scripts/price-refresh/stock-guard.ts）
+//   PRICE_REFRESH_MODE=by-product    … 商品単位モード（src/lib/price-refresh-by-product.ts）：同じ商品は楽天APIを1回だけ呼び、保存しているすべての
+//                                      人物に反映する。その後、残りの回数・時間でカテゴリ検索（コード指定できない商品のあるカテゴリだけ）を行う
+//   PRICE_REFRESH_PRODUCT_MAX_API_CALLS … 商品単位の確認に使う楽天APIの上限（既定 300。1回の上限 PRICE_REFRESH_MAX_API_CALLS の内数）
+//   PRICE_REFRESH_PRODUCT_CODES="book:…" … 手動テスト：この商品コードだけ商品単位で確認する（最大5件。人物の指定は不要。カテゴリ検索はしない）
 //   PRICE_REFRESH_VERBOSE=1          … 詳細ログも表示（ローカル専用。公開リポジトリの Actions では使わない）
 //
 // ログ：公開リポジトリの Actions ログは誰でも見られるため、既定ではこのスクリプトの件数の要約だけを出し、
@@ -29,7 +33,7 @@
 // 本体（DB 接続を含む）は、環境変数・人物の指定を確認してから読み込む（未設定時に接続エラーの詳細を出さないため）
 
 import { checkRedisEnv, checkRedisRead, describeError, redisEnvProblems } from './diagnostics';
-import { resolveRunLimits } from './limits';
+import { MAX_TEST_PRODUCT_CODES, resolveByProductLimits, resolveRunLimits } from './limits';
 
 const TAG = '[price-refresh-run]';
 const MAX_TEST_PERSONS = 2;
@@ -52,9 +56,19 @@ async function main() {
   const required = dryRun
     ? ['DATABASE_URL']
     : ['DATABASE_URL', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'RAKUTEN_APP_ID', 'RAKUTEN_ACCESS_KEY'];
-  // 手動テスト（manual-test）では人物の指定を必須にする（指定し忘れて全員を更新しないため）
-  if (process.env.PRICE_REFRESH_REQUIRE_PERSONS === '1' && onlyPersons.length === 0) {
-    out({ error: 'persons_required', message: 'manual-test では persons（人物名）を指定してください' });
+  const byProductLimits = resolveByProductLimits(process.env, resolveRunLimits(process.env).maxApiCalls);
+  const productCodes = byProductLimits.productCodes;
+  // 手動テスト（manual-test）では人物または商品コードの指定を必須にする（指定し忘れて全員を更新しないため）
+  if (process.env.PRICE_REFRESH_REQUIRE_PERSONS === '1' && onlyPersons.length === 0 && productCodes.length === 0) {
+    out({ error: 'persons_required', message: 'manual-test では persons（人物名）または product_codes（商品コード）を指定してください' });
+    process.exit(1);
+  }
+  if (productCodes.length > MAX_TEST_PRODUCT_CODES) {
+    out({ error: 'too_many_product_codes', message: `商品コードの指定は${MAX_TEST_PRODUCT_CODES}件までです`, given: productCodes.length });
+    process.exit(1);
+  }
+  if (productCodes.length && onlyPersons.length) {
+    out({ error: 'persons_and_product_codes', message: 'persons と product_codes は同時に指定しません（商品コードの手動テストは、その商品を保存しているすべての人物に反映します）' });
     process.exit(1);
   }
   // 小規模テストは1人ずつ（多くても2人）。それ以上は定期実行・full で行う
@@ -93,6 +107,65 @@ async function main() {
     if (!read.ok) out({ alert: 'Redis（Upstash）に接続できません。GitHub の Secrets「UPSTASH_REDIS_REST_URL」「UPSTASH_REDIS_REST_TOKEN」が Vercel の同じ名前の値と一致しているか確認してください（KV_REST_API_READ_ONLY_TOKEN・REDIS_URL・KV_URL ではない）' });
     return read.ok;
   };
+
+  // 商品単位で動かすのは、変数 PRICE_REFRESH_MODE=by-product（人物を指定した手動テストは除く＝その人物だけを従来どおり処理）か、商品コードの手動テスト
+  const byProduct = (byProductLimits.byProduct && onlyPersons.length === 0) || productCodes.length > 0;
+  /** 動画で使う人物（よく使う対象のメンバー＋優先する人物。Redis が無ければ優先する人物だけ） */
+  const videoPersonsOf = async () => {
+    const { loadVideoPersons } = await import('@/lib/price-refresh-by-product');
+    const { getAllPersonsMerged } = await import('@/lib/persons');
+    const { getAllMembershipRecords } = await import('@/lib/group-membership-store');
+    const { groupMembershipRecords, personsInGroup } = await import('@/lib/group-membership');
+    let cache: { persons: Awaited<ReturnType<typeof getAllPersonsMerged>>; byPerson: ReturnType<typeof groupMembershipRecords> } | null = null;
+    const members = async (group: string) => {
+      cache ??= { persons: await getAllPersonsMerged(), byPerson: groupMembershipRecords(await getAllMembershipRecords()) };
+      return personsInGroup(group, cache.persons, cache.byPerson).map((p) => p.name);
+    };
+    try { return await loadVideoPersons(Date.now(), members, parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS)); }
+    catch { return new Set(parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS)); }
+  };
+
+  if (dryRun && byProduct) {
+    // 商品単位モードの dry-run（読み取りだけ。楽天API・DB・Redis への書き込みなし）：確認状況・次の実行で確認する商品の見込み
+    if (redisConfigured && !(await checkRedis())) { process.exitCode = 1; return; }
+    const lib = await import('@/lib/price-refresh-by-product');
+    const io0 = snapshotIo();
+    const videoPersons = redisConfigured ? await videoPersonsOf() : new Set(parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS));
+    const loaded = await lib.loadProductHolders();
+    const index = lib.buildProductIndex(loaded.holders, loaded.relatedRows);
+    const nowMs = Date.now();
+    const plan = productCodes.length
+      ? index.entries.filter((e) => productCodes.includes(e.code)).map((e) => ({ code: e.code, reason: 'unconfirmed' as const, oldestCheckedAt: null, holders: e.holders }))
+      : lib.planProductRefresh(index, { nowMs, videoPersons });
+    const coverage = lib.coverageOf(index, lib.planProductRefresh(index, { nowMs, videoPersons }), { nowMs, videoPersons });
+    const io1 = snapshotIo();
+    const take = plan.slice(0, byProductLimits.productMaxApiCalls);
+    const byReason: Record<string, number> = {};
+    for (const p of take) byReason[p.reason] = (byReason[p.reason] ?? 0) + 1;
+    const holderRows = take.reduce((n, p) => n + p.holders.length, 0);
+    const categoryRows = new Set(take.flatMap((p) => p.holders.map((h) => `${h.person}\u0000${h.category}`))).size;
+    out({ mode: 'dry-run', byProduct: true, videoPersons: videoPersons.size, coverage });
+    out({ nextRun: {
+      productApiCallsLimit: byProductLimits.productMaxApiCalls,
+      products: take.length,
+      byReason,
+      holderRows,
+      dbRowsToUpdateMax: categoryRows,
+      persons: new Set(take.flatMap((p) => p.holders.map((h) => h.person))).size,
+      note: '楽天APIは商品1種類につき最大1回（共有キャッシュにあれば0回）。反映先は保存しているすべての人物の行（直近1日以内に確認済みの行は除く）',
+    } });
+    if (productCodes.length) {
+      for (const p of plan) out({ productCode: p.code, holders: p.holders.map((h) => ({ person: h.person, category: h.category, id: h.item.id, priceFetchedAt: h.item.priceFetchedAt ?? null, stockCheckedAt: h.item.stockCheckedAt ?? null, stockStatus: h.item.stockStatus ?? null })) });
+      const missing = productCodes.filter((c) => !plan.some((p) => p.code === c));
+      if (missing.length) out({ warning: '公開中の商品に見つからない商品コード', missing });
+    }
+    // カテゴリ検索（コード指定できない商品のあるカテゴリだけ）の対象
+    const { listPersonsWithSearchOnlyItems } = await import('@/lib/price-refresh-runner');
+    const searchOnlyPersons = await listPersonsWithSearchOnlyItems();
+    out({ searchOnly: { persons: searchOnlyPersons.length, relatedRowsWithoutCode: coverage.relatedRows - coverage.lookupRows, note: 'コード指定できない公開中の商品は、残りの楽天APIの回数でカテゴリ検索（人物単位）で更新' } });
+    out({ usage: { apiCalls: 0, dbRowsRead: io1.dbRowsRead - io0.dbRowsRead, dbReadKB: kb(io1.dbBytesRead - io0.dbBytesRead) } });
+    return;
+  }
 
   if (dryRun) {
     const io0 = snapshotIo(), calls0 = rakutenApiCallCount();
@@ -174,7 +247,52 @@ async function main() {
   if (!(await checkRedis())) process.exit(1);
 
   const t0 = Date.now();
-  const s = await runPriceRefreshBatch({ budgetMs: budgetMin * 60_000, lookupPerPerson, onlyPersons, ...limits, minIntervalMs: runLimits.minIntervalMs, priorityPersons: parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS) });
+  const lib = await import('@/lib/price-refresh-by-product');
+  // 商品単位モード：先に商品単位で確認し（楽天APIは商品1種類につき最大1回）、残りの回数・時間でカテゴリ検索を行う
+  let productSummary: Awaited<ReturnType<typeof lib.runProductRefresh>> | null = null;
+  if (byProduct) {
+    const { createRedisStateStore, createRedisLookupCache } = await import('@/lib/price-refresh-runner');
+    const store = createRedisStateStore();
+    if (!store) { out({ error: 'no_state_store' }); process.exit(1); }
+    const calls0 = rakutenApiCallCount();
+    productSummary = await lib.runProductRefresh({
+      deadline: t0 + budgetMin * 60_000,
+      maxApiCalls: productCodes.length ? productCodes.length : byProductLimits.productMaxApiCalls,
+      store,
+      cache: createRedisLookupCache(lib.LOOKUP_CACHE_MAX_AGE_MS),
+      videoPersons: productCodes.length ? undefined : await videoPersonsOf(),
+      ...(productCodes.length ? { onlyCodes: productCodes } : {}),
+    });
+    const { coverage, ...brief } = productSummary;
+    out({ byProduct: { ...brief, apiCallsCounted: rakutenApiCallCount() - calls0 }, coverage: coverage ?? null });
+    if (productSummary.stoppedBy === 'rate_limited') out({ alert: '楽天APIの 429 で商品単位の確認を終えました（確認できなかった商品は変更していません）' });
+    if (productSummary.stoppedBy === 'upstream_errors') out({ alert: '楽天のエラーが続いたため商品単位の確認を終えました（確認できなかった商品は変更していません）', errors: productSummary.errors });
+    if (productSummary.status === 'halted') out({ alert: '自動停止しました（商品単位の確認で、保存した人物の価格以外の変更を検知）。docs/price-refresh-runbook.md の「自動停止したとき」' });
+    // 商品コードの手動テストはカテゴリ検索をしない
+    const stopAll = productCodes.length > 0 || productSummary.status !== 'ok' || ['rate_limited', 'upstream_errors', 'gate', 'config_missing'].includes(productSummary.stoppedBy);
+    if (stopAll) {
+      await lib.recordByProductRun(productSummary, { at: Date.now(), mode: 'by-product', status: productSummary.status, stoppedBy: productSummary.stoppedBy, productApiCalls: productSummary.apiCalls, personApiCalls: 0, products: productSummary.resolvedProducts, appliedItems: productSummary.appliedItems, stockItems: productSummary.stockItems, priceReviews: productSummary.priceReviews });
+      if (productSummary.status === 'halted' || productSummary.stoppedBy === 'rate_limited' || productSummary.stoppedBy === 'upstream_errors' || productSummary.status === 'config_missing') process.exit(1);
+      return;
+    }
+  }
+  const usedByProduct = productSummary?.apiCalls ?? 0;
+  const s = await runPriceRefreshBatch({
+    budgetMs: Math.max(60_000, budgetMin * 60_000 - (Date.now() - t0)),
+    lookupPerPerson, onlyPersons, ...limits,
+    // 残りが無いときも 1 を渡す（0 は「上限なし」の意味になるため。1 ならカテゴリ検索を始めずに終える）
+    maxApiCalls: Math.max(1, limits.maxApiCalls - usedByProduct),
+    minIntervalMs: runLimits.minIntervalMs,
+    priorityPersons: parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS),
+    ...(byProduct ? { searchOnly: true } : {}),
+  });
+  await lib.recordByProductRun(productSummary, {
+    at: Date.now(), mode: byProduct ? 'by-product' : 'by-person', status: productSummary && productSummary.status !== 'ok' ? productSummary.status : s.status, stoppedBy: s.stoppedBy,
+    productApiCalls: usedByProduct, personApiCalls: s.usage?.apiCalls ?? 0,
+    ...(productSummary ? { products: productSummary.resolvedProducts, appliedItems: productSummary.appliedItems, stockItems: productSummary.stockItems } : {}),
+    persons: s.persons.length, updated: s.updated,
+    priceReviews: (productSummary?.priceReviews ?? 0) + s.persons.reduce((n, p) => n + p.priceReviews.length, 0),
+  });
   // 楽天から取得できなかったカテゴリ（保存済みの商品は変更していない）を、HTTP ステータスごとに数える（503 等の確認用）
   const failedByStatus: Record<string, number> = {};
   for (const p of s.persons) for (const f of p.failedCategories) {
@@ -183,6 +301,7 @@ async function main() {
   }
   out({
     mode: limitedRun ? 'limited-full' : onlyPersons.length ? 'manual-test' : 'scheduled',
+    byProduct,
     status: s.status,
     stoppedBy: s.stoppedBy,
     persons: s.persons.length,

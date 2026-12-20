@@ -7682,3 +7682,23 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **確認**: tsc・テスト 3,663件 PASS（新規 `goods-former-group-narration.test.ts` 8件）。本番データで Number_i 発見3選「まずは、King & PrinceのCD・アルバム／次は、DVD付きのCD／最後は、King & Princeの映像作品」、5選も「ドラマ」「Number_iの〜」なし。平野紫耀（人物）の発見3選も確認（この確認で自動再確認が20件動き本番DBに記録）。本番DBの3人の商品行をバックアップと比較: 行18・商品1,791件で削除・追加なし、変更36件は価格・販売状況の4項目だけ、30%以上の価格変動なし、アフィリエイトURLの欠落なし
 - **データの修正（未実施・要判断）**: 作品データのライブ映像の type=tv、3人の persons.group_name は変更していない（台本側で誤りが出ないようにした）
 - **本番前の確認**: 新規 Cron（UTC 9:20・21:20）と GitHub price-refresh（UTC 1:37・7:37・13:37・19:37、最大20分）は時間が重ならない。楽天APIは共通の制御（1.1秒間隔・使用権・429 の停止）を共有。保存は既存の楽観的排他（expectedItems・競合時に再試行）。Vercel はチームが Pro（Cron の頻度・maxDuration 300秒は範囲内。待ち時間は Active CPU にほぼ数えられない）。楽天APIの追加は Cron 最大120回/日＋画面の操作分（GitHub の定期更新は最大1,600回/日）
+
+## Task 239：価格・販売状況の定期更新を商品単位に（改善案①②）（2026-12-20・ブランチ feat/price-refresh-by-product・未反映）
+
+- **目的**: 人物単位の定期更新は同じ商品を人物の数だけ確認していた（コード指定できる公開中の商品 38,731 行＝8,967 種類。最多は1商品85人）。商品コードごとに楽天APIを1回だけ呼び、同じ商品を保存しているすべての人物に反映する（①）。動画で使う商品・人物ページの上位・未確認・期限切れを優先し、優先度の低い商品も30日を過ぎたら先に確認する（②）。楽天APIの上限（1回400・1日4回）は増やさない
+- **変更したファイル**:
+  - `src/lib/price-refresh.ts`: `lookupPricesByCode` を「商品コードごとに1回だけ楽天APIを呼び、同じコードの候補すべてに反映」に変更（従来も同じ回の重複は呼ばなかったが、通信エラー時に同じコードを呼び直していた）。`LookupCandidate.person`（保存先の人物。省略時は従来どおり personName）、保存は人物×カテゴリごと。結果に `rowsWritten`・`resolvedCodes`、確認待ちに `person`。`beforeApply`/`afterApply`（保存の直前・直後の確認用）。楽天ブックスの検索語は同じ商品番号の行のうち作れる最初の商品名。保存・照合（同じID＋同一性キー・30%以上の変動は確認待ち）は従来の `applyPriceUpdates` のまま
+  - 新規 `src/lib/price-refresh-by-product.ts`: 索引（`loadProductHolders`：related の行だけ・商品名は読まない・人物名を含むかは DB 側で判定）→ `buildProductIndex`（商品コードでまとめる。コードが分からない行は含めない）→ `planProductRefresh`（優先順位。純粋関数）→ `runProductRefresh`（100商品ごとに確認・保存。保存の前後で人物の「価格以外」の指紋〔`fingerprintsFromDb`、runner と同じ計算〕を比べて自動停止。実行ロック・自動停止の印は人物単位と共通。429・エラー・時間・回数で終える）。`coverageOf`（確認率等）、`recordByProductRun`（Redis に要約・確認状況・実行の履歴60件）、`loadVideoPersons`（`goods-stock-recheck:watch` を読むだけ）
+  - `src/lib/price-refresh-runner.ts`: `searchOnly`（商品単位の後のカテゴリ検索だけの実行。コード指定しない・コード指定できない related の商品があるカテゴリだけ検索・対象人物も絞る）。`searchOnlyCategorySummaryFromDb`・`listPersonsWithSearchOnlyItems`
+  - `scripts/price-refresh/run.ts`・`limits.ts`: `PRICE_REFRESH_MODE=by-product`（商品単位 → 残りの回数・時間でカテゴリ検索）、`PRICE_REFRESH_PRODUCT_MAX_API_CALLS`（既定300・1回の上限の内数）、`PRICE_REFRESH_PRODUCT_CODES`（手動テスト。最大5件）。by-product の dry-run（確認状況・次の実行の見込み）。残りの回数が無いときは 1 を渡す（0 は「上限なし」になるため）。実行の履歴は従来モードでも記録
+  - `.github/workflows/price-refresh.yml`: 変数 `PRICE_REFRESH_MODE`・`PRICE_REFRESH_PRODUCT_MAX_API_CALLS`、入力 `product_codes`（変数が未設定なら従来どおり）
+  - `src/lib/price-refresh-status.ts`・新規 `src/app/admin/price-refresh/ByProductSection.tsx`・`page.tsx`: 管理画面に商品確認率・未確認・期限切れ・動画/人物ページ上位の確認率・確認が必要な商品の理由別件数・直近の結果・日ごとの楽天APIの回数・定期更新の結果（直近20回）。Redis の get・lrange だけ
+  - テスト: 新規 `price-refresh-by-product.test.ts`（17件）、`price-refresh-runner.test.ts`（searchOnly）、`price-refresh-status.test.ts`、`price-review-page.test.ts`（表示）
+  - `docs/price-refresh-runbook.md` §0・§10
+- **設計上の判断・注意点**:
+  - 同じ商品とみなすのは商品コードの完全一致だけ（楽天ブックスの商品番号＝版ごと、楽天市場は店舗コード:商品ID）。別の店舗・別の版は混同しない
+  - 「人物ページの上位」は商品名に人物名を含む商品で近似（人物ページは本人名入り→期別→グループの順。管理画面の並べ替えは反映しない）
+  - 優先度の低い商品の扱い：購入できないと確認済み（unavailable / not_found / mismatched）は30日ごと、どの商品も最後の確認から30日を過ぎたら優先（永久に残らない）
+  - 1回の索引の読み取りは約13MB（Neon Launch の転送の範囲内）。保存は1回最大約400行
+- **検証**: dry-run（本番DB・読み取りのみ）：8,967種類のうち期限内に確認済み 1,678（18.7%）・未確認 5,431・期限切れ 1,858。次の実行は 300種類 → 1,095行・178人に反映、カテゴリ検索は 296人。少数の商品の実確認（ローカル・3商品・楽天API 3回）：15行・8人に反映（価格5・販売状況15）、価格・販売状況以外の項目・件数・アフィリエイトURLの変化なし、30%以上の変動なし。同じ Blu-ray の価格が人物ごとに 4,463〜5,500円だったのが 4,328円にそろった。バックアップ `~/oshi-search-backups/2026-12-20-price-by-product/`（Git 外）
+- **データの調査（修正は未実施・要判断）**: 作品の種別（DB の type は tv/movie/variety だけ。表示はタイトル規則・CSV の明示値で「ライブ・コンサート」等に分類済み 1,722作品）と、人物の所属（persons.group_name と person_meta・所属履歴）の不一致の候補を報告

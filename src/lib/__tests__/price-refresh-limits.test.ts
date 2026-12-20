@@ -61,3 +61,15 @@ describe('処理する人物と順番（実行と dry-run で同じ）', () => {
     expect(parsePriorityPersons(undefined)).toEqual([]);
   });
 });
+
+describe('商品単位モードの設定（scripts/price-refresh/limits.ts resolveByProductLimits）', () => {
+  it('変数が by-product のときだけ商品単位。商品単位の上限は1回の上限の内数（既定300）', async () => {
+    const { resolveByProductLimits } = await import('../../../scripts/price-refresh/limits');
+    expect(resolveByProductLimits({}, 400)).toEqual({ byProduct: false, productMaxApiCalls: 300, productCodes: [] });
+    expect(resolveByProductLimits({ PRICE_REFRESH_MODE: 'by-product' }, 400).byProduct).toBe(true);
+    expect(resolveByProductLimits({ PRICE_REFRESH_MODE: 'by-person' }, 400).byProduct).toBe(false);
+    expect(resolveByProductLimits({ PRICE_REFRESH_PRODUCT_MAX_API_CALLS: '900' }, 400).productMaxApiCalls).toBe(400);
+    expect(resolveByProductLimits({ PRICE_REFRESH_PRODUCT_MAX_API_CALLS: '100' }, 400).productMaxApiCalls).toBe(100);
+    expect(resolveByProductLimits({ PRICE_REFRESH_PRODUCT_CODES: ' book:1, BOOK:1 ,shop:2 ' }, 400).productCodes).toEqual(['book:1', 'shop:2']);
+  });
+});

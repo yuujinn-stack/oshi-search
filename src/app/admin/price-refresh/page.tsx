@@ -3,6 +3,7 @@ import {
   NOT_UPDATED_REASON_LABEL,
   getNotUpdatedItems,
   getPriceFreshnessByPerson,
+  getByProductStatus,
   getPriceRefreshRunStatus,
   type NotUpdatedItem,
   type PersonPriceFreshness,
@@ -15,6 +16,7 @@ import {
   type PendingPriceReview, type PriceReviewLog, type ReviewInboxStatus,
 } from '@/lib/price-review-store';
 import { PriceReviewQueue, PriceReviewSyncButton } from './PriceReviewQueue';
+import { ByProductSection } from './ByProductSection';
 
 // 価格の分割自動更新の状況。価格更新の実行・停止の操作はしない（GitHub Actions〔price-refresh〕と docs/price-refresh-runbook.md の手順で行う）。
 // 表示（GET）は読み取りのみ（DB・Redis に書かない）。価格の確認待ちの取り込み・承認・却下は、ボタンから /api/admin/price-review（POST）で行う。
@@ -78,9 +80,10 @@ export default async function PriceRefreshAdminPage({ searchParams }: Props) {
   } catch (e) {
     reviewError = isMissingTable(e) ? '確認待ちのテーブルが未作成です。/admin/db-init でスキーマ初期化を実行してください。' : '確認待ちを読み取れませんでした。';
   }
-  const [run, freshness] = await Promise.all([
+  const [run, freshness, byProduct] = await Promise.all([
     getPriceRefreshRunStatus().catch(() => null),
     getPriceFreshnessByPerson().catch(() => null),
+    getByProductStatus().catch(() => null),
   ]);
   let detail: NotUpdatedItem[] | null = null;
   if (person) detail = await getNotUpdatedItems(person).catch(() => null);
@@ -157,6 +160,9 @@ export default async function PriceRefreshAdminPage({ searchParams }: Props) {
           </div>
         )}
       </section>
+
+      {/* 商品単位の確認（確認率・未確認・期限切れ・API回数・定期更新の結果） */}
+      <ByProductSection status={byProduct} />
 
       {/* 取得できなかったカテゴリ */}
       {withFailures.length > 0 && (

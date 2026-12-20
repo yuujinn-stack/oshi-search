@@ -10,6 +10,15 @@ import { getAllStoredProducts, productIdentityKey, CATEGORIES } from '@/lib/prod
 import { lookupCodeOf } from '@/lib/price-refresh';
 import { HALT_KEY, LAST_RUN_KEY, LOCK_KEY, STATE_KEY, type HaltInfo, type LastRunInfo, type PersonRefreshState } from '@/lib/price-refresh-runner';
 import { PRICE_FRESH_DAYS } from '@/lib/price-freshness';
+import {
+  BY_PRODUCT_COVERAGE_KEY,
+  BY_PRODUCT_LAST_RUN_KEY,
+  RUN_HISTORY_KEY,
+  RUN_HISTORY_MAX,
+  type ByProductRunSummary,
+  type ProductCoverage,
+  type RunHistoryEntry,
+} from '@/lib/price-refresh-by-product';
 import type { RakutenItem } from '@/types/rakuten';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -115,4 +124,41 @@ export async function getNotUpdatedItems(personName: string, nowMs: number = Dat
     }
   }
   return out;
+}
+
+export interface ByProductStatus {
+  /** 直近の実行の開始時点の確認状況（商品単位。定期更新が商品単位モードで動いたときだけ） */
+  coverage: ProductCoverage | null;
+  lastRun: (Omit<ByProductRunSummary, 'coverage'> & { finishedAt?: number }) | null;
+  /** 実行の履歴（新しい順） */
+  history: RunHistoryEntry[];
+  /** 日ごと（日本時間）の楽天APIの回数（価格の定期更新の分。新しい順） */
+  daily: { date: string; runs: number; productApiCalls: number; personApiCalls: number }[];
+}
+
+/** 日ごと（日本時間）の楽天APIの回数（純粋関数） */
+export function dailyApiCalls(history: readonly RunHistoryEntry[]): ByProductStatus['daily'] {
+  const map = new Map<string, ByProductStatus['daily'][number]>();
+  for (const h of history) {
+    const date = new Date(h.at + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const d = map.get(date) ?? { date, runs: 0, productApiCalls: 0, personApiCalls: 0 };
+    d.runs++;
+    d.productApiCalls += h.productApiCalls || 0;
+    d.personApiCalls += h.personApiCalls || 0;
+    map.set(date, d);
+  }
+  return [...map.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/** 商品単位の確認の状況（Redis。読み取りのみ） */
+export async function getByProductStatus(): Promise<ByProductStatus | null> {
+  const redis = getRedis();
+  if (!redis) return null;
+  const [coverage, lastRun, raw] = await Promise.all([
+    redis.get(BY_PRODUCT_COVERAGE_KEY),
+    redis.get(BY_PRODUCT_LAST_RUN_KEY),
+    redis.lrange(RUN_HISTORY_KEY, 0, RUN_HISTORY_MAX - 1),
+  ]);
+  const history = (raw ?? []).map((v) => parseJson<RunHistoryEntry>(v)).filter((v): v is RunHistoryEntry => !!v);
+  return { coverage: parseJson<ProductCoverage>(coverage), lastRun: parseJson<ByProductStatus['lastRun']>(lastRun), history, daily: dailyApiCalls(history) };
 }

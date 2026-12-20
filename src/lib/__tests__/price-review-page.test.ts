@@ -22,6 +22,13 @@ vi.mock('@/lib/price-refresh-status', () => ({
   getNotUpdatedItems: vi.fn().mockResolvedValue([]),
   getPriceFreshnessByPerson: vi.fn().mockResolvedValue([]),
   getPriceRefreshRunStatus: vi.fn().mockResolvedValue({ redisAvailable: true, halt: null, running: false, lastRun: null, states: {} }),
+  // 商品単位の確認の状況（本物は Redis の get・lrange だけ。src/lib/__tests__/price-refresh-status.test.ts）
+  getByProductStatus: vi.fn().mockResolvedValue({
+    coverage: { at: Date.now(), products: 100, confirmed: 25, unconfirmed: 50, expired: 25, purchasable: 20, video: { products: 10, confirmed: 5 }, page: { products: 30, confirmed: 10 }, relatedRows: 500, lookupRows: 400, duplicateRows: 300, due: { unconfirmed: 50, expired: 25 } },
+    lastRun: { status: 'ok', stoppedBy: 'max_api_calls', due: 75, planned: 30, apiCalls: 30, fromCache: 60, resolvedProducts: 30, appliedItems: 70, stockItems: 90, rowsWritten: 40, persons: 20, notFound: 0, mismatched: 1, unavailable: 2, failed: 0, priceReviews: 1, byReason: { unconfirmed: 30 }, finishedAt: Date.now() },
+    history: [{ at: Date.now(), mode: 'by-product', status: 'ok', stoppedBy: 'max_api_calls', productApiCalls: 30, personApiCalls: 70, products: 30, appliedItems: 70, stockItems: 90, persons: 5, updated: 10, priceReviews: 1 }],
+    daily: [{ date: '2026-12-20', runs: 1, productApiCalls: 30, personApiCalls: 70 }],
+  }),
 }));
 vi.mock('@/lib/price-freshness', () => ({ PRICE_FRESH_DAYS: 30 }));
 vi.mock('@/components/admin/LogoutButton', () => ({ LogoutButton: () => null }));
@@ -62,6 +69,10 @@ describe('管理画面の表示（GET）は読み取りのみ', () => {
     }
     expect(rec.redis.every((c) => ['hlen', 'get'].includes(c))).toBe(true);
     expect(html).toContain('取り込む');
+    // 商品確認率・未確認・期限切れ・API回数・定期更新の結果
+    expect(html).toContain('商品確認率');
+    expect(html).toContain('25%（25 / 100 種類）');
+    expect(html).toContain('日ごとの楽天APIの回数');
     if (!('view' in params)) expect(html).toContain('写真集 A');
   });
 });

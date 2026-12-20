@@ -39,6 +39,9 @@ on:
       min_interval_days:
         description: '人物ごとの最短更新間隔（日）'
         default: '3'
+      product_codes:
+        description: '商品単位の確認の手動テスト（dry-run・manual-test）。商品コード（例 book:12345678）をカンマ区切りで最大5件。その商品を保存しているすべての人物に反映。persons とは同時に指定しない'
+        default: ''
   # 段階的に開始：最初は1日4回（UTC 1,7,13,19時の37分＝JST 10:37・16:37・22:37・4:37）。安定を確認したら1日8回
   # （'37 1,4,7,10,13,16,19,22 * * *'＝3時間ごと）に増やす。1回の上限は人物30人・楽天API 400回・最短更新間隔3日・
   # 作業時間20分・コード指定60件（下の env の schedule の既定値）。
@@ -101,3 +104,9 @@ jobs:
           PRICE_REFRESH_STOCK_FIELDS: ${{ vars.PRICE_REFRESH_STOCK_FIELDS }}
           # 先に処理する人物（リポジトリ変数。カンマ区切り。SNS 動画でよく使う人物。最短更新間隔・上限は同じ＝楽天APIの回数は増えない）
           PRICE_REFRESH_PRIORITY_PERSONS: ${{ vars.PRICE_REFRESH_PRIORITY_PERSONS }}
+          # 商品単位モード（リポジトリ変数。by-product にすると、同じ商品は楽天APIを1回だけ呼んで保存しているすべての人物に反映し、
+          # 残りの回数でカテゴリ検索〔コード指定できない商品のあるカテゴリだけ〕を行う。未設定・それ以外は従来の人物単位。戻すときは変数を消す）
+          PRICE_REFRESH_MODE: ${{ vars.PRICE_REFRESH_MODE }}
+          # 1回の楽天APIの上限（400）のうち商品単位の確認に使う上限（内数。合計は増えない）
+          PRICE_REFRESH_PRODUCT_MAX_API_CALLS: ${{ vars.PRICE_REFRESH_PRODUCT_MAX_API_CALLS || '300' }}
+          PRICE_REFRESH_PRODUCT_CODES: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'dry-run' || inputs.mode == 'manual-test') && inputs.product_codes || '' }}
