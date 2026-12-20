@@ -136,7 +136,7 @@ async function main() {
     const nowMs = Date.now();
     const plan = productCodes.length
       ? index.entries.filter((e) => productCodes.includes(e.code)).map((e) => ({ code: e.code, reason: 'unconfirmed' as const, oldestCheckedAt: null, holders: e.holders }))
-      : lib.planProductRefresh(index, { nowMs, videoPersons });
+      : lib.interleaveFairShare(lib.planProductRefresh(index, { nowMs, videoPersons }));
     const coverage = lib.coverageOf(index, lib.planProductRefresh(index, { nowMs, videoPersons }), { nowMs, videoPersons });
     const io1 = snapshotIo();
     const take = plan.slice(0, byProductLimits.productMaxApiCalls);
@@ -144,13 +144,18 @@ async function main() {
     for (const p of take) byReason[p.reason] = (byReason[p.reason] ?? 0) + 1;
     const holderRows = take.reduce((n, p) => n + p.holders.length, 0);
     const categoryRows = new Set(take.flatMap((p) => p.holders.map((h) => `${h.person}\u0000${h.category}`))).size;
+    // 保存は「人物×カテゴリ」の行ごと（1行に複数の商品があっても1回）。保存は BATCH_CODES 商品ごとなので、同じ行は回ごとに数える
+    let rowWrites = 0;
+    for (let i = 0; i < take.length; i += lib.BATCH_CODES) rowWrites += new Set(take.slice(i, i + lib.BATCH_CODES).flatMap((p) => p.holders.map((h) => `${h.person}\u0000${h.category}`))).size;
     out({ mode: 'dry-run', byProduct: true, videoPersons: videoPersons.size, coverage });
     out({ nextRun: {
       productApiCallsLimit: byProductLimits.productMaxApiCalls,
       products: take.length,
       byReason,
       holderRows,
+      note2: 'holderRows＝反映する商品（人物×商品）の数。dbRowWritesMax＝DB の保存回数（人物×カテゴリの行ごと）の上限',
       dbRowsToUpdateMax: categoryRows,
+      dbRowWritesMax: rowWrites,
       persons: new Set(take.flatMap((p) => p.holders.map((h) => h.person))).size,
       note: '楽天APIは商品1種類につき最大1回（共有キャッシュにあれば0回）。反映先は保存しているすべての人物の行（直近1日以内に確認済みの行は除く）',
     } });
@@ -160,9 +165,10 @@ async function main() {
       if (missing.length) out({ warning: '公開中の商品に見つからない商品コード', missing });
     }
     // カテゴリ検索（コード指定できない商品のあるカテゴリだけ）の対象
-    const { listPersonsWithSearchOnlyItems } = await import('@/lib/price-refresh-runner');
-    const searchOnlyPersons = await listPersonsWithSearchOnlyItems();
-    out({ searchOnly: { persons: searchOnlyPersons.length, relatedRowsWithoutCode: coverage.relatedRows - coverage.lookupRows, note: 'コード指定できない公開中の商品は、残りの楽天APIの回数でカテゴリ検索（人物単位）で更新' } });
+    const targets = lib.searchOnlyTargetsOf(loaded.holders);
+    const pairs = [...targets.values()].reduce((n, m) => n + Object.keys(m).length, 0);
+    const rows = [...targets.values()].reduce((n, m) => n + Object.values(m).reduce((a, b) => a + (b ?? 0), 0), 0);
+    out({ searchOnly: { persons: targets.size, categories: pairs, rows, unidentifiableRows: coverage.relatedRows - coverage.lookupRows - rows, note: 'コード指定できない公開中の商品は、残りの楽天APIの回数でカテゴリ検索（人物単位）で更新。楽天の商品を特定できない行は従来どおり更新できない' } });
     out({ usage: { apiCalls: 0, dbRowsRead: io1.dbRowsRead - io0.dbRowsRead, dbReadKB: kb(io1.dbBytesRead - io0.dbBytesRead) } });
     return;
   }
@@ -250,6 +256,7 @@ async function main() {
   const lib = await import('@/lib/price-refresh-by-product');
   // 商品単位モード：先に商品単位で確認し（楽天APIは商品1種類につき最大1回）、残りの回数・時間でカテゴリ検索を行う
   let productSummary: Awaited<ReturnType<typeof lib.runProductRefresh>> | null = null;
+  let searchOnlyTargets: ReturnType<typeof lib.searchOnlyTargetsOf> | null = null;
   if (byProduct) {
     const { createRedisStateStore, createRedisLookupCache } = await import('@/lib/price-refresh-runner');
     const store = createRedisStateStore();
@@ -262,6 +269,7 @@ async function main() {
       cache: createRedisLookupCache(lib.LOOKUP_CACHE_MAX_AGE_MS),
       videoPersons: productCodes.length ? undefined : await videoPersonsOf(),
       ...(productCodes.length ? { onlyCodes: productCodes } : {}),
+      onHolders: (holders) => { searchOnlyTargets = lib.searchOnlyTargetsOf(holders); },
     });
     const { coverage, ...brief } = productSummary;
     out({ byProduct: { ...brief, apiCallsCounted: rakutenApiCallCount() - calls0 }, coverage: coverage ?? null });
@@ -284,7 +292,8 @@ async function main() {
     maxApiCalls: Math.max(1, limits.maxApiCalls - usedByProduct),
     minIntervalMs: runLimits.minIntervalMs,
     priorityPersons: parsePriorityPersons(process.env.PRICE_REFRESH_PRIORITY_PERSONS),
-    ...(byProduct ? { searchOnly: true } : {}),
+    // 商品単位の後は、コード指定できない商品のある人物・カテゴリだけカテゴリ検索（索引を読めなかった回は何もしない）
+    ...(byProduct ? { searchOnlyTargets: searchOnlyTargets ?? new Map() } : {}),
   });
   await lib.recordByProductRun(productSummary, {
     at: Date.now(), mode: byProduct ? 'by-product' : 'by-person', status: productSummary && productSummary.status !== 'ok' ? productSummary.status : s.status, stoppedBy: s.stoppedBy,

@@ -31,6 +31,8 @@ import {
   NOT_PURCHASABLE_INTERVAL_DAYS,
   buildProductIndex,
   coverageOf,
+  interleaveFairShare,
+  searchOnlyTargetsOf,
   planProductRefresh,
   runProductRefresh,
   type ProductHolder,
@@ -71,6 +73,23 @@ describe('索引（商品コードごとにまとめる）', () => {
       holder('D', '写真集', book('501', { title: '同じ名前 通常版' })),
     ]);
     expect(idx.entries.map((e) => e.code).sort()).toEqual(['book:500', 'book:501', 'shopa:100', 'shopb:100']);
+  });
+});
+
+describe('カテゴリ検索だけで更新する商品（どちらの更新にも入らない商品を作らない）', () => {
+  it('商品コードで確認できない楽天市場の商品は、アフィリエイトURLに book を含む店舗でもカテゴリ検索の対象。特定できない商品だけ対象外', () => {
+    const shopUrl = 'https://item.rakuten.co.jp/bookoffonline/0012345678/';
+    const noCode = { ...ichiba('bookoffonline', '0012345678'), itemCode: undefined, itemUrl: `https://hb.afl.rakuten.co.jp/hgc/x/?pc=${encodeURIComponent(shopUrl)}`, affiliateUrl: `https://hb.afl.rakuten.co.jp/hgc/x/?pc=${encodeURIComponent(shopUrl)}` };
+    const holders = [
+      holder('A', '中古', noCode),
+      holder('A', '写真集', book('1')),                                   // 商品単位で確認
+      holder('B', 'グッズ', ichiba('shop', '5')),                         // itemCode あり＝商品単位で確認
+      holder('B', 'グッズ', { ...ichiba('shop', 'x'), itemCode: undefined }),
+      holder('C', 'グッズ', { ...ichiba('shop', 'y'), itemCode: undefined, itemUrl: 'https://example.com/a', affiliateUrl: '' }), // 特定できない
+    ];
+    expect([...searchOnlyTargetsOf(holders)]).toEqual([['A', { 中古: 1 }], ['B', { グッズ: 1 }]]);
+    const idx = buildProductIndex(holders);
+    expect(idx.entries.map((e) => e.code).sort()).toEqual(['book:1', 'shop:5']);
   });
 });
 
@@ -142,6 +161,20 @@ describe('確認の優先順位', () => {
   });
 });
 
+describe('優先度の低い商品の取り分（枠を優先度の高い商品だけで使い切らない）', () => {
+  it('4件に1件は、優先度に関係なく最後の確認が最も古い商品（未確認が先）', () => {
+    const mk = (code: string, oldest: number | null, reason: 'video_unconfirmed' | 'expired' | 'unconfirmed') => ({ code, reason, oldestCheckedAt: oldest, holders: [holder('A', '写真集', book(code))] });
+    const plan = [
+      ...Array.from({ length: 8 }, (_, i) => mk(`v${i}`, NOW - 8 * DAY, 'video_unconfirmed')),
+      mk('old', NOW - 20 * DAY, 'expired'),
+      mk('never', null, 'unconfirmed'),
+    ];
+    const out = interleaveFairShare(plan);
+    expect(out.map((p) => p.code)).toEqual(['v0', 'v1', 'v2', 'never', 'v3', 'v4', 'v5', 'old', 'v6', 'v7']);
+    expect(new Set(out.map((p) => p.code)).size).toBe(plan.length);
+  });
+});
+
 describe('複数の人物の商品をまとめたコード指定（楽天APIは商品コードごとに1回）', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => {
@@ -206,6 +239,20 @@ describe('複数の人物の商品をまとめたコード指定（楽天APIは�
     expect(fetchMock).not.toHaveBeenCalled();
     expect(r).toMatchObject({ attempted: 0, fromCache: 2, applied: 2 });
     expect(rowOf('B', '写真集')[0]).toMatchObject({ price: 2100, priceFetchedAt: cached.fetchedAt, stockCheckedAt: cached.fetchedAt });
+  });
+
+  it('保存済みの記録の方が新しければ、古いキャッシュの結果で上書きしない（価格・販売状況それぞれ）', async () => {
+    const t = Date.now();
+    const a = book('600', { price: 2000, priceFetchedAt: t - 1000, stockStatus: 'unavailable', stockCheckedAt: t - 1000 });
+    const b = book('600', { price: 2000, priceFetchedAt: t - 9 * DAY, stockStatus: 'unavailable', stockCheckedAt: t - 500 });
+    seed('A', '写真集', [a]); seed('B', '写真集', [b]);
+    const cached: CachedLookup = { itemCode: 'book:600', price: 2100, fetchedAt: t - 2 * DAY, stock: 'available' };
+    const cache = { getMany: async () => new Map([['book:600', cached]]), setMany: vi.fn() };
+    await lookupPricesByCode('', [cand('A', '写真集', a, 'book:600'), cand('B', '写真集', b, 'book:600')], { cache, withStock: true, leaseYieldMs: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rowOf('A', '写真集')[0]).toEqual(a);
+    // B: 価格はキャッシュの方が新しいので反映、販売状況は保存済み（品切れ・新しい）を残す
+    expect(rowOf('B', '写真集')[0]).toMatchObject({ price: 2100, priceFetchedAt: cached.fetchedAt, stockStatus: 'unavailable', stockCheckedAt: t - 500 });
   });
 
   it('人物を指定しない従来の呼び出し（1人の人物）は従来どおり', async () => {

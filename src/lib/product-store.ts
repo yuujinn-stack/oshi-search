@@ -499,9 +499,13 @@ export function applyPriceUpdatesToItems(
   const next = items.map((item) => {
     const u = updates.get(item.id);
     if (!u || productIdentityKey(item) !== u.identityKey) return item;
-    const withStock = applyStockFields(item, u.stock);
+    // 保存済みの記録の方が新しければ、その項目は変えない（共有キャッシュの古い結果や、読んでから保存するまでに別の処理〔動画の販売状況の再確認等〕が
+    // 記録した新しい結果を、古い確認結果で上書きしない）
+    const newerStock = !!u.stock && typeof item.stockCheckedAt === 'number' && item.stockCheckedAt > u.stock.stockCheckedAt;
+    const withStock = newerStock ? item : applyStockFields(item, u.stock);
     if (withStock !== item) stockApplied++;
     if (u.price === undefined || u.priceFetchedAt === undefined) return withStock;
+    if (typeof item.priceFetchedAt === 'number' && item.priceFetchedAt > u.priceFetchedAt) return withStock;
     const review = priceChangeReview(item.id, item.price, u.price);
     if (review) { reviews.push(review); return withStock; }
     applied++;

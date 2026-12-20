@@ -525,10 +525,12 @@ describe('商品単位モードの後のカテゴリ検索だけの実行（sear
       if ((o.summary?.[cats[0]]?.eligible ?? 0) > 0) searched.push(cats[0]);
       return okCategory(0);
     });
-    const summary = { グッズ: { items: 10, eligible: 2 }, 写真集: { items: 10, eligible: 0 } };
-    const r = await runPriceRefreshBatch({ budgetMs: 600_000, lookupPerPerson: 60, searchOnly: true, store, now, persons: [P('a')], relatedIdsOf: async () => new Set<string>(), categorySummaryOf: async () => summary, lookupItemsOf: async () => ({}) });
+    const targets = new Map([['a', { グッズ: 2 }]]);
+    const r = await runPriceRefreshBatch({ budgetMs: 600_000, lookupPerPerson: 60, searchOnlyTargets: targets, store, now, persons: [P('a'), P('b')], relatedIdsOf: async () => new Set<string>(), lookupItemsOf: async () => ({}) });
     expect(spies.lookupPricesByCode).not.toHaveBeenCalled();
     expect(searched).toEqual(['グッズ']);
+    // 対象はコード指定できない商品のある人物だけ（b は処理しない）
+    expect(r.persons.map((p) => p.name)).toEqual(['a']);
     expect(r.persons[0].completed).toBe(true);
   });
 });

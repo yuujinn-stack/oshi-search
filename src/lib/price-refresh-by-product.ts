@@ -16,6 +16,7 @@
 // - 実行ロック・自動停止の印は人物単位の実行と共通（同時に2つ動かない）。
 import { neonSql } from '@/db/client';
 import { getRedis } from '@/lib/redis';
+import { productIdentityKey } from '@/lib/product-store';
 import { lookupCodeOf, lookupPricesByCode, type LookupCache, type LookupCandidate, type LookupResult, type LookupReview } from '@/lib/price-refresh';
 import {
   MAX_CONSECUTIVE_FAILURES,
@@ -94,6 +95,21 @@ export function buildProductIndex(holders: readonly ProductHolder[], relatedRows
     if (list) list.push(h); else byCode.set(code, [h]);
   }
   return { entries: [...byCode].map(([code, hs]) => ({ code, holders: hs })), relatedRows, lookupRows };
+}
+
+/**
+ * カテゴリ検索だけで更新する商品（コード指定できず、楽天の同一性キーはある公開中の商品）の、人物 → カテゴリ → 件数（純粋関数）。
+ * 商品単位の確認と同じ lookupCodeOf で分けるため、どちらにも入らない商品は「楽天の商品を特定できない」商品だけ（従来も更新できない）
+ */
+export function searchOnlyTargetsOf(holders: readonly ProductHolder[]): Map<string, Partial<Record<ProductCategory, number>>> {
+  const out = new Map<string, Partial<Record<ProductCategory, number>>>();
+  for (const h of holders) {
+    if (lookupCodeOf(h.item) || !productIdentityKey(h.item)) continue;
+    const m = out.get(h.person) ?? {};
+    m[h.category] = (m[h.category] ?? 0) + 1;
+    out.set(h.person, m);
+  }
+  return out;
 }
 
 /** 行の最後の確認日時（価格の取得・販売状況の確認の新しい方。無ければ null＝未確認） */
@@ -185,6 +201,36 @@ export function planProductRefresh(index: ProductIndex, opts: PlanOptions): Plan
     || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 }
 
+/** 確認の枠のうち、優先度に関係なく「最後の確認が最も古い商品（未確認が先）」に回す割合（4件に1件） */
+export const FAIR_SHARE_EVERY = 4;
+
+/**
+ * 優先順の一覧に、古い順の一覧を一定の割合（FAIR_SHARE_EVERY 件に1件）で差し込む（純粋関数）。
+ * 優先度の高い商品が多くても、1回の実行の枠の 1/FAIR_SHARE_EVERY は優先度の低い未確認・長期間未確認の商品に使われる
+ * （優先度の高い商品だけで枠を使い切って、ほかの商品が更新されないままにならない）。
+ */
+export function interleaveFairShare(plan: readonly PlannedProduct[], every = FAIR_SHARE_EVERY): PlannedProduct[] {
+  const byAge = [...plan].sort((a, b) =>
+    (a.oldestCheckedAt ?? 0) - (b.oldestCheckedAt ?? 0) || b.holders.length - a.holders.length || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const used = new Set<string>();
+  const out: PlannedProduct[] = [];
+  let i = 0, j = 0;
+  const nextFrom = (list: readonly PlannedProduct[], k: number): [PlannedProduct | undefined, number] => {
+    while (k < list.length && used.has(list[k].code)) k++;
+    return [list[k], k];
+  };
+  while (out.length < plan.length) {
+    let p: PlannedProduct | undefined;
+    if (every > 0 && (out.length + 1) % every === 0) [p, j] = nextFrom(byAge, j);
+    if (!p) [p, i] = nextFrom(plan, i);
+    if (!p) [p, j] = nextFrom(byAge, j);
+    if (!p) break;
+    used.add(p.code);
+    out.push(p);
+  }
+  return out;
+}
+
 /** 商品単位の確認状況（管理画面の表示用） */
 export interface ProductCoverage {
   at: number;
@@ -235,8 +281,8 @@ export function coverageOf(index: ProductIndex, plan: readonly PlannedProduct[],
 // ── DB の読み取り ─────────────────────────────────────────────────────────────
 
 /**
- * 索引の行を DB から読む（読み取りのみ）。公開中（判定 related）で、楽天ブックスの URL または楽天市場の itemCode を持つ商品だけ
- * （price-refresh-runner の lookupItemsFromDb と同じ広めの条件。最終的な判定は lookupCodeOf）。商品名は読まない（転送量を抑える。
+ * 索引の行を DB から読む（読み取りのみ）。公開中（判定 related）の商品すべて（コード指定できるかは lookupCodeOf で決める。
+ * SQL の近似で絞ると、どちらの更新にも入らない商品ができるため絞らない）。商品名は読まない（転送量を抑える。
  * 楽天ブックスの検索語は確認する商品だけ後で読む）。人物名を含むかは DB 側で判定する。
  */
 export async function loadProductHolders(): Promise<{ holders: ProductHolder[]; relatedRows: number }> {
@@ -245,14 +291,8 @@ export async function loadProductHolders(): Promise<{ holders: ProductHolder[]; 
       json_build_array(t.e->'id', t.e->'itemUrl', t.e->'affiliateUrl', t.e->'itemCode', t.e->'priceFetchedAt', t.e->'stockCheckedAt', t.e->'stockStatus',
         strpos(replace(replace(coalesce(t.e->>'title', ''), ' ', ''), '　', ''), replace(replace(p.person_name, ' ', ''), '　', '')) > 0) AS e
     FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.items) AS t(e)
-    JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'
-    WHERE coalesce(t.e->>'itemUrl', '') ILIKE '%books.rakuten.co.jp%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%books.rakuten.co.jp%'
-      OR coalesce(t.e->>'itemUrl', '') ILIKE '%item.rakuten.co.jp%book%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%item.rakuten.co.jp%book%'
-      OR lower(coalesce(t.e->>'itemCode', '')) ~ '^[a-z0-9][a-z0-9_-]*:[0-9]+$'`) as { p: string; c: ProductCategory; e: unknown[] }[];
+    JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'`) as { p: string; c: ProductCategory; e: unknown[] }[];
   countDbRead(0, rows);
-  const [{ n }] = (await neonSql`
-    SELECT count(*)::int AS n FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.items) AS t(e)
-    JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'`) as { n: number }[];
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
   const holders = rows.map(({ p, c, e }) => ({
@@ -269,7 +309,7 @@ export async function loadProductHolders(): Promise<{ holders: ProductHolder[]; 
     },
     named: e[7] === true,
   } satisfies ProductHolder));
-  return { holders, relatedRows: n };
+  return { holders, relatedRows: holders.length };
 }
 
 /** 確認する商品の商品名（楽天ブックスの検索語に使う）を読む。キーは JSON [人物, カテゴリ, 商品ID] */
@@ -329,6 +369,8 @@ export interface ByProductRunOptions {
   /** 手動テスト用：この商品コードだけ確認する（優先順位・確認の間隔は無視） */
   onlyCodes?: readonly string[];
   maxConsecutiveFailures?: number;
+  /** 読み込んだ索引の行（カテゴリ検索だけの実行の対象 searchOnlyTargetsOf を作るため。DB を2回読まない） */
+  onHolders?: (holders: readonly ProductHolder[]) => void;
   /** テスト用 */
   loadHolders?: () => Promise<{ holders: ProductHolder[]; relatedRows: number }>;
   loadTitles?: (holders: readonly ProductHolder[]) => Promise<Map<string, string>>;
@@ -398,10 +440,13 @@ async function runInner(opts: ByProductRunOptions, now: () => number): Promise<B
   const sum = emptySummary('ok', 'all_done');
   const nowMs = now();
   const loaded = await (opts.loadHolders ?? loadProductHolders)();
+  opts.onHolders?.(loaded.holders);
   const index = buildProductIndex(loaded.holders, loaded.relatedRows);
   const planOpts: PlanOptions = { nowMs, videoPersons: opts.videoPersons };
-  let plan = planProductRefresh(index, planOpts);
-  sum.coverage = coverageOf(index, plan, planOpts);
+  const prioritized = planProductRefresh(index, planOpts);
+  sum.coverage = coverageOf(index, prioritized, planOpts);
+  // 枠の 1/4 は優先度に関係なく最も古い商品（未確認が先）に回す
+  let plan = interleaveFairShare(prioritized);
   if (opts.onlyCodes?.length) {
     const only = new Set(opts.onlyCodes);
     // 手動テスト：指定した商品コードだけ（確認の間隔は無視。反映先は保存しているすべての人物）

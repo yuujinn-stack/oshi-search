@@ -325,10 +325,11 @@ export interface RunOptions {
   lookupCache?: LookupCache | null;
   /**
    * 商品単位モード（src/lib/price-refresh-by-product.ts）の後に動かす、カテゴリ検索だけの実行。
-   * コード指定できる商品は商品単位で確認するため、(B) コード指定はしない。カテゴリ検索は、コード指定できない公開中の商品
-   * （楽天市場の商品コードを保存していない商品など）があるカテゴリ・人物だけ行う（それ以外の人物・カテゴリは楽天APIを呼ばない）
+   * 値は「人物 → カテゴリ → コード指定できない（lookupCodeOf が null で、楽天の同一性キーはある）公開中の商品の数」。
+   * コード指定できる商品は商品単位で確認するため、(B) コード指定はしない。カテゴリ検索はこの人物・カテゴリだけ行う
+   * （判定は price-refresh-by-product の searchOnlyTargetsOf。SQL の近似ではなくコード指定と同じ関数で決める）
    */
-  searchOnly?: boolean;
+  searchOnlyTargets?: ReadonlyMap<string, Partial<Record<ProductCategory, number>>>;
   /** テスト用 */
   persons?: PersonWithConfig[];
   relatedIdsOf?: (personName: string) => Promise<Set<string>>;
@@ -352,39 +353,6 @@ export async function categorySummaryFromDb(personName: string): Promise<Categor
     FROM products p WHERE p.person_name = ${personName}`) as { category: ProductCategory; items: number; eligible: number }[];
   countDbRead(0, rows);
   return Object.fromEntries(rows.map((r) => [r.category, { items: r.items, eligible: r.eligible }])) as CategorySummary;
-}
-
-/**
- * コード指定できないかもしれない公開中の商品の条件（lookupItemsFromDb の「広めに絞る」条件の否定）。
- * この条件の商品はカテゴリ検索でしか価格・販売状況を更新できない
- */
-const SEARCH_ONLY_SQL = `NOT (coalesce(t.e->>'itemUrl', '') ILIKE '%books.rakuten.co.jp%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%books.rakuten.co.jp%'
-  OR coalesce(t.e->>'itemUrl', '') ILIKE '%item.rakuten.co.jp%book%' OR coalesce(t.e->>'affiliateUrl', '') ILIKE '%item.rakuten.co.jp%book%'
-  OR lower(coalesce(t.e->>'itemCode', '')) ~ '^[a-z0-9][a-z0-9_-]*:[0-9]+$')`;
-
-/**
- * カテゴリ検索だけの実行（searchOnly）用のカテゴリの要約。eligible は「判定が related で、コード指定できない商品」の数
- * （0 のカテゴリは楽天を検索しない）。商品の中身は読まない
- */
-export async function searchOnlyCategorySummaryFromDb(personName: string): Promise<CategorySummary> {
-  const rows = (await neonSql.query(`
-    SELECT p.category, jsonb_array_length(p.items)::int AS items,
-      (SELECT count(*)::int FROM jsonb_array_elements(p.items) t(e)
-        JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'
-        WHERE ${SEARCH_ONLY_SQL}) AS eligible
-    FROM products p WHERE p.person_name = $1`, [personName])) as { category: ProductCategory; items: number; eligible: number }[];
-  countDbRead(0, rows);
-  return Object.fromEntries(rows.map((r) => [r.category, { items: r.items, eligible: r.eligible }])) as CategorySummary;
-}
-
-/** コード指定できない公開中の商品がある人物（カテゴリ検索だけの実行の対象） */
-export async function listPersonsWithSearchOnlyItems(): Promise<string[]> {
-  const rows = (await neonSql.query(`
-    SELECT DISTINCT p.person_name FROM products p CROSS JOIN LATERAL jsonb_array_elements(p.items) t(e)
-    JOIN verdicts v ON v.person_name = p.person_name AND v.product_id = t.e->>'id' AND v.verdict = 'related'
-    WHERE ${SEARCH_ONLY_SQL}`)) as { person_name: string }[];
-  countDbRead(0, rows);
-  return rows.map((r) => r.person_name);
 }
 
 // コード指定の候補の並び（従来の selectLookupCandidates と同じ：取得日時の古い順〔不明は最初〕→ カテゴリの順 → 保存の順）
@@ -547,7 +515,8 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
 
   try {
     const persons = opts.persons ?? (await getAllPersonsMerged());
-    const withProducts = new Set(opts.persons ? persons.map((p) => p.name) : opts.searchOnly ? await listPersonsWithSearchOnlyItems() : await listPersonsWithProducts());
+    const searchOnly = opts.searchOnlyTargets;
+    const withProducts = new Set(searchOnly ? [...searchOnly.keys()] : opts.persons ? persons.map((p) => p.name) : await listPersonsWithProducts());
     const byName = new Map(persons.filter((p) => withProducts.has(p.name)).map((p) => [p.name, p]));
     const states = await store.getAll();
     const minInterval = opts.minIntervalMs ?? DAY_MS;
@@ -557,7 +526,10 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
     const lookupCache = opts.lookupCache === undefined ? createRedisLookupCache(lookupFreshMs) : opts.lookupCache;
     const relatedIdsOf = opts.relatedIdsOf ?? relatedIdsFromDb;
     const fingerprintOf = opts.fingerprintOf ?? fingerprintFromDb;
-    const categorySummaryOf = opts.categorySummaryOf ?? (opts.searchOnly ? searchOnlyCategorySummaryFromDb : categorySummaryFromDb);
+    // カテゴリ検索だけの実行：コード指定できない公開中の商品のあるカテゴリだけ検索する（それ以外のカテゴリは楽天APIを呼ばない）
+    const categorySummaryOf = searchOnly
+      ? async (name: string): Promise<CategorySummary> => Object.fromEntries(Object.entries(searchOnly.get(name) ?? {}).map(([c, n]) => [c, { items: n ?? 0, eligible: n ?? 0 }])) as CategorySummary
+      : opts.categorySummaryOf ?? categorySummaryFromDb;
     const lookupItemsOf = opts.lookupItemsOf ?? lookupItemsFromDb;
     // 1回の実行の上限（楽天APIの回数・カテゴリ数）。超えそうなら次の作業を始めず、続きは次回（進み具合は保存済み）
     const callsUsed = () => rakutenApiCallCount() - run.calls;
@@ -658,7 +630,7 @@ async function runBatchInner(opts: RunOptions, storeOrNull: RefreshStateStore | 
       // (B) コード指定（取得日時が不明・古い公開中の商品。カテゴリ検索を最後まで終えた人物だけ）
       let lookup: LookupResult | undefined;
       let lookupTruncated = false;
-      const lookupPerPerson = opts.searchOnly ? 0 : opts.lookupPerPerson ?? 0;
+      const lookupPerPerson = searchOnly ? 0 : opts.lookupPerPerson ?? 0;
       if (finishedCategories && !limitStop && !rateLimited && !errorStopped && now() < deadline && lookupPerPerson > 0) {
         // 候補になりうる商品だけを DB で絞って読む（人物の全商品は読まない）
         const nowMs = now();
