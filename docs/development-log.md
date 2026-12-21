@@ -7831,7 +7831,7 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 
 **テスト：** 日向坂46（公演日・欠席者）、乃木坂46 11th（DAY1 分割・阪口珠美・掛橋沙耶香・齋藤飛鳥）、8th 新4期生、櫻坂46 小池美波のテストを追加・更新（62件）。
 
-## Task 243 — 商品確認管理画面（/admin/product-check）に期別・所属状態の絞り込みを追加（2026-12-21・未commit・本番デプロイなし）
+## Task 243 — 商品確認管理画面（/admin/product-check）に期別・所属状態の絞り込みを追加（2026-12-21・本番反映済み）
 
 **目的：** 人物一覧を「グループ × 期別 × 所属状態」で絞り込み、既存の検索・ジャンル・確認状態・並び替えと組み合わせられるようにする（例：乃木坂46 × 4期生 × 現役、櫻坂46 × 現役 × 未確認）。
 
@@ -7856,3 +7856,5 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 未マージのリモートブランチ・ローカルブランチ・他の worktree に product-check・person-meta・group-membership の変更なし（競合なし）。Task 番号は origin/main の Task 242 の次
 - 画面確認：ローカルに Redis の接続情報が無く、既存の Redis チェックで本画面を開けないため、同じ実データ（persons・person_meta・所属履歴）で ProductCheckPersonSection を描画する一時ページ（コミットしない）を Playwright で操作。乃木坂46 × 4期生 × 現役 = 9人、× 1期生 × 卒業・脱退 = 33人、櫻坂46 に変更で期別が全期に戻る、櫻坂46 × 現役 × 未確認 = 30人、日向坂46 × 2期生 × 要修正 = 0人（データどおり）、検索「賀喜」× 乃木坂46 × 4期生 = 1人、Snow Man は「期別なし」で無効、クリアで全フィルターが初期状態に戻り人数表示も消える。POST 等の書き込みリクエストは0件
 - DB は読み取りのみ（書き込み・削除なし）
+- 本番反映（2026-12-21・ユーザー承認）：origin/main d8adc01..b20bfa9（fast-forward）→ Vercel 本番 `dpl_HevTJjZTqNvBSuNJcoB4WvQ39NSX`（Ready・oshi-search.jp）。公開トップ 200、/admin/product-check は未ログインで 307。本番の管理画面のログイン後の表示は未確認
+- 戻し方：`git revert b20bfa9` → push、または Vercel で d8adc01 のデプロイ（`oshi-search-tjju-7exjodjt2`）を本番へ
