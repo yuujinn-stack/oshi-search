@@ -7830,3 +7830,29 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 既存データ（今回より前から）に、完全生産限定盤が在籍していないメンバーや欠席者の行にも入っている（例：影山優佳・山下葉留花の 17577044、五期生の 3回目・4回目）。人物ページのライブ映像コーナーは在籍期間と absentMembers で出さないため、既存データは変更していない。
 
 **テスト：** 日向坂46（公演日・欠席者）、乃木坂46 11th（DAY1 分割・阪口珠美・掛橋沙耶香・齋藤飛鳥）、8th 新4期生、櫻坂46 小池美波のテストを追加・更新（62件）。
+
+## Task 243 — 商品確認管理画面（/admin/product-check）に期別・所属状態の絞り込みを追加（2026-12-21・未commit・本番デプロイなし）
+
+**目的：** 人物一覧を「グループ × 期別 × 所属状態」で絞り込み、既存の検索・ジャンル・確認状態・並び替えと組み合わせられるようにする（例：乃木坂46 × 4期生 × 現役、櫻坂46 × 現役 × 未確認）。
+
+**変更ファイル：**
+- `src/app/admin/product-check/person-filters.ts`（新規）：絞り込みの純粋関数。`applyGroupFilters`・`generationOptions`・`membershipCategory`・`membershipCounts`・`groupOptions`
+- `src/app/admin/product-check/page.tsx`：
+  - `getAllMembershipRecords` + `resolvePersonMemberships` で各人物のグループごとの所属（`memberships`）を渡す（読み取りのみ）
+  - person_meta の取得元を旧 Redis キー `admin:person-meta` から Neon（`getAllPersonMetas`）に変更。保存（`/api/admin/person-meta` → `upsertPersonMeta`）は DB だけに書くため、従来は期別・活動状態・メモ・優先度が古い Redis の値で表示されていた
+- `src/app/admin/product-check/ProductCheckPersonSection.tsx`：グループ選択の横に期別プルダウン、確認状態の上に所属状態ボタン（全メンバー／現役／卒業・脱退／その他・未設定）。人数表示・クリアボタンに反映
+- `src/app/admin/product-check/__tests__/person-filters.test.ts`（新規・14件）
+
+**仕様・設計上の判断：**
+- 所属状態は「選択したグループに対する所属状態」（`src/lib/group-membership.ts` の解釈：所属履歴の行 → 無ければ persons.group + person_meta.activityStatus）。careerStatus（芸能活動全体）は使わない。グループ未選択時は各人物の登録グループ（persons.group_name）に対する状態
+- 分類は値の対応付けのみ：active → 現役、graduated / withdrawn → 卒業・脱退、それ以外（hiatus / retired / unknown / 未登録）→ その他・未設定（推測しない）。「その他・未設定」は該当者がいるときだけ表示
+- グループ絞り込みは persons.group に加え、所属履歴（person_group_memberships）の行があるグループも対象（グループページの所属者と同じ）。formerGroupNames だけの関係は含めない。グループの選択肢にも所属履歴の行のグループを追加
+- 期別は person_meta.generation の値をそのまま使い、選択中グループの所属者が持つ値から動的に生成（数字の順・件数付き、未設定者がいれば「期別未設定」）。グループ未選択・期別の登録が無いグループでは無効化。generation は人物に1つでグループ別ではない点に注意
+- グループ変更で期別をリセット。所属状態は区分がグループ共通のため保持。クリアで両方初期化
+- 人物・商品・AI判定・楽天取得・定期実行・一括処理・公開ページ・DB スキーマは変更なし
+
+**確認：** tsc OK（`.next/dev/types` の既存エラーのみ）、テスト14件 PASS。本番DB（読み取りのみ）で：乃木坂46 期別 1〜6期生・所属者97（現役33／卒業・脱退64）、櫻坂46 1〜4期生（44人）、日向坂46 1〜5期生（46人）、Snow Man・King & Prince は期別なし→無効。乃木坂46 × 4期生 × 現役 = 9人、乃木坂46 × 1期生 × 卒業・脱退 = 33人。本番デプロイ前の確認（origin/main d8adc01 からの worktree・ブランチ `feat/product-check-generation-filter`）：
+- 本番ビルド（next build --webpack）成功。tsc はエラーなし（作業元のローカル main で出ていた `.next/dev/types` のエラーは、ローカルの開発サーバーが残した古い型ファイルで、クリーンな状態のビルドには出ない）
+- 未マージのリモートブランチ・ローカルブランチ・他の worktree に product-check・person-meta・group-membership の変更なし（競合なし）。Task 番号は origin/main の Task 242 の次
+- 画面確認：ローカルに Redis の接続情報が無く、既存の Redis チェックで本画面を開けないため、同じ実データ（persons・person_meta・所属履歴）で ProductCheckPersonSection を描画する一時ページ（コミットしない）を Playwright で操作。乃木坂46 × 4期生 × 現役 = 9人、× 1期生 × 卒業・脱退 = 33人、櫻坂46 に変更で期別が全期に戻る、櫻坂46 × 現役 × 未確認 = 30人、日向坂46 × 2期生 × 要修正 = 0人（データどおり）、検索「賀喜」× 乃木坂46 × 4期生 = 1人、Snow Man は「期別なし」で無効、クリアで全フィルターが初期状態に戻り人数表示も消える。POST 等の書き込みリクエストは0件
+- DB は読み取りのみ（書き込み・削除なし）

@@ -6,6 +6,16 @@ import PersonAiJudgeButton from './PersonAiJudgeButton';
 import PersonRakutenFetchButton from './PersonRakutenFetchButton';
 import type { PersonPriority, ActivityStatus } from '@/app/admin/work-check/work-check-types';
 import type { PersonOption } from '@/components/admin/PersonCombobox';
+import type { ResolvedMembership } from '@/lib/group-membership';
+import {
+  applyGroupFilters,
+  generationOptions,
+  groupOptions,
+  membershipCounts,
+  GENERATION_ALL,
+  MEMBERSHIP_FILTER_LABELS,
+  type MembershipFilter,
+} from './person-filters';
 
 const ACTIVITY_BADGE: Record<ActivityStatus, { label: string; cls: string }> = {
   active:    { label: '現役',   cls: 'bg-green-100 text-green-700' },
@@ -44,6 +54,8 @@ export interface PersonWithProductStats {
   currentGroupName?: string;
   formerGroupNames?: string[];
   membershipNote?: string;
+  /** グループごとの所属（src/lib/group-membership.ts の resolvePersonMemberships） */
+  memberships?: ResolvedMembership[];
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -426,12 +438,21 @@ export default function ProductCheckPersonSection({ persons }: Props) {
   const [groupFilter, setGroupFilter] = useState('');
   const [genreFilter, setGenreFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [generationFilter, setGenerationFilter] = useState(GENERATION_ALL);
+  const [membershipFilter, setMembershipFilter] = useState<MembershipFilter>('all');
   const [sort, setSort] = useState<SortKey>('importedAt_desc');
   const [recentOpen, setRecentOpen] = useState(true);
 
-  const groups = useMemo(
-    () => Array.from(new Set(persons.map((p) => p.group).filter(Boolean))).sort(),
-    [persons],
+  const groups = useMemo(() => groupOptions(persons), [persons]);
+  // 期別の選択肢：選択中グループの所属者が持つ期別の値から動的に作る（無ければ [] ＝ 期別フィルター無効）
+  const genOptions = useMemo(() => generationOptions(persons, groupFilter), [persons, groupFilter]);
+  // 所属状態の人数（グループ・期別を適用した後）
+  const memberCounts = useMemo(
+    () => membershipCounts(
+      applyGroupFilters(persons, { group: groupFilter, generation: generationFilter, membership: 'all' }),
+      groupFilter,
+    ),
+    [persons, groupFilter, generationFilter],
   );
   const genres = useMemo(
     () => Array.from(new Set(persons.map((p) => p.genre).filter(Boolean) as string[])).sort(),
@@ -460,20 +481,30 @@ export default function ProductCheckPersonSection({ persons }: Props) {
       );
     }
 
-    if (groupFilter) list = list.filter((p) => p.group === groupFilter);
+    list = applyGroupFilters(list, { group: groupFilter, generation: generationFilter, membership: membershipFilter });
     if (genreFilter) list = list.filter((p) => p.genre === genreFilter);
     if (statusFilter !== 'all') list = list.filter((p) => p.checkStatus === statusFilter);
 
     return sortPersons(list, sort);
-  }, [persons, searchQuery, groupFilter, genreFilter, statusFilter, sort]);
+  }, [persons, searchQuery, groupFilter, generationFilter, membershipFilter, genreFilter, statusFilter, sort]);
 
-  const isFiltered = !!searchQuery.trim() || !!groupFilter || !!genreFilter || statusFilter !== 'all';
+  const isFiltered =
+    !!searchQuery.trim() || !!groupFilter || !!genreFilter || statusFilter !== 'all' ||
+    generationFilter !== GENERATION_ALL || membershipFilter !== 'all';
 
   function clearAll() {
     setSearchQuery('');
     setGroupFilter('');
     setGenreFilter('');
     setStatusFilter('all');
+    setGenerationFilter(GENERATION_ALL);
+    setMembershipFilter('all');
+  }
+
+  // グループを変えたら期別はリセット（所属状態は区分がグループ共通のため保持）
+  function changeGroup(g: string) {
+    setGroupFilter(g);
+    setGenerationFilter(GENERATION_ALL);
   }
 
   // ManualProductModal 用: 全人物の最低限データ（useMemo でメモ化）
@@ -576,12 +607,32 @@ export default function ProductCheckPersonSection({ persons }: Props) {
           {/* グループフィルター */}
           <select
             value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
+            onChange={(e) => changeGroup(e.target.value)}
             className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-slate-300"
           >
             <option value="">全グループ</option>
             {groups.map((g) => (
               <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+
+          {/* 期別フィルター（選択中グループに期別の登録がある場合だけ有効） */}
+          <select
+            value={generationFilter}
+            onChange={(e) => setGenerationFilter(e.target.value)}
+            disabled={genOptions.length === 0}
+            title={
+              !groupFilter
+                ? 'グループを選択すると期別で絞り込めます'
+                : genOptions.length === 0
+                  ? 'このグループには期別の登録がありません'
+                  : undefined
+            }
+            className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-slate-300 disabled:bg-gray-50 disabled:text-gray-300"
+          >
+            <option value={GENERATION_ALL}>{genOptions.length === 0 && groupFilter ? '期別なし' : '全期'}</option>
+            {genOptions.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}（{o.count}）</option>
             ))}
           </select>
 
@@ -616,7 +667,35 @@ export default function ProductCheckPersonSection({ persons }: Props) {
           </select>
         </div>
 
-        {/* 行2: ステータスフィルター */}
+        {/* 行2: 所属状態フィルター（選択したグループに対する所属状態。未選択時は各人物の登録グループ） */}
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <span
+            className="text-gray-400 shrink-0"
+            title={groupFilter ? `${groupFilter} に対する所属状態` : 'グループ未選択時は各人物の登録グループに対する所属状態'}
+          >
+            所属状態{groupFilter ? '' : '（登録グループ）'}:
+          </span>
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+            {(['all', 'active', 'former', 'other'] as MembershipFilter[])
+              .filter((key) => key !== 'other' || memberCounts.other > 0 || membershipFilter === 'other')
+              .map((key, i) => (
+                <button
+                  key={key}
+                  onClick={() => setMembershipFilter(key)}
+                  className={`px-2.5 py-1.5 text-[11px] ${i > 0 ? 'border-l border-gray-200' : ''} ${
+                    membershipFilter === key
+                      ? 'bg-slate-700 text-white font-medium'
+                      : 'text-gray-500 hover:bg-gray-50'
+                  }`}
+                >
+                  {MEMBERSHIP_FILTER_LABELS[key]}
+                  {key !== 'all' && <span className="ml-1 tabular-nums opacity-70">{memberCounts[key]}</span>}
+                </button>
+              ))}
+          </div>
+        </div>
+
+        {/* 行3: ステータスフィルター */}
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <span className="text-gray-400 shrink-0">確認状態:</span>
           <div className="flex rounded-lg border border-gray-200 overflow-hidden">

@@ -3,7 +3,9 @@ import { getBatchMeta, getAllStoredProducts } from '@/lib/product-store';
 import { getAllVerdicts } from '@/lib/judgment-store';
 import { computePersonProductStats, type PersonProductStats } from '@/lib/product-check-stats';
 import { getAllImportedPersonsOrThrow } from '@/lib/imported-persons';
-import { getRedis } from '@/lib/redis';
+import { getAllPersonMetas } from '@/lib/person-meta';
+import { getAllMembershipRecords } from '@/lib/group-membership-store';
+import { groupMembershipRecords, resolvePersonMemberships } from '@/lib/group-membership';
 import { pingRedis } from '@/lib/redis-health';
 import RedisErrorBanner from '@/components/admin/RedisErrorBanner';
 import BatchButton from './BatchButton';
@@ -47,29 +49,20 @@ export default async function AdminProductCheckPage() {
     );
   }
 
-  // importedPersons（aliases/importedAt/dataFetchStatus） + personMetaMap（memo/priority）を並列取得
+  // importedPersons（aliases/importedAt/dataFetchStatus） + personMetaMap（memo/priority/期別/所属）を取得
   let importedPersons: Awaited<ReturnType<typeof getAllImportedPersonsOrThrow>> = [];
-  let personMetaMap: Record<string, PersonMeta> = {};
   try {
     importedPersons = await getAllImportedPersonsOrThrow();
   } catch (err) {
     return <RedisErrorBanner detail={String(err)} />;
   }
-  try {
-    const redis = getRedis();
-    if (redis) {
-      const raw = await redis.hgetall('admin:person-meta');
-      if (raw) {
-        for (const [k, v] of Object.entries(raw)) {
-          try {
-            personMetaMap[k] = (typeof v === 'string' ? JSON.parse(v) : v) as PersonMeta;
-          } catch { /* skip */ }
-        }
-      }
-    }
-  } catch { /* 取得失敗時は空のまま */ }
+  // person_meta の正本は Neon（保存は /api/admin/person-meta → upsertPersonMeta）。取得失敗時は {} のまま
+  const personMetaMap: Record<string, PersonMeta> = await getAllPersonMetas();
 
   const importedMap = new Map(importedPersons.map((p) => [p.name, p]));
+
+  // グループごとの所属（期別・所属状態の絞り込み用。読み取りのみ。取得失敗時は [] で従来どおり persons.group で解釈）
+  const recordsByPerson = groupMembershipRecords(await getAllMembershipRecords());
 
   // 全人物の判定統計を並列取得
   const statsMap: Record<string, PersonProductStats> = {};
@@ -117,6 +110,11 @@ export default async function AdminProductCheckPage() {
       currentGroupName: meta?.currentGroupName,
       formerGroupNames: meta?.formerGroupNames,
       membershipNote: meta?.membershipNote,
+      memberships: resolvePersonMemberships(
+        { name: p.name, group: p.group ?? '' },
+        meta,
+        recordsByPerson.get(p.name),
+      ),
     };
   });
 
