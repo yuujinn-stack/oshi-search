@@ -7709,3 +7709,29 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **古い結果での上書きの防止**: `applyPriceUpdatesToItems`（保存直前に読み直した行に反映）で、保存済みの priceFetchedAt・stockCheckedAt の方が新しい項目は変えない（共有キャッシュの古い結果、読んでから保存までに動画の販売状況の再確認が記録した結果を守る）
 - **保存回数の見込みの訂正**: 1,095 は反映する商品（人物×商品）の数、保存は人物×カテゴリの行ごと。1/4 を古い順に回すと保存している人数の多い商品も入るため、1回の見込みは反映する商品 最大約5,600・保存 最大約680回（以前の「約400行」は優先順だけの見込み）
 - **復旧**: 新規 `scripts/price-refresh/price-fields-backup.ts`（4項目だけのバックアップ〔全2,430行・124,125商品・1.4MB、人物ごとに読む〕と、--since 以降に確認された商品だけを戻す復旧。既定は確認のみ）。有効にする前のバックアップ `~/oshi-search-backups/2026-12-20-price-by-product/price-fields-before-enable.json.gz`
+
+## Task 241：推しビデオメーカー STEP3「CapCut音声と台本の対応付け」の速さの判定を警告に（2026-12-21・未commit・本番未反映）
+
+- **発端**: SixTONES「ライブDVD・Blu-ray紹介」の CapCut 音声付きジョブ（3df517f8）が「04-third 速さの比 0.65・台本と音声の内容が合っていない可能性」で停止
+- **原因**（実際の WAV・SRT で再現）: 速さの判定（oshi-video-maker `checkNarrationPace`）は読み上げの秒数を「字幕の始め〜終わり」で測っていた。04-third は文中の「。」の後に 0.62秒の無音があり、さらに次の文の「ラスト」が「を」と切れ目なく読まれて同じ字幕「をラスト」に入り、04-third の時間に含まれた。声が出ている時間で測ると 0.80（基準 0.72 以上）で、内容は台本どおり。判定は速さの比だけで内容不一致と断定し、致命的エラーとして止めていた
+- **変更したファイル（oshi-video-maker・ワークツリー `~/dev/oshi-video-maker-pace-warning`・ブランチ fix/capcut-pace-warning）**:
+  - `src/compositions/site/siteScript.ts`: `checkNarrationPace` を「字幕の時間」と「声が出ている時間（発話区間。文中・前後の無音を除く）」の両方で測り、両方で基準を下回った文だけを遅い文にする（比は高いほう）。読みにかな以外（英字・数字・漢字）が残る文は比べない。比べられる文が2つ未満なら判断しない。結果に slow・ratios を追加。`voicedSecondsWithin` 追加
+  - 新規 `src/compositions/site/capcutWarning.ts`: 警告の失敗の原因（1行・末尾に `〔pace-warning:{JSON}〕`）、確認済み警告 `capcutWarningAck` の検証、`paceAckCovers`（同じパート・速さの比 ±0.03 の警告だけ解除）
+  - `src/compositions/site/siteInput.ts`: `capcutWarningAck` を読む（CapCut 音声付きのジョブだけ）
+  - `scripts/siteProduce.ts`: 速さだけの不一致は警告として止める（印付き）。確認済みの同じ警告なら続行し、QA の narration-pace を WARN・metadata に記録。確認済み警告のジョブは警告で止まった生成の撮影画面（screens/）を使い回す（`loadReusableCapture`。使えなければ撮り直す）
+  - `scripts/videoProbe.ts`: `probeAudio` が壊れたファイルで TypeError になっていたのを「音声なし」として扱う（「音声ファイルに音声がありません」で停止）
+  - テスト: 新規 `capcutPaceWarning.test.ts`（10件・今回の実測値）、`liveHistoryCapcutSync.test.ts` に1件、fixture `site-live-history-input.json`
+- **変更したファイル（oshi-search・ワークツリー `~/dev/oshi-search-pace-warning`・ブランチ fix/capcut-pace-warning）**:
+  - 新規 `src/lib/video-capcut-warning.ts`: 失敗の原因から警告（パート・速さの比・撮影データの場所）を読む、確認済み警告を作る
+  - `src/server/video-jobs/job-store.ts`: `continueVideoJobAfterWarning`（警告で止まった CapCut 音声付きのサイト誘導リールだけ。元ジョブの template_input をそのまま複製し capcutWarningAck を付けた queued ジョブを作る。台本の作り直し・商品・販売状況の再取得はしない）
+  - 新規 `src/app/api/admin/video-jobs/[id]/continue-warning/route.ts`
+  - `src/app/admin/video-maker/VideoMakerClient.tsx`: 生成履歴に「⚠ 警告の確認待ち」、詳細に警告の内容・対象パート・速さの比と「警告を確認して生成を続ける」（確認ダイアログあり）。通常の失敗の表示・再生成は従来どおり
+  - テスト: 新規 `job-store-capcut-warning.test.ts`（5件）
+- **設計上の判断・注意点**:
+  - 警告にするのは速さの比だけの不一致。音声・SRT の不足、破損、パートの欠落、対応付けの失敗（一致度 0.5 未満・区切り候補が複数）、画面の長さの上限超過は従来どおりエラー（印なし・続行ボタンなし）
+  - 確認した警告だけを解除: パートが増えた・比が 0.03 を超えて変わった場合は再び警告で止まる。再生成（retry）は applySiteAudioSource で入力を作り直すため確認済み警告を引き継がない
+  - 過去の正常な CapCut 音声付き19本の最小の比: 字幕の時間だけ 0.74 → 両方式 0.80。違う台本の音声（M!LK 実音声・旧台本）は 0.53〜0.58 で警告のまま。境目（字幕 0.69・声 0.73）は警告にならない（誤検知を減らした分の見逃し。台本との一致は対応付けの一致度で別に確かめている）
+  - 速さの判定があるのは site パイプラインの商品テンプレート（ライブDVD・Blu-ray紹介・推しグッズ5選・発見3選・楽天スーパーSALE）だけ。続行の仕組みは site パイプライン共通（人物・グループ・テンプレート専用の分岐なし）
+  - 映像・字幕は既存の buildSitePacedTimeline のまま（各パートの実際の読み上げに合わせて画面を延ばし、文の間の無音で切り分け。速度変更・途中の切断なし）。04-third のように次の文の書き出しが前の字幕に入る場合、「ラスト」は 04-third の画面の終わりに聞こえる（区切りに無音が無く、音声を途中で切らないため）
+  - 古い Worker は capcutWarningAck を読まない（同じ警告で再び止まるだけ）。Worker の再起動が必要（parseSiteInput は Worker 本体でも読む）
+- **検証**: 実際の SixTONES の WAV・SRT・台本で（ローカル・本番解像度）: 修正後は警告なしで生成・31.0秒・QA PASS（04-third 0.80）、音声は全区間が並び途中の切断なし。04-third の読みを短くして同程度（0.66）の警告を再現 → 1回目は警告で停止・印付き → 管理画面の読み取り関数で確認済み警告を作成 → 2回目は撮影画面を使い回し（差分なし）生成・QA PASS（narration-pace WARN）。確認済み警告があっても、音声ファイルなし・破損 WAV・パート欠落の SRT はエラーで停止。音声なし生成 30.9秒・QA PASS（元のジョブと同じ）。テスト: oshi-video-maker 465件（ワークツリーに読み辞書をコピーして全件 PASS）、oshi-search video-jobs 関連 110件 PASS、tsc は今回のファイルにエラーなし

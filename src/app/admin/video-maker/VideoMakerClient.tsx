@@ -43,6 +43,7 @@ import { captionGroupName, getInstagramCaption, resolveJobPostTexts, type Captio
 import { detectWorkerStall } from '@/lib/video-worker-stall';
 import SnsOutputPicker, { resolveSnsSubmission } from './SnsOutputPicker';
 import SnsOutputsSection from './SnsOutputsSection';
+import { parseCapcutPaceWarning, type CapcutPaceWarning } from '@/lib/video-capcut-warning';
 import { hasLinkWording, TIKTOK_CAPTION_CTA } from '@/lib/video-tiktok-caption';
 import {
   DEFAULT_SNS_CTA,
@@ -1093,7 +1094,7 @@ export default function VideoMakerClient({
     }
   }
 
-  async function jobAction(id: string, action: 'cancel' | 'retry') {
+  async function jobAction(id: string, action: 'cancel' | 'retry' | 'continue-warning') {
     try {
       await fetchJson(`/api/admin/video-jobs/${id}/${action}`, { method: 'POST' });
       await load();
@@ -1963,10 +1964,13 @@ export default function VideoMakerClient({
             {jobs.map((job) => {
               const view = STATUS_VIEW[job.status];
               const open = openJobId === job.id;
+              // CapCut 音声の警告（読み上げの速さ）で止まったジョブ: 確認すれば同じ内容のまま続けられる
+              const paceWarning = job.status === 'failed' ? parseCapcutPaceWarning(job.errorMessage) : null;
               return (
                 <div key={job.id} className="py-3">
                   <div className="flex items-center gap-3 flex-wrap text-sm">
                     <span className={`text-xs px-2 py-0.5 rounded-full ${view.cls}`}>{view.label}</span>
+                    {paceWarning && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">⚠ 警告の確認待ち</span>}
                     <span className="font-bold text-slate-800">
                       {job.templateInput?.personSlugs?.length
                         ? job.templateInput.personSlugs.map((s) => nameBySlug.get(s) ?? s).join('・')
@@ -2022,7 +2026,17 @@ export default function VideoMakerClient({
                       }}
                     />
                   )}
-                  {open && job.status === 'failed' && (
+                  {open && job.status === 'failed' && (paceWarning ? (
+                    <CapcutPaceWarningPanel
+                      job={job}
+                      warning={paceWarning}
+                      onContinue={() => {
+                        if (!confirm(`警告（${paceWarning.items.map((x) => `${x.id} 速さの比 ${x.ratio.toFixed(2)}`).join('・')}）を確認しました。\n同じ台本・音声・商品・撮影画面のまま生成を続けますか？`)) return;
+                        void jobAction(job.id, 'continue-warning');
+                      }}
+                      onRetry={() => void jobAction(job.id, 'retry')}
+                    />
+                  ) : (
                     <div className="mt-3 text-sm bg-red-50 rounded-lg p-3 space-y-2">
                       <div>
                         <span className="font-bold text-red-700">失敗STEP：</span>
@@ -2033,12 +2047,54 @@ export default function VideoMakerClient({
                         再生成
                       </button>
                     </div>
-                  )}
+                  ))}
                 </div>
               );
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** CapCut 音声の警告（読み上げの速さだけの不一致）で止まったジョブ: 警告の内容・パート・速さの比と「警告を確認して生成を続ける」 */
+function CapcutPaceWarningPanel({ job, warning, onContinue, onRetry }: { job: VideoJob; warning: CapcutPaceWarning; onContinue: () => void; onRetry: () => void }) {
+  return (
+    <div className="mt-3 text-sm bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">
+      <div>
+        <span className="font-bold text-amber-800">警告で停止：</span>
+        {job.errorStep ?? '(不明)'}
+      </div>
+      <table className="text-xs">
+        <thead>
+          <tr className="text-amber-800">
+            <th className="text-left pr-4 font-bold">対象パート</th>
+            <th className="text-left font-bold">速さの比（他の文の中央値=1・0.72未満で警告）</th>
+          </tr>
+        </thead>
+        <tbody>
+          {warning.items.map((x) => (
+            <tr key={x.id}>
+              <td className="pr-4 font-mono">{x.id}</td>
+              <td className="font-mono">{x.ratio.toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="text-amber-900 whitespace-pre-wrap break-words text-xs">{warning.text}</div>
+      <p className="text-xs text-gray-600">
+        読み上げの時間・速さの差だけによる警告です（英語の作品名・数字・記号の読み、間の取り方でも起こります）。
+        CapCut の音声がこのパートの台本どおりか聞いて確認してください。続けると、このジョブの台本・音声・商品・撮影画面のまま生成します（台本の作り直し・商品の再取得はしません）。
+        音声ファイルの不足・破損・パートの欠落などのエラーは、続けても通常どおり止まります。
+      </p>
+      <div className="flex gap-2 flex-wrap">
+        <button type="button" onClick={onContinue} className="px-3 py-1 rounded bg-amber-600 text-white text-xs font-bold">
+          警告を確認して生成を続ける
+        </button>
+        <button type="button" onClick={onRetry} className="px-3 py-1 rounded bg-white border border-violet-300 text-violet-700 text-xs">
+          再生成
+        </button>
       </div>
     </div>
   );

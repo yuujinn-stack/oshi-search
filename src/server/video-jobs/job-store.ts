@@ -5,6 +5,7 @@ import { db } from '@/db/client';
 import { videoGenerationJobs, videoWorkers } from '@/db/schema';
 import { personVideoSlug } from './person-slug';
 import { isOshiShortGroupInput } from '@/lib/video-oshi-short-group';
+import { buildCapcutWarningAck, parseCapcutPaceWarning } from '@/lib/video-capcut-warning';
 import {
   OSHI_VOD_COMPARE_INPUT_KIND,
   isOshiMediaInput,
@@ -615,6 +616,50 @@ export async function retryVideoJob(id: string): Promise<VideoJob> {
     // テンプレート固有の入力（人物3人等）は元ジョブの値をそのまま引き継ぐ（順番・人数を変えない）
     templateInput: source.templateInput ?? null,
   });
+  return job;
+}
+
+/**
+ * 警告を確認して生成を続ける（CapCut 保存済み音声の読み上げの速さの警告で止まったジョブだけ。src/lib/video-capcut-warning.ts）。
+ * 元ジョブは書き換えず、元ジョブの入力（台本・音声・商品の選択・出力先SNS）をそのまま複製して確認した警告（capcutWarningAck）を付けた
+ * 新しいジョブを作る。再生成（retryVideoJob）と違い、台本の作り直し・商品や販売状況の再取得はしない（内容を変えない）。
+ * Worker は確認した警告（同じパート・同じ速さの比）だけを解除し、それ以外の確認は通常どおり行う。撮影画面は警告で止まった生成のものを使う。
+ * （再生成は applySiteAudioSource で入力を作り直すため、確認した警告は引き継がれない）
+ */
+export async function continueVideoJobAfterWarning(id: string): Promise<VideoJob> {
+  const rows = await db.select().from(videoGenerationJobs).where(eq(videoGenerationJobs.id, id));
+  const source = rows[0];
+  if (!source) throw new VideoJobError('ジョブが見つかりません。', 404);
+  if (source.status !== 'failed') throw new VideoJobError('警告で止まったジョブだけ続けられます。', 409);
+  const warning = parseCapcutPaceWarning(source.errorMessage);
+  if (!warning) throw new VideoJobError('このジョブは確認して続けられる警告で止まっていません（再生成するか、原因を解消してください）。', 409);
+  const input = source.templateInput as Record<string, unknown> | null;
+  if (source.narrationMode !== 'capcut' || !input || typeof input !== 'object' || !('siteSelection' in input) || !input.audio) {
+    throw new VideoJobError('警告を確認して続けられるのは、CapCut 音声付きのジョブだけです。', 400);
+  }
+  const [{ queued }] = await db
+    .select({ queued: sql<number>`count(*)::int` })
+    .from(videoGenerationJobs)
+    .where(eq(videoGenerationJobs.status, 'queued'));
+  if (queued + 1 > MAX_QUEUED_JOBS) throw new VideoJobError(`待機中のジョブが多すぎます（上限${MAX_QUEUED_JOBS}件）。`, 429);
+  const now = new Date();
+  const [job] = await db
+    .insert(videoGenerationJobs)
+    .values({
+      id: randomUUID(),
+      batchId: null,
+      retryOfJobId: source.id,
+      personName: source.personName,
+      personSlug: source.personSlug,
+      templateId: source.templateId,
+      templateVersion: source.templateVersion,
+      narrationMode: source.narrationMode,
+      templateInput: { ...input, capcutWarningAck: buildCapcutWarningAck(source.id, warning, now) },
+      status: 'queued' as const,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
   return job;
 }
 
