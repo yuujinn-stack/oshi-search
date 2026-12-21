@@ -6,12 +6,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { products as productsTable } from '@/db/schema';
 import { withPriceFreshness } from '@/lib/price-freshness';
+import { getAllPersonsMerged } from '@/lib/persons';
+import { getAllMembershipRecords } from '@/lib/group-membership-store';
+import { groupMembershipRecords, personsInGroup } from '@/lib/group-membership';
 import { listPublishedOpenEvents, neonEventDb } from '@/lib/rakuten-event/store';
 import { liveArchiveCampaigns, publicCampaigns, type PublicCampaign } from '@/lib/rakuten-campaign/core';
 import type { StoredCategoryData } from '@/lib/product-store';
 import type { ProductCategory } from '@/types/person';
 import type { RakutenItem } from '@/types/rakuten';
-import { buildLiveArchive, indexByBooksNumber, isLiveArchiveGroup, type LiveArchiveEntry } from './core';
+import { buildLiveArchive, hasLiveArchive, indexByBooksNumber, type LiveArchiveEntry } from './core';
 
 /** 掲載リストの商品はすべて楽天ブックスの DVD 検索で取得した「Blu-ray・DVD」カテゴリにある */
 const LIVE_CATEGORY: ProductCategory = 'Blu-ray・DVD';
@@ -26,18 +29,48 @@ export function liveArchiveFromStored(
   storedList: Array<Partial<Record<ProductCategory, StoredCategoryData>>>,
   nowMs: number,
 ): LiveArchiveEntry[] {
-  if (!isLiveArchiveGroup(groupName)) return [];
+  if (!hasLiveArchive(groupName)) return [];
   const items = storedList.flatMap((s) => s[LIVE_CATEGORY]?.products ?? []);
   return buildLiveArchive(groupName, indexByBooksNumber(withFreshness(items, nowMs)));
 }
 
 /** 一覧ページ用：メンバーの「Blu-ray・DVD」行だけを読む */
 export async function loadLiveArchive(groupName: string, memberNames: string[], nowMs: number): Promise<LiveArchiveEntry[]> {
-  if (!isLiveArchiveGroup(groupName) || memberNames.length === 0) return [];
+  if (!hasLiveArchive(groupName) || memberNames.length === 0) return [];
   const rows = await db.select({ items: productsTable.items }).from(productsTable)
     .where(and(inArray(productsTable.personName, memberNames), eq(productsTable.category, LIVE_CATEGORY)));
   const items = rows.flatMap((r) => (Array.isArray(r.items) ? (r.items as RakutenItem[]) : []));
   return buildLiveArchive(groupName, indexByBooksNumber(withFreshness(items, nowMs)));
+}
+
+/**
+ * 一覧ページ（/groups/<slug>/live）へのリンクを出してよいグループ：掲載リストに公演があり、かつ表示できる商品が1件以上あるグループだけ。
+ * サイトマップ・トップのセールコーナーで使う（商品の無いグループの空ページにリンクしない）。
+ * メンバーの決め方は一覧ページと同じ（現在・過去の所属を含む）。読めないときは空（リンクを出さない側）。
+ */
+export async function loadLiveArchiveGroupsWithItems(groupNames: string[], nowMs: number): Promise<Set<string>> {
+  const targets = [...new Set(groupNames)].filter(hasLiveArchive);
+  if (targets.length === 0) return new Set();
+  try {
+    const [persons, records] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords()]);
+    const groupRecords = groupMembershipRecords(records);
+    const membersOf = new Map(targets.map((g) => [g, personsInGroup(g, persons, groupRecords).map((p) => p.name)]));
+    const allNames = [...new Set([...membersOf.values()].flat())];
+    if (allNames.length === 0) return new Set();
+    const rows = await db.select({ personName: productsTable.personName, items: productsTable.items }).from(productsTable)
+      .where(and(inArray(productsTable.personName, allNames), eq(productsTable.category, LIVE_CATEGORY)));
+    const itemsOf = new Map(rows.map((r) => [r.personName, Array.isArray(r.items) ? (r.items as RakutenItem[]) : []]));
+    const out = new Set<string>();
+    for (const [g, names] of membersOf) {
+      const items = names.flatMap((n) => itemsOf.get(n) ?? []);
+      if (buildLiveArchive(g, indexByBooksNumber(withFreshness(items, nowMs))).length > 0) out.add(g);
+    }
+    return out;
+  } catch (err) {
+    const e = err as { name?: string; code?: string } | null;
+    console.error('[live-archive] group list unavailable:', e?.name ?? 'Error', e?.code ?? '');
+    return new Set();
+  }
 }
 
 /**

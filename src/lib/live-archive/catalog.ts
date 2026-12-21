@@ -10,7 +10,10 @@
 //   （特典の内容・有無はこの特集では表示しない。同じ公演の重複も防ぐ）。
 // - 価格・在庫・画像・アフィリエイトURLは登録しない（既存の商品データの値を表示時に使う）。
 //
-// 対象グループを増やすときは LIVE_ARCHIVE_GROUPS に追加し、公演を同じ方針で登録する（src/lib/__tests__/live-archive.test.ts が形式を確認する）。
+// このファイルは Snow Man・SixTONES・M!LK の公演（動画の台本用の highlights つき）。ほかのグループの公演は catalog-groups.ts に登録する。
+// サイトの対象グループは公演の登録から自動で決まる（グループ名・IDごとのコード修正は不要）。
+// 公演には performedFrom / performedTo（公式の作品名・ページに明記された公演時期）を書く（卒業・脱退・途中加入メンバーの判定に使う）。
+// src/lib/__tests__/live-archive.test.ts が形式を確認する。
 
 export type LiveFormat = 'DVD' | 'Blu-ray';
 export type LiveEdition = '初回盤' | '初回限定盤' | '通常盤';
@@ -36,7 +39,7 @@ export interface LiveHighlight {
   editions?: LiveEdition[];
 }
 
-export interface LivePerformance {
+export interface LivePerformance extends LivePerformedPeriod {
   /** 特集内の識別子（GA4 のパラメータにも使う。英数字・ハイフン） */
   id: string;
   groupName: string;
@@ -58,13 +61,56 @@ export interface LivePerformance {
   highlightsCheckedAt?: string;
 }
 
+/**
+ * 公演が行われた時期（公式の作品名・公式ページに明記されたものだけ。推測で補わない）。
+ * "YYYY"・"YYYY-MM"・"YYYY-MM-DD" のどれか。ツアー等で幅がある場合は performedTo に終わりを書く。
+ * 人物ページで、卒業・脱退メンバー（または途中加入のメンバー）の在籍期間に行われた公演かを判定するのに使う
+ * （src/lib/live-archive/core.ts isInTenure）。書かれていない公演は、在籍期間で確かめる必要がある人物には出さない。
+ */
+export interface LivePerformedPeriod {
+  performedFrom?: string;
+  performedTo?: string;
+}
+
+// 過去のライブ映像特集の公演（全グループ共通の形）。動画（video-maker）用の LIVE_PERFORMANCES（下）もこの形に当てはまる。
+// 盤（edition）は楽天ブックスの商品名に明記されたものだけ。明記が無い商品は省略する（表示は形式だけになる）。
+export type LiveArchiveEdition = LiveEdition | '完全生産限定盤' | '初回生産限定盤' | '初回仕様限定盤' | '初回受注限定盤';
+
+export interface LiveArchiveVariant {
+  productNumber: string;
+  format: LiveFormat;
+  edition?: LiveArchiveEdition;
+  spec?: string;
+}
+
+export interface LiveArchivePerformance extends LivePerformedPeriod {
+  /**
+   * 在籍期間内でも人物ページに出さないメンバー（人物名）。活動休止中・DB に加入日が無い後から加入したメンバーなど、
+   * 出演していない可能性が高いが DB の在籍期間だけでは除けない場合に「出さない側」に倒すためだけに使う（出演したと示す用途には使わない）
+   */
+  absentMembers?: string[];
+  id: string;
+  groupName: string;
+  title: string;
+  /** 発売日 "YYYY-MM-DD"。確認できる一次情報に発売年しか無いときは "YYYY"（日付を作らない。表示は「YYYY年発売」） */
+  releaseDate: string;
+  recorded?: string;
+  sourceUrl: string;
+  checkedAt: string;
+  variants: LiveArchiveVariant[];
+}
+
 export interface LiveArchiveGroup {
   groupName: string;
   /** 公式の映像作品一覧（「すべての作品は公式サイトで」の案内に使う） */
   officialListUrl: string;
 }
 
-/** 特集の対象グループ（表示順） */
+/**
+ * 動画（video-maker：セールのリール・ライブDVD紹介・商品の紹介）の対象グループ。
+ * サイトの「過去ライブ映像」コーナー・一覧ページは、このリストではなく掲載リスト全体（catalog-groups.ts LIVE_ARCHIVE_PERFORMANCES）に
+ * 公演が登録されているすべてのグループが対象（core.ts hasLiveArchive）。動画の対象を広げるときはここに追加する。
+ */
 export const LIVE_ARCHIVE_GROUPS: LiveArchiveGroup[] = [
   { groupName: 'M!LK', officialListUrl: 'https://www.sd-milk.com/discography/dvd' },
   { groupName: 'Snow Man', officialListUrl: 'https://mentrecording.jp/snowman/discography/' },
@@ -77,7 +123,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   // ── Snow Man（STARTO ENTERTAINMENT・MENT RECORDING の公式ページ） ──
   {
     id: 'snowman-2021-mania', groupName: 'Snow Man', title: 'Snow Man LIVE TOUR 2021 Mania', releaseDate: '2022-05-04',
-    sourceUrl: 'https://starto.jp/s/p/discography/JWBD-63803_6?ima=0548&artist=43', checkedAt: CHECKED,
+    performedFrom: '2021', sourceUrl: 'https://starto.jp/s/p/discography/JWBD-63803_6?ima=0548&artist=43', checkedAt: CHECKED,
     variants: [
       { productNumber: '17091151', format: 'Blu-ray', edition: '通常盤' },
       { productNumber: '17091149', format: 'DVD', edition: '通常盤' },
@@ -91,7 +137,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   },
   {
     id: 'snowman-2022-labo', groupName: 'Snow Man', title: 'Snow Man LIVE TOUR 2022 Labo.', releaseDate: '2023-07-05',
-    sourceUrl: 'https://starto.jp/s/p/discography/JWBD-63879_82?ima=0548&artist=43', checkedAt: CHECKED,
+    performedFrom: '2022-10-01', performedTo: '2022-12-22', sourceUrl: 'https://starto.jp/s/p/discography/JWBD-63879_82?ima=0548&artist=43', checkedAt: CHECKED,
     variants: [
       { productNumber: '17519990', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '17519989', format: 'DVD', edition: '初回盤' },
@@ -107,7 +153,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   },
   {
     id: 'snowman-2023-idome', groupName: 'Snow Man', title: 'Snow Man 1st DOME tour 2023 i DO ME', releaseDate: '2023-12-31',
-    sourceUrl: 'https://starto.jp/s/p/discography/JWBD-98601_4?ima=0548&artist=43', checkedAt: CHECKED,
+    performedFrom: '2023', sourceUrl: 'https://starto.jp/s/p/discography/JWBD-98601_4?ima=0548&artist=43', checkedAt: CHECKED,
     variants: [
       { productNumber: '17687609', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '17687608', format: 'DVD', edition: '初回盤' },
@@ -123,7 +169,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'snowman-2024-rays', groupName: 'Snow Man', title: 'Snow Man Dome Tour 2024 RAYS', releaseDate: '2025-06-25',
     recorded: '東京ドーム公演',
-    sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?c=&id=1020949', checkedAt: CHECKED,
+    performedFrom: '2024', sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?c=&id=1020949', checkedAt: CHECKED,
     variants: [
       { productNumber: '18221363', format: 'Blu-ray', edition: '初回盤', spec: '3枚組' },
       { productNumber: '18221364', format: 'DVD', edition: '初回盤', spec: '3枚組' },
@@ -139,7 +185,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'snowman-2025-on', groupName: 'Snow Man', title: 'Snow Man Dome Tour 2025-2026 ON', releaseDate: '2026-07-01',
     recorded: '2025年12月26日 東京ドーム公演',
-    sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1021494', checkedAt: CHECKED,
+    performedFrom: '2025-12-26', sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1021494', checkedAt: CHECKED,
     variants: [
       { productNumber: '18631649', format: 'Blu-ray', edition: '初回盤', spec: '3枚組' },
       { productNumber: '18631650', format: 'DVD', edition: '初回盤', spec: '3枚組' },
@@ -159,7 +205,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2020-trackone-impact', groupName: 'SixTONES', title: 'TrackONE -IMPACT-', releaseDate: '2020-10-14',
     recorded: '2020年1月7日 横浜アリーナ公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d003', checkedAt: CHECKED,
+    performedFrom: '2020-01-07', sourceUrl: 'https://www.sixtones.jp/discography/d003', checkedAt: CHECKED,
     variants: [
       { productNumber: '16445040', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '16445042', format: 'DVD', edition: '初回盤' },
@@ -175,7 +221,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2021-on-est', groupName: 'SixTONES', title: 'on eST', releaseDate: '2021-10-20',
     recorded: '2021年6月7日 横浜アリーナ公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d008', checkedAt: CHECKED,
+    performedFrom: '2021-06-07', sourceUrl: 'https://www.sixtones.jp/discography/d008', checkedAt: CHECKED,
     variants: [
       { productNumber: '16871136', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '16871134', format: 'DVD', edition: '初回盤' },
@@ -193,7 +239,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2022-feel-da-city', groupName: 'SixTONES', title: 'Feel da CITY', releaseDate: '2022-09-28',
     recorded: '2022年1月6日 横浜アリーナ公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d012', checkedAt: CHECKED,
+    performedFrom: '2022-01-06', sourceUrl: 'https://www.sixtones.jp/discography/d012', checkedAt: CHECKED,
     variants: [
       { productNumber: '17228376', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '17228374', format: 'DVD', edition: '初回盤' },
@@ -210,7 +256,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2023-kansei-in-dome', groupName: 'SixTONES', title: '慣声の法則 in DOME', releaseDate: '2023-11-01',
     recorded: '2023年4月23日 東京ドーム公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d018', checkedAt: CHECKED,
+    performedFrom: '2023-04-23', sourceUrl: 'https://www.sixtones.jp/discography/d018', checkedAt: CHECKED,
     variants: [
       { productNumber: '17639896', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '17639894', format: 'DVD', edition: '初回盤' },
@@ -226,7 +272,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2024-vvs', groupName: 'SixTONES', title: 'VVS', releaseDate: '2024-10-16',
     recorded: '2024年4月22日 東京ドーム公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d022', checkedAt: CHECKED,
+    performedFrom: '2024-04-22', sourceUrl: 'https://www.sixtones.jp/discography/d022', checkedAt: CHECKED,
     variants: [
       { productNumber: '17969299', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '17969297', format: 'DVD', edition: '初回盤' },
@@ -242,7 +288,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'sixtones-2025-young-old', groupName: 'SixTONES', title: 'YOUNG OLD', releaseDate: '2025-10-29',
     recorded: '2025年1月27日 東京ドーム公演',
-    sourceUrl: 'https://www.sixtones.jp/discography/d027', checkedAt: CHECKED,
+    performedFrom: '2025-01-27', sourceUrl: 'https://www.sixtones.jp/discography/d027', checkedAt: CHECKED,
     variants: [
       { productNumber: '18377813', format: 'Blu-ray', edition: '初回盤' },
       { productNumber: '18377814', format: 'DVD', edition: '初回盤' },
@@ -261,7 +307,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'milk-2022-next-winner', groupName: 'M!LK', title: 'M!LK LIVE 2022 NEXT WINNER', releaseDate: '2022-07-27',
     recorded: '2022年2月13日公演',
-    sourceUrl: 'https://www.sd-milk.com/musics/19790', checkedAt: CHECKED,
+    performedFrom: '2022-02-13', sourceUrl: 'https://www.sd-milk.com/musics/19790', checkedAt: CHECKED,
     variants: [
       { productNumber: '17114928', format: 'Blu-ray', edition: '初回限定盤', spec: 'PHOTOBOOK付き' },
       { productNumber: '17114929', format: 'Blu-ray', edition: '通常盤' },
@@ -276,7 +322,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   {
     id: 'milk-2024-hero', groupName: 'M!LK', title: 'M!LK CONCERT TOUR 2024「HERO」', releaseDate: '2024-10-30',
     recorded: '2024年6月9日公演',
-    sourceUrl: 'https://www.sd-milk.com/musics/19794', checkedAt: CHECKED,
+    performedFrom: '2024-06-09', sourceUrl: 'https://www.sd-milk.com/musics/19794', checkedAt: CHECKED,
     variants: [
       { productNumber: '17986968', format: 'Blu-ray', edition: '初回限定盤', spec: '2枚組・Photobook付き' },
       { productNumber: '17986873', format: 'Blu-ray', edition: '通常盤' },
@@ -291,7 +337,7 @@ export const LIVE_PERFORMANCES: LivePerformance[] = [
   },
   {
     id: 'milk-2024-i-can-drink', groupName: 'M!LK', title: '10th Anniversary M!LK ARENA TOUR 2024「I CAN DRINK!」', releaseDate: '2025-06-11',
-    sourceUrl: 'https://www.sd-milk.com/discography/dvd', checkedAt: CHECKED,
+    performedFrom: '2024', sourceUrl: 'https://www.sd-milk.com/discography/dvd', checkedAt: CHECKED,
     variants: [
       { productNumber: '18217748', format: 'Blu-ray', edition: '初回限定盤', spec: '2枚組・Photobook付き' },
       { productNumber: '18217750', format: 'DVD', edition: '初回限定盤', spec: '3枚組・Photobook付き' },

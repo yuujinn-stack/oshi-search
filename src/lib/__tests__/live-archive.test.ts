@@ -6,9 +6,12 @@ import PersonLiveArchiveSection from '@/components/live-archive/PersonLiveArchiv
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIVE_ARCHIVE_GROUPS, LIVE_PERFORMANCES } from '@/lib/live-archive/catalog';
+import { GROUP_LIVE_PERFORMANCES, LIVE_ARCHIVE_PERFORMANCES } from '@/lib/live-archive/catalog-groups';
 import {
   booksProductNumberOf, buildLiveArchive, countItems, filterEntries, formatReleaseDate, indexByBooksNumber, isLiveArchiveGroup,
-  formatLinksOf, itemLabel, liveArchiveGroupsForPerson, pickSpreadPerformances, sortEntries,
+  filterByTenure, formatLinksOf, hasLiveArchive, isInTenure, isVideoLiveItem, itemLabel, liveArchiveGroupNames,
+  liveArchiveGroupsForPerson, liveArchiveTenuresForPerson, periodEnd, periodStart, pickSpreadPerformances, sortEntries,
+  type LiveArchiveEntry,
 } from '@/lib/live-archive/core';
 import {
   LIVE_ARCHIVE_GA_EVENTS, liveArchiveFilterEvent, liveArchiveProductClickEvent, liveArchiveViewEvent, rakutenCampaignClickEvent,
@@ -44,7 +47,7 @@ function item(n: string, over: Partial<RakutenItem> = {}): RakutenItem {
 }
 
 describe('掲載リスト（catalog）', () => {
-  it('対象は M!LK・Snow Man・SixTONES の3グループだけ', () => {
+  it('動画（video-maker）の対象は従来どおり M!LK・Snow Man・SixTONES の3グループだけ', () => {
     expect(LIVE_ARCHIVE_GROUPS.map((g) => g.groupName)).toEqual(['M!LK', 'Snow Man', 'SixTONES']);
     expect(isLiveArchiveGroup('Snow Man')).toBe(true);
     expect(isLiveArchiveGroup('乃木坂46')).toBe(false);
@@ -295,7 +298,9 @@ describe('ライブ映像特集の楽天イベント案内（liveArchiveCampaign
 describe('画面・計測の配置', () => {
   it('グループページは対象グループだけコーナーを出し、既存の関連商品の前に置く', () => {
     const src = read('src/app/groups/[groupSlug]/page.tsx');
-    expect(src).toContain('liveArchiveGroup && (');
+    expect(src).toContain('const liveArchiveGroup = hasLiveArchive(groupName);');
+    expect(src).toContain('showLiveArchive && (');
+    expect(src).toContain('const showLiveArchive = liveEntries.length > 0;');
     expect(src.indexOf('id="live-archive"')).toBeGreaterThan(0);
     expect(src.indexOf('id="live-archive"')).toBeLessThan(src.indexOf('6. 関連商品'));
     expect(src).toContain('`${groupPath}/live`');
@@ -327,7 +332,9 @@ describe('画面・計測の配置', () => {
     const page = read('src/app/groups/[groupSlug]/live/page.tsx');
     expect(page).toContain("export const dynamic = 'force-dynamic'");
     expect(page).toContain('<PrNotice');
-    expect(read('src/app/sitemap.ts')).toContain('LIVE_ARCHIVE_GROUPS');
+    expect(read('src/app/sitemap.ts')).toContain('liveArchiveGroupNames()');
+    expect(read('src/app/sitemap.ts')).not.toContain('LIVE_ARCHIVE_GROUPS');
+    expect(page).toContain('hasLiveArchive(groupName)');
   });
 });
 
@@ -404,11 +411,11 @@ describe('人物ページの導線', () => {
 
   it('人物ページ：サブスク診断（配信セクション）の後・関連商品ピックアップの直前にコーナーを置き、以前の導線カードは無い', () => {
     const src = read('src/app/person/[slug]/page.tsx');
-    expect(src).toContain('liveArchiveGroupsForPerson(currentGroups.map((m) => m.groupName))');
+    expect(src).toContain('liveArchiveTenuresForPerson(memberships, person.name)');
+    expect(src).toContain('pickSpreadPerformances(filterByTenure(entries, tenure), 3)');
     const at = src.indexOf('<PersonLiveArchiveSection');
     expect(at).toBeGreaterThan(src.indexOf('title="この人を含めてサブスク診断"'));
     expect(at).toBeLessThan(src.indexOf('<FeaturedProductsSection'));
-    expect(src).toContain('pickSpreadPerformances(entries, 3)');
     expect(src).toContain('listHref={`${membershipGroupHref(a.groupName)}/live`}');
     expect(src).not.toContain('LiveArchiveEntryLink');
     expect(fs.existsSync(path.join(ROOT, 'src/components/live-archive/LiveArchiveEntryLink.tsx'))).toBe(false);
@@ -544,5 +551,199 @@ describe('人物ページのコーナーの楽天イベント案内', () => {
       const page = read(f);
       expect(page.indexOf('<RakutenCampaignBox')).toBeGreaterThan(page.indexOf('<LiveArchiveBrowser'));
     }
+  });
+});
+
+// ── 全グループ対応（Task 242） ─────────────────────────────────────────────
+describe('全グループ共通の掲載リスト（catalog-groups）', () => {
+  it('対象グループは掲載リストに公演があるグループから自動で決まる（グループ名の一覧をコードに持たない）', () => {
+    const names = liveArchiveGroupNames();
+    for (const g of ['Snow Man', 'SixTONES', 'M!LK', '乃木坂46', 'King & Prince', 'UVERworld']) expect(names).toContain(g);
+    expect(new Set(names).size).toBe(names.length);
+    expect(hasLiveArchive('乃木坂46')).toBe(true);
+    expect(hasLiveArchive('KEY TO LIT')).toBe(false); // ライブ映像作品が無い（楽天ブックス・公式とも確認できない）
+    expect(hasLiveArchive('D-BOYS')).toBe(false); // 舞台作品のみ
+    for (const g of ['日向坂46', 'FRUITS ZIPPER', 'THE ORAL CIGARETTES', 'SPYAIR', 'Number_i']) expect(hasLiveArchive(g), g).toBe(true);
+    expect(hasLiveArchive('存在しないグループ')).toBe(false);
+    for (const p of LIVE_ARCHIVE_PERFORMANCES) expect(hasLiveArchive(p.groupName)).toBe(true);
+  });
+
+  it('全公演：ID・商品番号は重複せず、発売日・確認元（公式サイト・レコード会社・楽天ブックス）・公演時期の形式が正しい', () => {
+    const ids = new Set<string>();
+    const numbers = new Set<string>();
+    for (const p of LIVE_ARCHIVE_PERFORMANCES) {
+      expect(p.id).toMatch(/^[a-z0-9-]+$/);
+      expect(ids.has(p.id), p.id).toBe(false);
+      ids.add(p.id);
+      // 発売日。一次情報に発売年しか無いときだけ "YYYY"
+      expect(p.releaseDate).toMatch(/^\d{4}(-\d{2}-\d{2})?$/);
+      expect(Number.isNaN(Date.parse(p.releaseDate))).toBe(false);
+      expect(p.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p.sourceUrl.startsWith('https://')).toBe(true);
+      // 確認元は公式サイト・レコード会社・楽天ブックス（ほかの通販サイト・Wikipedia は使わない）
+      const host = new URL(p.sourceUrl).hostname;
+      if (/rakuten/.test(host)) expect(host).toBe('books.rakuten.co.jp');
+      expect(host).not.toMatch(/amazon|wikipedia|tower|hmv|yodobashi|oricon/);
+      for (const v of [p.performedFrom, p.performedTo]) if (v !== undefined) expect(v, p.id).toMatch(/^\d{4}(-\d{2}(-\d{2})?)?$/);
+      if (p.performedTo) expect(p.performedFrom).toBeTruthy();
+      // 公演は発売日以前
+      if (p.performedFrom) expect(periodStart(p.performedFrom)! <= periodEnd(p.releaseDate)!, p.id).toBe(true);
+      expect(p.variants.length).toBeGreaterThan(0);
+      const combos = new Set<string>();
+      for (const v of p.variants) {
+        expect(v.productNumber).toMatch(/^\d{6,10}$/);
+        expect(numbers.has(v.productNumber), v.productNumber).toBe(false);
+        numbers.add(v.productNumber);
+        const key = `${v.format}|${v.edition ?? ''}|${v.spec ?? ''}`;
+        expect(combos.has(key), `${p.id} ${key}`).toBe(false);
+        combos.add(key);
+      }
+    }
+  });
+
+  it('catalog-groups には動画の対象グループ（Snow Man・SixTONES・M!LK）の公演を入れない（動画の対象・内容を変えない）', () => {
+    const videoGroups = new Set(LIVE_ARCHIVE_GROUPS.map((g) => g.groupName));
+    for (const p of GROUP_LIVE_PERFORMANCES) expect(videoGroups.has(p.groupName), p.id).toBe(false);
+    expect(LIVE_ARCHIVE_PERFORMANCES.slice(0, LIVE_PERFORMANCES.length)).toEqual(LIVE_PERFORMANCES);
+  });
+
+  it('発売中止・再発売・映画・合同公演・特典つきは登録しない', () => {
+    const titles = GROUP_LIVE_PERFORMANCES.map((p) => p.title).join('\n');
+    expect(titles).not.toMatch(/MOMENTUM/); // timelesz episode 2：公式に発売中止
+    expect(titles).not.toMatch(/FILM “Record of Memories”|THE MOVIE|ONAKAMA|BATTLE OF TOKYO|イコノイフェス|24girls/);
+    // バラエティ・ドキュメンタリー・MV集・舞台（ライブ映像ではない）
+    expect(titles).not.toMatch(/日向坂で会いましょう|HINABINGO|ミュージックパレード|3年目のデビュー|希望と絶望|BEST OF THE BEST CLIPS|5リオシ|Dステ|D-BOYS STAGE/);
+    const numbers = new Set(GROUP_LIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.productNumber)));
+    // 嵐の 2024 年の Blu-ray 再発売（発売日が初回発売と違う）
+    for (const n of ['17970184', '17970186', '17970308', '17970310', '17970313', '18005776', '18005781']) expect(numbers.has(n)).toBe(false);
+    // Debut Tour Special盤・特殊商品
+    expect(numbers.has('17560407')).toBe(false);
+    expect(numbers.has('18843745')).toBe(false);
+  });
+
+  it('盤の明記が無い商品は形式だけを表示する', () => {
+    expect(itemLabel({ format: 'Blu-ray' })).toBe('Blu-ray');
+    expect(itemLabel({ format: 'DVD', spec: 'DAY2' })).toBe('DVD（DAY2）');
+    expect(itemLabel({ format: 'DVD', edition: '完全生産限定盤' })).toBe('DVD 完全生産限定盤');
+  });
+
+  it('別グループの商品は使わない（商品番号は公演のグループだけで引く）', () => {
+    const nogi = GROUP_LIVE_PERFORMANCES.find((p) => p.groupName === '乃木坂46')!;
+    const index = indexByBooksNumber(nogi.variants.map((v) => item(v.productNumber)));
+    expect(buildLiveArchive('乃木坂46', index).map((e) => e.id)).toEqual([nogi.id]);
+    expect(buildLiveArchive('櫻坂46', index)).toEqual([]);
+  });
+
+  it('同じ公演の DVD と Blu-ray は1枚のカード（形式ごとに1つのリンク。通常盤 → 盤の明記なし → 最初）', () => {
+    const perf = GROUP_LIVE_PERFORMANCES.find((p) => p.id === 'uverworld-2019-unser-tokyo-dome')!;
+    const [entry] = buildLiveArchive('UVERworld', indexByBooksNumber(perf.variants.map((v) => item(v.productNumber))));
+    expect(formatLinksOf(entry).map((i) => i.productNumber)).toEqual(['16275831', '16275829']);
+    const only = GROUP_LIVE_PERFORMANCES.find((p) => p.id === 'kingandprince-2019-concert-tour')!;
+    const [e2] = buildLiveArchive('King & Prince', indexByBooksNumber(only.variants.map((v) => item(v.productNumber))));
+    expect(formatLinksOf(e2).map(itemLabel)).toEqual(['Blu-ray 初回盤', 'DVD 通常盤']);
+  });
+
+  it('動画の対象グループの盤はすべて動画が扱える盤（isVideoLiveItem）', () => {
+    for (const p of LIVE_PERFORMANCES) {
+      const [entry] = buildLiveArchive(p.groupName, indexByBooksNumber(p.variants.map((v) => item(v.productNumber))));
+      expect(entry.items.every(isVideoLiveItem), p.id).toBe(true);
+    }
+  });
+});
+
+describe('人物ページ：在籍期間に行われた公演だけ（卒業・脱退メンバー対応）', () => {
+  const e = (id: string, releaseDate: string, performedFrom?: string, performedTo?: string): LiveArchiveEntry => ({
+    id, title: id, releaseDate, releaseYear: Number(releaseDate.slice(0, 4)), sourceUrl: 'https://example.jp/', imageUrl: '', items: [],
+    ...(performedFrom ? { performedFrom } : {}), ...(performedTo ? { performedTo } : {}),
+  });
+
+  it('期間の始まり・終わり', () => {
+    expect(periodStart('2021')).toBe('2021-01-01');
+    expect(periodEnd('2021')).toBe('2021-12-31');
+    expect(periodStart('2021-06')).toBe('2021-06-01');
+    expect(periodEnd('2021-06-07')).toBe('2021-06-07');
+    expect(periodStart('不明')).toBeNull();
+    expect(periodEnd(undefined)).toBeNull();
+  });
+
+  it('現在のメンバー：公演時期で判定し、加入日が分かる人には公演時期不明の公演を出さない（発売日は使わない）', () => {
+    const t = { former: false, joinedAt: '2025-02-01' };
+    expect(isInTenure(e('a', '2025-01-22', '2024'), t)).toBe(false);
+    expect(isInTenure(e('b', '2026-03-25', '2025', '2026'), t)).toBe(true);
+    expect(isInTenure(e('c', '2024-06-01'), t)).toBe(false); // 時期なし
+    expect(isInTenure(e('d', '2026-01-01'), t)).toBe(false); // 時期なし・加入後に発売でも出さない（公演が加入前の可能性）
+    expect(isInTenure(e('f', '2025-06-01', '2025-01-20'), t)).toBe(false); // 加入前の公演が加入後に発売
+    expect(isInTenure(e('a', '2025-01-22', '2024'), { former: false })).toBe(true); // 加入日不明（グループの公演として出す）
+    expect(isInTenure(e('d', '2026-01-01'), { former: false })).toBe(true);
+  });
+
+  it('卒業・脱退メンバー：脱退日以前・加入日以後と確かめられる公演だけ', () => {
+    const t = { former: true, joinedAt: '2018-01-17', leftAt: '2023-05-22' };
+    expect(isInTenure(e('2019', '2020-01-15', '2019-07-21'), t)).toBe(true);
+    expect(isInTenure(e('2022', '2023-01-18', '2022'), t)).toBe(true);
+    expect(isInTenure(e('2023', '2024-03-13', '2023'), t)).toBe(false); // 2023年中で脱退日より後の可能性
+    expect(isInTenure(e('2018', '2018-12-12', '2018'), t)).toBe(false); // 2018年のどこか（加入前の可能性）
+    expect(isInTenure(e('nodate', '2020-01-01'), t)).toBe(false); // 時期が無い（加入日が分かる人には確かめられない）
+    expect(isInTenure(e('2019', '2020-01-15', '2019-07-21'), { former: true, joinedAt: '2018-01-17' })).toBe(false); // 脱退日不明
+    expect(isInTenure(e('nodate', '2020-01-01'), { former: true, leftAt: '2021-03-31' })).toBe(false); // 公演時期不明（発売日では判定しない）
+    expect(isInTenure(e('dated', '2020-01-01', '2019-08'), { former: true, leftAt: '2021-03-31' })).toBe(true); // 加入日不明・公演が脱退前
+    expect(isInTenure(e('nodate', '2022-01-01'), { former: true, leftAt: '2021-03-31' })).toBe(false);
+    expect(isInTenure(e('y', '2016-01-01', '2015'), { former: true, joinedAt: '2015', leftAt: '2020-01-01' })).toBe(false); // 加入が年だけ・同じ年
+    expect(filterByTenure([e('x', '2020-01-15', '2019-07-21'), e('y', '2024-03-13', '2023')], t).map((x) => x.id)).toEqual(['x']);
+  });
+
+  it('活動休止中などで掲載リストの absentMembers にある人物には、在籍期間内でも出さない', () => {
+    const t = { former: true, joinedAt: '2018-01-17', leftAt: '2021-03-31' };
+    const k2019 = e('kingandprince-2019-concert-tour', '2020-01-15', '2019-07-21');
+    expect(filterByTenure([k2019], { ...t, personName: '岩橋玄樹' })).toEqual([]);
+    expect(filterByTenure([k2019], { ...t, personName: '平野紫耀' }).map((x) => x.id)).toEqual(['kingandprince-2019-concert-tour']);
+  });
+
+  it('SPYAIR：2023年4月加入の YOSUKE には IKE 在籍時（〜2021年の公演）を出さない。IKE には脱退前の公演だけ', () => {
+    const spy = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === 'SPYAIR');
+    const entries = buildLiveArchive('SPYAIR', indexByBooksNumber(spy.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
+    const yosuke = filterByTenure(entries, { former: false, personName: 'YOSUKE' }).map((x) => x.id);
+    expect(yosuke).toEqual(['spyair-2023-jlt', 'spyair-2024-jlt', 'spyair-2025-jlt']);
+    const ike = filterByTenure(entries, { former: true, personName: 'IKE', leftAt: '2022-03-31' }).map((x) => x.id);
+    expect(ike).toContain('spyair-2021-re10th-hall-tour');
+    expect(ike.some((id) => /2023|2024|2025/.test(id))).toBe(false);
+    expect(filterByTenure(entries, { former: false, personName: 'UZ' })).toHaveLength(entries.length);
+  });
+
+  it('日向坂46：卒業日の公演（齊藤京子卒業コンサート）は出し、卒業後の公演・公演日不明の公演は出さない', () => {
+    const hina = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === '日向坂46');
+    const entries = buildLiveArchive('日向坂46', indexByBooksNumber(hina.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
+    const saito = filterByTenure(entries, { former: true, personName: '齊藤京子', joinedAt: '2016-05-08', leftAt: '2024-04-05' }).map((x) => x.id);
+    expect(saito).toEqual(['hinatazaka46-2024-saito-kyoko-graduation']);
+    // 2022年9月加入の四期生：2022年7月発売の3回目（加入前）は出さない
+    const fourth = filterByTenure(entries, { former: false, joinedAt: '2022-09-21' }).map((x) => x.id);
+    expect(fourth).not.toContain('hinatazaka46-3rd-hinatansai');
+    expect(fourth).toContain('hinatazaka46-7th-hinatansai');
+    expect(fourth).not.toContain('hinatazaka46-4th-hinatansai'); // 公演日が確認できない公演は、加入日が分かる人には出さない
+  });
+
+  it('発売年しか分からない作品：年だけを表示する（日付を作らない）。在籍判定は公演時期だけで行う', () => {
+    expect(formatReleaseDate('2021')).toBe('2021年');
+    expect(formatReleaseDate('2021-06-07')).toBe('2021年6月7日');
+    expect(isInTenure(e('yr', '2021'), { former: true, leftAt: '2022-01-01' })).toBe(false); // 公演時期なし
+    expect(isInTenure(e('yr', '2021', '2020'), { former: true, leftAt: '2021-01-01' })).toBe(true);
+    expect(isInTenure(e('yr', '2021', '2020'), { former: false, joinedAt: '2020-06-01' })).toBe(true); // 2020年のどこか＝加入後の可能性（現メンバーはグループの公演として出す）
+    expect(isInTenure(e('yr', '2021', '2020'), { former: false, joinedAt: '2021-01-01' })).toBe(false);
+  });
+
+  it('コーナーを出すグループ：現在の所属を先に、卒業・脱退は在籍期間つきで後に。formerGroupNames だけ・対象外のグループは出さない', () => {
+    const person = { name: 'テスト', group: 'KEY TO LIT' };
+    const records = [
+      { personName: 'テスト', groupName: 'King & Prince', activityStatus: 'withdrawn' as const, joinedAt: '2018-01-17', leftAt: '2023-05-22' },
+      { personName: 'テスト', groupName: 'KEY TO LIT', activityStatus: 'active' as const, joinedAt: null, leftAt: null },
+    ];
+    const ms = resolvePersonMemberships(person, { formerGroupNames: ['乃木坂46'] }, records);
+    expect(liveArchiveTenuresForPerson(ms)).toEqual([
+      { groupName: 'King & Prince', tenure: { former: true, joinedAt: '2018-01-17', leftAt: '2023-05-22' } },
+    ]);
+    expect(liveArchiveTenuresForPerson(ms, 'テスト')[0].tenure.personName).toBe('テスト');
+    const current = resolvePersonMemberships({ name: 'B', group: '乃木坂46' }, { activityStatus: 'active', joinedAt: '2025-02-01' }, []);
+    expect(liveArchiveTenuresForPerson(current)).toEqual([{ groupName: '乃木坂46', tenure: { former: false, joinedAt: '2025-02-01' } }]);
+    expect(liveArchiveTenuresForPerson(resolvePersonMemberships({ name: 'C', group: 'D-BOYS' }, undefined, []))).toEqual([]);
   });
 });

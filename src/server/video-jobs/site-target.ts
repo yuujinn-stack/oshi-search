@@ -8,7 +8,7 @@ import { getAllPersonMetas } from '@/lib/person-meta';
 import { getAllMembershipRecords } from '@/lib/group-membership-store';
 import { buildGroupRoster, currentMemberships, groupMembershipRecords, listGroupNames, personsInGroup, resolvePersonMemberships } from '@/lib/group-membership';
 import { LIVE_ARCHIVE_GROUPS } from '@/lib/live-archive/catalog';
-import { liveArchiveGroupOf, liveArchiveGroupsForPerson, type LiveArchiveEntry } from '@/lib/live-archive/core';
+import { isVideoLiveItem, liveArchiveGroupOf, liveArchiveGroupsForPerson, type LiveArchiveEntry } from '@/lib/live-archive/core';
 import { loadLiveArchive } from '@/lib/live-archive/data';
 import { checkSaleVideoState, pickSaleVideo } from '@/lib/sale-video/core';
 import { getAllGroupMetas } from '@/lib/group-meta';
@@ -370,7 +370,8 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     title: e.title,
     releaseDate: e.releaseDate,
     ...(e.recorded ? { recorded: e.recorded } : {}),
-    items: items.map((i) => ({
+    // 動画の対象グループの盤はすべて初回盤・初回限定盤・通常盤（型を合わせるための絞り込み。対象グループでは何も除かれない）
+    items: items.filter(isVideoLiveItem).map((i) => ({
       format: i.format,
       edition: i.edition,
       ...(i.spec ? { spec: i.spec } : {}),
@@ -382,7 +383,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     // 代表画像の販売形態が購入できず除いた場合は画像を使わない
     ...(() => {
       if (!(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl))) return {};
-      const it = items.find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
+      const it = items.filter(isVideoLiveItem).find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
       if (!it) return {};
       return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, edition: it.edition } };
     })(),

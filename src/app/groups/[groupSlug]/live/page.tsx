@@ -1,5 +1,5 @@
 // /groups/<slug>/live — 過去のライブ映像（ライブDVD・Blu-ray）発掘特集の一覧ページ。
-// 対象グループ（src/lib/live-archive/catalog.ts LIVE_ARCHIVE_GROUPS）以外は 404。
+// 掲載リストに公演が登録されていないグループ（src/lib/live-archive/core.ts hasLiveArchive）は 404。
 // 商品は掲載リストに登録した楽天ブックスの商品番号だけ（既存の商品データ・アフィリエイトURL・画像・価格を使う）。
 // 楽天のキャンペーン枠は表示時刻で開催状態を判定するため、動的に描画する（キャッシュした「開催中」を出し続けない）。
 import type { Metadata } from 'next';
@@ -14,7 +14,7 @@ import { getAllMembershipRecords } from '@/lib/group-membership-store';
 import { groupMembershipRecords, personsInGroup } from '@/lib/group-membership';
 import { getAllGroupMetas } from '@/lib/group-meta';
 import { canonicalGroupSlug, resolveGroupFromSlug, resolveGroupName } from '@/lib/group-slug';
-import { countItems, liveArchiveGroupOf } from '@/lib/live-archive/core';
+import { countItems, hasLiveArchive, liveArchiveOfficialListUrl } from '@/lib/live-archive/core';
 import { loadLiveArchive, loadLiveArchiveCampaigns } from '@/lib/live-archive/data';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,7 @@ async function resolve(groupSlug: string) {
   const metas = await getAllGroupMetas().catch(() => []);
   const meta = resolveGroupFromSlug(groupSlug, metas);
   const groupName = meta?.groupName ?? resolveGroupName(groupSlug, metas) ?? decodeURIComponent(groupSlug);
-  const archiveGroup = liveArchiveGroupOf(groupName);
+  const archiveGroup = hasLiveArchive(groupName);
   // 公開URLのスラッグはグループページと同じ（canonical）。meta が無いときは受け取ったスラッグのまま
   const slug = meta ? canonicalGroupSlug(meta) : groupSlug;
   return { groupName, archiveGroup, slug };
@@ -67,6 +67,8 @@ export default async function GroupLiveArchivePage({ params }: Props) {
     }),
     loadLiveArchiveCampaigns(now),
   ]);
+  // 掲載リストに公演があっても、表示できる商品が1件も無ければ空ページは出さない（読み取り失敗＝null は従来どおりの表示）
+  if (entries != null && entries.length === 0) notFound();
 
   const groupPath = `/groups/${slug}`;
   const breadcrumbJsonLd = {
@@ -118,7 +120,7 @@ export default async function GroupLiveArchivePage({ params }: Props) {
               groupId={slug}
               entries={entries}
               placement="live_list"
-              officialListUrl={archiveGroup.officialListUrl}
+              officialListUrl={liveArchiveOfficialListUrl(groupName) ?? undefined}
             />
           )}
 

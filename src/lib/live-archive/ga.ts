@@ -37,7 +37,8 @@ export function liveArchiveProductClickEvent(
     product_id: item.productId,
     performance_id: entry.id,
     format: item.format,
-    edition: item.edition,
+    // 盤の明記が無い商品（Snow Man・SixTONES・M!LK 以外のグループの一部）は送らない
+    ...(item.edition ? { edition: item.edition } : {}),
     release_year: entry.releaseYear,
     placement,
     position,

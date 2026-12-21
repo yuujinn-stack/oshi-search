@@ -33,7 +33,7 @@ import PrNotice from '@/components/site/PrNotice';
 import SaleCorner from '@/components/site/SaleCorner';
 import { SALE_CORNERS } from '@/lib/sale-corner/config';
 import { pickSaleCorner, saleCornerLinks, salePhaseAt } from '@/lib/sale-corner/core';
-import { isLiveArchiveGroup } from '@/lib/live-archive/core';
+import { loadLiveArchiveGroupsWithItems } from '@/lib/live-archive/data';
 import './home-graphic.css';
 
 // トップページのデザイン「C. Graphic Pop」用フォント（home-graphic.css の --pc-* を上書き）。
@@ -248,10 +248,13 @@ export default async function HomePage() {
   const renderedAt = Date.now();
   const saleCorner = pickSaleCorner(SALE_CORNERS, renderedAt);
   const saleCornerConfig = saleCorner ? SALE_CORNERS.find((c) => c.id === saleCorner.id) : undefined;
+  // ライブ映像一覧へのリンクは、表示できる商品があるグループだけ（空ページにリンクしない）
+  const saleGroups = saleCornerConfig ? saleCornerConfig.groups.filter((name) => groups.includes(name)) : [];
+  const saleLiveGroups = saleGroups.length > 0 ? await loadLiveArchiveGroupsWithItems(saleGroups, renderedAt) : new Set<string>();
   const saleLinks = saleCornerConfig
-    ? saleCornerLinks(saleCornerConfig.groups.filter((name) => groups.includes(name)).map((name) => {
+    ? saleCornerLinks(saleGroups.map((name) => {
         const href = groupHrefByName(name, groupMetaList);
-        return { groupName: name, groupHref: href, liveHref: isLiveArchiveGroup(name) ? `${href}/live` : null };
+        return { groupName: name, groupHref: href, liveHref: saleLiveGroups.has(name) ? `${href}/live` : null };
       }))
     : [];
 

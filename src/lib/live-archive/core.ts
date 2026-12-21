@@ -1,12 +1,14 @@
 // 過去のライブ映像発掘特集の純粋関数（DB・API・React 非依存）。
-// 掲載リスト（catalog.ts）と既存の商品データ（products.items の RakutenItem）を楽天ブックスの商品番号で結びつける。
+// 掲載リスト（catalog.ts・catalog-groups.ts）と既存の商品データ（products.items の RakutenItem）を楽天ブックスの商品番号で結びつける。
 // 商品名からライブ映像かどうかを推測することはしない（掲載リストにある商品番号だけ）。
+import { isCurrentMembership, type ResolvedMembership } from '@/lib/group-membership';
 import { productKeyOfLink } from '@/lib/rakuten-affiliate-link';
 import type { RakutenItem } from '@/types/rakuten';
 import {
-  LIVE_ARCHIVE_GROUPS, LIVE_PERFORMANCES,
-  type LiveArchiveGroup, type LiveEdition, type LiveFormat, type LivePerformance,
+  LIVE_ARCHIVE_GROUPS,
+  type LiveArchiveEdition, type LiveArchiveGroup, type LiveEdition, type LiveArchivePerformance, type LiveFormat, type LivePerformedPeriod,
 } from './catalog';
+import { LIVE_ARCHIVE_PERFORMANCES } from './catalog-groups';
 
 export type LiveSort = 'old' | 'new';
 export type LiveFormatFilter = 'all' | LiveFormat;
@@ -16,7 +18,8 @@ export interface LiveArchiveItem {
   productId: string;
   productNumber: string;
   format: LiveFormat;
-  edition: LiveEdition;
+  /** 盤（商品名に明記されたものだけ。無ければ省略） */
+  edition?: LiveArchiveEdition;
   spec?: string;
   /** 楽天アフィリエイトURL（無ければ商品ページURL）。既存の商品データの値 */
   href: string;
@@ -26,7 +29,7 @@ export interface LiveArchiveItem {
   priceDateLabel: string | null;
 }
 
-export interface LiveArchiveEntry {
+export interface LiveArchiveEntry extends LivePerformedPeriod {
   id: string;
   title: string;
   releaseDate: string;
@@ -37,18 +40,41 @@ export interface LiveArchiveEntry {
   items: LiveArchiveItem[];
 }
 
+// ── 対象グループ ─────────────────────────────────────────────────────────
+// サイト（グループページ・一覧ページ・人物ページ・サイトマップ・トップのセール枠）：掲載リストに公演が登録されているすべてのグループ。
+// グループ名・IDの一覧をコードに持たない（新しいグループも公演を登録するだけで対象になる）。
+// 動画（video-maker）：従来どおり catalog.ts LIVE_ARCHIVE_GROUPS のグループだけ（liveArchiveGroupOf・liveArchiveGroupsForPerson）。
+
+const ARCHIVE_GROUP_NAMES: ReadonlySet<string> = new Set(LIVE_ARCHIVE_PERFORMANCES.map((p) => p.groupName));
+
+/** サイトの過去ライブ映像の対象か（掲載リストにそのグループの公演が1つ以上ある） */
+export function hasLiveArchive(groupName: string): boolean {
+  return ARCHIVE_GROUP_NAMES.has(groupName);
+}
+
+/** サイトの対象グループ（掲載リストの登録順・重複なし） */
+export function liveArchiveGroupNames(): string[] {
+  return [...ARCHIVE_GROUP_NAMES];
+}
+
+/** 公式の映像作品一覧のURL（登録があるグループだけ。無ければ null） */
+export function liveArchiveOfficialListUrl(groupName: string): string | null {
+  return LIVE_ARCHIVE_GROUPS.find((g) => g.groupName === groupName)?.officialListUrl ?? null;
+}
+
+/** 動画（video-maker）の対象グループ。サイトの判定には使わない（hasLiveArchive を使う） */
 export function liveArchiveGroupOf(groupName: string): LiveArchiveGroup | null {
   return LIVE_ARCHIVE_GROUPS.find((g) => g.groupName === groupName) ?? null;
 }
 
+/** @deprecated サイトの判定は hasLiveArchive。動画の対象かどうかは liveArchiveGroupOf */
 export function isLiveArchiveGroup(groupName: string): boolean {
   return liveArchiveGroupOf(groupName) !== null;
 }
 
 /**
- * 人物ページの導線を出すグループ。現在の所属グループ（src/lib/group-membership.ts currentMemberships の結果）のうち
- * 特集の対象だけを、渡された順・重複なしで返す。過去の所属（卒業・脱退・formerGroupNames）は渡さない前提
- * （在籍していない時期の公演を本人に結びつけないため）。
+ * 動画（video-maker）用：現在の所属グループのうち動画の対象グループだけを、渡された順・重複なしで返す。
+ * サイトの人物ページは liveArchiveTenuresForPerson（卒業・脱退メンバーにも対応）を使う。
  */
 export function liveArchiveGroupsForPerson(currentGroupNames: string[]): string[] {
   const out: string[] = [];
@@ -58,8 +84,104 @@ export function liveArchiveGroupsForPerson(currentGroupNames: string[]): string[
   return out;
 }
 
-export function performancesOf(groupName: string): LivePerformance[] {
-  return LIVE_PERFORMANCES.filter((p) => p.groupName === groupName);
+export function performancesOf(groupName: string): LiveArchivePerformance[] {
+  return LIVE_ARCHIVE_PERFORMANCES.filter((p) => p.groupName === groupName);
+}
+
+// ── 人物ページ：在籍期間に行われた公演だけ ─────────────────────────────────
+// 本人が出演していない公演を本人に結びつけないため、所属（src/lib/group-membership.ts の ResolvedMembership）の
+// 加入日・脱退日と、公演の時期（掲載リストの performedFrom / performedTo。公式に明記されたものだけ）で絞る。
+// 判定には発売日ではなく実際の公演時期だけを使う（発売日は公演より後のため、加入・脱退をまたぐと誤る）。
+// - 現在のメンバー：加入日が分かる場合は、公演時期の終わりが加入日以後と分かる公演だけ（公演時期が分からない公演は出さない）。
+//   加入日が分からない場合（結成メンバー等）はグループの公演として出す（カードはグループの公演であり、本人の出演を示すものではない旨を注記）。
+// - 卒業・脱退メンバー：脱退日と公演時期が分かり、公演時期の終わりが脱退日以前、かつ加入日が分かる場合は公演時期の始まりが加入日以後のものだけ。
+//   公演時期が分からない公演、脱退日が分からない所属、formerGroupNames だけの所属には出さない。
+
+export interface LiveArchiveTenure {
+  /** 人物名（掲載リストの absentMembers と照合する） */
+  personName?: string;
+  /** そのグループの元メンバー（卒業・脱退・引退） */
+  former: boolean;
+  joinedAt?: string;
+  leftAt?: string;
+}
+
+const DATE_RE = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/;
+
+/** "YYYY" / "YYYY-MM" / "YYYY-MM-DD" の期間の最初の日（形式が違えば null） */
+export function periodStart(v: string | null | undefined): string | null {
+  const m = v ? DATE_RE.exec(v.trim()) : null;
+  if (!m) return null;
+  return `${m[1]}-${m[2] ?? '01'}-${m[3] ?? '01'}`;
+}
+
+/** "YYYY" / "YYYY-MM" / "YYYY-MM-DD" の期間の最後の日（文字列比較用。月末は 31 日として扱う。形式が違えば null） */
+export function periodEnd(v: string | null | undefined): string | null {
+  const m = v ? DATE_RE.exec(v.trim()) : null;
+  if (!m) return null;
+  return `${m[1]}-${m[2] ?? '12'}-${m[3] ?? '31'}`;
+}
+
+/** 公演が在籍期間に行われたと言えるか（上の規則） */
+export function isInTenure(
+  perf: LivePerformedPeriod & { releaseDate?: string },
+  tenure: LiveArchiveTenure,
+): boolean {
+  const from = periodStart(perf.performedFrom);
+  const to = periodEnd(perf.performedTo ?? perf.performedFrom);
+  const joined = periodEnd(tenure.joinedAt);
+  if (!tenure.former) {
+    const joinedStart = periodStart(tenure.joinedAt);
+    if (!joinedStart) return true;
+    // 加入日が分かる人には、公演時期が分からない公演は出さない（発売日では加入前の公演を除けない）
+    return !!to && to >= joinedStart;
+  }
+  const left = periodStart(tenure.leftAt);
+  if (!left || !from || !to) return false;
+  if (to > left) return false;
+  // 加入日が年・月までのときは、その期間の終わり以降に始まった公演だけ（加入前の公演を含めないため）
+  if (joined) return !!from && from >= joined;
+  return true;
+}
+
+const ABSENT_BY_ID: ReadonlyMap<string, readonly string[]> = new Map(
+  LIVE_ARCHIVE_PERFORMANCES.filter((p) => p.absentMembers?.length).map((p) => [p.id, p.absentMembers!]),
+);
+
+/** 在籍期間に行われた公演だけ（掲載リストで本人が absentMembers の公演も除く） */
+export function filterByTenure(entries: LiveArchiveEntry[], tenure: LiveArchiveTenure): LiveArchiveEntry[] {
+  return entries.filter((e) => isInTenure(e, tenure) && !(tenure.personName && ABSENT_BY_ID.get(e.id)?.includes(tenure.personName)));
+}
+
+/**
+ * 人物ページにコーナーを出すグループと在籍期間。現在の所属を先に、過去の所属（卒業・脱退）を後に、重複なし。
+ * 掲載リストに公演があるグループだけ。formerGroupNames だけの所属（日付も状態も無い）は含めない。
+ */
+export function liveArchiveTenuresForPerson(memberships: ResolvedMembership[], personName?: string): Array<{ groupName: string; tenure: LiveArchiveTenure }> {
+  const out: Array<{ groupName: string; tenure: LiveArchiveTenure }> = [];
+  const ordered = [...memberships.filter(isCurrentMembership), ...memberships.filter((m) => !isCurrentMembership(m))];
+  for (const m of ordered) {
+    if (m.source === 'former_list') continue;
+    if (!hasLiveArchive(m.groupName) || out.some((o) => o.groupName === m.groupName)) continue;
+    out.push({
+      groupName: m.groupName,
+      tenure: {
+        ...(personName ? { personName } : {}),
+        former: !isCurrentMembership(m),
+        ...(m.joinedAt ? { joinedAt: m.joinedAt } : {}),
+        ...(m.leftAt ? { leftAt: m.leftAt } : {}),
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * 動画（video-maker）が扱える盤（初回盤・初回限定盤・通常盤）の商品か。動画の対象グループ（LIVE_ARCHIVE_GROUPS）の公演はすべて当てはまる。
+ * 動画の型（src/lib/video-site-reel.ts LiveHistoryItem）に合わせるための絞り込み
+ */
+export function isVideoLiveItem(i: LiveArchiveItem): i is LiveArchiveItem & { edition: LiveEdition } {
+  return i.edition === '初回盤' || i.edition === '初回限定盤' || i.edition === '通常盤';
 }
 
 /** 楽天ブックスの商品番号（商品URL → アフィリエイトURLの遷移先 の順）。分からなければ null */
@@ -82,7 +204,8 @@ export function indexByBooksNumber(items: Iterable<RakutenItem>): Map<string, Ra
   return map;
 }
 
-const EDITION_ORDER: Record<LiveEdition, number> = { 初回限定盤: 0, 初回盤: 0, 通常盤: 1 };
+// 盤の並び：限定盤・初回盤 → 通常盤・盤の明記なし
+const editionOrder = (e: LiveArchiveEdition | undefined): number => (e === undefined || e === '通常盤' ? 1 : 0);
 const FORMAT_ORDER: Record<LiveFormat, number> = { 'Blu-ray': 0, DVD: 1 };
 
 /**
@@ -104,7 +227,7 @@ export function buildLiveArchive(groupName: string, index: Map<string, RakutenIt
         productId: p.id,
         productNumber: v.productNumber,
         format: v.format,
-        edition: v.edition,
+        ...(v.edition ? { edition: v.edition } : {}),
         ...(v.spec ? { spec: v.spec } : {}),
         href,
         imageUrl: p.imageUrl ?? '',
@@ -113,7 +236,7 @@ export function buildLiveArchive(groupName: string, index: Map<string, RakutenIt
       });
     }
     if (!items.length) continue;
-    items.sort((a, b) => EDITION_ORDER[a.edition] - EDITION_ORDER[b.edition] || FORMAT_ORDER[a.format] - FORMAT_ORDER[b.format]);
+    items.sort((a, b) => editionOrder(a.edition) - editionOrder(b.edition) || FORMAT_ORDER[a.format] - FORMAT_ORDER[b.format]);
     // 代表画像は通常盤を優先（初回盤の画像は特典の写り込みが多いため）。無ければ最初の画像
     const image = items.find((i) => i.edition === '通常盤' && i.imageUrl)?.imageUrl ?? items.find((i) => i.imageUrl)?.imageUrl ?? '';
     entries.push({
@@ -122,6 +245,8 @@ export function buildLiveArchive(groupName: string, index: Map<string, RakutenIt
       releaseDate: perf.releaseDate,
       releaseYear: Number(perf.releaseDate.slice(0, 4)),
       ...(perf.recorded ? { recorded: perf.recorded } : {}),
+      ...(perf.performedFrom ? { performedFrom: perf.performedFrom } : {}),
+      ...(perf.performedTo ? { performedTo: perf.performedTo } : {}),
       sourceUrl: perf.sourceUrl,
       imageUrl: image,
       items,
@@ -146,11 +271,13 @@ export function filterEntries(entries: LiveArchiveEntry[], format: LiveFormatFil
 /** "2025-06-11" → "2025年6月11日" */
 export function formatReleaseDate(date: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : '';
+  if (m) return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`;
+  // 発売年しか確認できない作品（日付は作らない）
+  return /^\d{4}$/.test(date) ? `${date}年` : '';
 }
 
 export function itemLabel(i: Pick<LiveArchiveItem, 'format' | 'edition' | 'spec'>): string {
-  return `${i.format} ${i.edition}${i.spec ? `（${i.spec}）` : ''}`;
+  return `${i.format}${i.edition ? ` ${i.edition}` : ''}${i.spec ? `（${i.spec}）` : ''}`;
 }
 
 export function countItems(entries: LiveArchiveEntry[]): number {
@@ -178,12 +305,12 @@ export function pickSpreadPerformances(entries: LiveArchiveEntry[], max = 3): Li
   return picked;
 }
 
-/** 公演の代表リンク：形式ごとに1つ（通常盤を優先、無ければ初回盤）。Blu-ray → DVD の順 */
+/** 公演の代表リンク：形式ごとに1つ（通常盤 → 盤の明記も付記も無いもの → 最初の盤）。Blu-ray → DVD の順 */
 export function formatLinksOf(entry: LiveArchiveEntry): LiveArchiveItem[] {
   const out: LiveArchiveItem[] = [];
   for (const format of ['Blu-ray', 'DVD'] as const) {
     const items = entry.items.filter((i) => i.format === format);
-    const pick = items.find((i) => i.edition === '通常盤') ?? items[0];
+    const pick = items.find((i) => i.edition === '通常盤') ?? items.find((i) => !i.edition && !i.spec) ?? items[0];
     if (pick) out.push(pick);
   }
   return out;

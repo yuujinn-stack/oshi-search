@@ -2,7 +2,8 @@ import type { MetadataRoute } from 'next';
 import { getAllPersonsMerged, getAllGroupsMerged, getAllGenresMerged } from '@/lib/persons';
 import { getAllGroupMetas } from '@/lib/group-meta';
 import { groupHrefByName } from '@/lib/group-slug';
-import { LIVE_ARCHIVE_GROUPS } from '@/lib/live-archive/catalog';
+import { liveArchiveGroupNames } from '@/lib/live-archive/core';
+import { loadLiveArchiveGroupsWithItems } from '@/lib/live-archive/data';
 import { getAllPublishedWorkPersonMap, getAllPublishedWorkLastModified, getAllWorkAliasSourceIds } from '@/lib/work-store';
 import { getWorkPublicUrl } from '@/lib/work-url';
 import { VOD_PAGE_PROVIDERS, getVodProviderWorkCounts } from '@/lib/vod-page';
@@ -21,6 +22,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     getAllWorkAliasSourceIds(),
   ]);
   const groupMetaByName = new Map(groupMetas.map((g) => [g.groupName, g]));
+  const liveGroupSet = await loadLiveArchiveGroupsWithItems(liveArchiveGroupNames().filter((g) => groups.includes(g)), Date.now());
+  const liveGroupsWithItems = liveArchiveGroupNames().filter((g) => liveGroupSet.has(g));
 
   // 作品0件のVODサービスはsitemapへ含めない（トップページのカード表示条件と揃える）
   const sitemappedVodProviders = VOD_PAGE_PROVIDERS.filter(
@@ -130,9 +133,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.9,
       };
     }),
-    // 過去のライブ映像特集（対象グループのみ・グループのメンバーがいるときだけ）
-    ...LIVE_ARCHIVE_GROUPS.filter((g) => groups.includes(g.groupName)).map((g) => ({
-      url: `${BASE_URL}${groupHrefByName(g.groupName, groupMetas)}/live`,
+    // 過去のライブ映像特集（掲載リストに公演があり、表示できる商品が1件以上あるグループのみ。空ページは載せない）
+    ...liveGroupsWithItems.map((g) => ({
+      url: `${BASE_URL}${groupHrefByName(g, groupMetas)}/live`,
       changeFrequency: 'weekly' as const,
       priority: 0.6,
     })),

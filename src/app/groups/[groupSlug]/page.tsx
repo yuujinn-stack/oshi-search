@@ -45,7 +45,7 @@ import LiveArchiveBrowser from '@/components/live-archive/LiveArchiveBrowser';
 import RakutenCampaignBox from '@/components/live-archive/RakutenCampaignBox';
 import BuybackEntryCta from '@/components/oshikatsu/BuybackEntryCta';
 import FashionEntryCta from '@/components/oshikatsu/FashionEntryCta';
-import { liveArchiveGroupOf } from '@/lib/live-archive/core';
+import { hasLiveArchive } from '@/lib/live-archive/core';
 import { liveArchiveFromStored } from '@/lib/live-archive/data';
 import { loadPublicCampaigns } from '@/lib/rakuten-campaign/data';
 import { liveArchiveCampaigns, pageCampaignOf, withoutCampaign } from '@/lib/rakuten-campaign/core';
@@ -388,8 +388,8 @@ export default async function GroupsPage({ params }: Props) {
 
   // ── 全メンバーのデータ + PersonMeta + 終了済みVODスラグ を並列取得 ──
   // 楽天のイベント情報（管理画面 /admin/rakuten-events で公開・公式確認済み・未終了のもの）。ページの案内（楽天市場の買いまわり・
-  // 開催中の1件）と、過去のライブ映像特集の対象グループ（src/lib/live-archive/catalog.ts）のキャンペーン枠で共有する
-  const liveArchiveGroup = liveArchiveGroupOf(groupName);
+  // 開催中の1件）と、過去のライブ映像特集（掲載リストに公演が登録されているグループ。src/lib/live-archive/core.ts hasLiveArchive）のキャンペーン枠で共有する
+  const liveArchiveGroup = hasLiveArchive(groupName);
   const campaignsNow = Date.now();
   const [memberDataList, personMetaMap, terminatedSlugs, publicCampaignList, imageMode] = await Promise.all([
     Promise.all(
@@ -563,6 +563,8 @@ export default async function GroupsPage({ params }: Props) {
   const liveEntries = liveArchiveGroup
     ? liveArchiveFromStored(groupName, memberDataList.map((d) => d.storedProducts), Date.now())
     : [];
+  // 掲載リストに登録があっても、商品データで確認できる公演が無ければコーナーを出さない
+  const showLiveArchive = liveEntries.length > 0;
   const groupPath = groupHrefByName(groupName, allGroupMetas);
   const groupGaId = resolvedMeta ? canonicalGroupSlug(resolvedMeta) : groupSlug;
 
@@ -1005,8 +1007,8 @@ export default async function GroupsPage({ params }: Props) {
             </section>
           )}
 
-          {/* ━━━ 5.5 過去のライブ映像を探す（対象グループのみ） ━━━ */}
-          {liveArchiveGroup && (
+          {/* ━━━ 5.5 過去のライブ映像を探す（掲載リストに公演があり、商品データで確認できたグループのみ） ━━━ */}
+          {showLiveArchive && (
             <section id="live-archive" aria-labelledby="live-archive-heading">
               <h2 id="live-archive-heading" className="text-base font-bold mb-1" style={{ color: 'var(--ds-text)' }}>過去のライブ映像を探す</h2>
               <p className="text-xs mb-4" style={{ color: 'var(--ds-muted)' }}>

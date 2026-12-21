@@ -7737,3 +7737,79 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **検証**: 実際の SixTONES の WAV・SRT・台本で（ローカル・本番解像度）: 修正後は警告なしで生成・31.0秒・QA PASS（04-third 0.80）、音声は全区間が並び途中の切断なし。04-third の読みを短くして同程度（0.66）の警告を再現 → 1回目は警告で停止・印付き → 管理画面の読み取り関数で確認済み警告を作成 → 2回目は撮影画面を使い回し（差分なし）生成・QA PASS（narration-pace WARN）。確認済み警告があっても、音声ファイルなし・破損 WAV・パート欠落の SRT はエラーで停止。音声なし生成 30.9秒・QA PASS（元のジョブと同じ）。テスト: oshi-video-maker 465件（ワークツリーに読み辞書をコピーして全件 PASS）、oshi-search video-jobs 関連 110件 PASS、tsc は今回のファイルにエラーなし
 - **本番反映（2026-12-21 09:40〜09:47 JST）**: oshi-video-maker main 1660f7d（e493c84 から fast-forward）→ 待機中（生成プロセスなし・待機中ジョブ0件）を確認して Worker を再起動（launchctl kickstart）。oshi-search main 93dc02c を push → Vercel（oshi-search-tjju）本番 dpl_2Fm81k3Xb72y9ERnuT4w4MvC6FNv（Ready・oshi-search.jp に割り当て・ビルドに /api/admin/video-jobs/[id]/continue-warning あり）。反映後: Worker の生存報告が本番DBに届く（数秒前）、トップ・/groups/sixtones/live 200、/admin/video-maker は未ログインで 307（従来どおり）
 - **ロールバック**: 管理画面は dpl_6tXAoyhgvdNJrK24UrvnhjVkVX5e（982b83f）へ戻す。Worker は `git -C ~/dev/oshi-video-maker reset --hard e493c84`（待機中に）→ Worker 再起動。管理画面だけ戻しても Worker の警告は失敗の原因の文として表示される（続行ボタンが出ないだけ）
+
+## Task 242：「過去ライブ映像を発掘（LIVE ARCHIVE）」を全グループ共通の仕組みに（2026-12-21・worktree `~/dev/oshi-search-live-archive-all`・ブランチ feat/live-archive-all-groups・未commit・本番反映なし）
+
+**目的：** 人物ページの「〇〇の過去ライブ映像を発掘」（グループページの「過去のライブ映像を探す」・一覧ページ /groups/<slug>/live を含む）を、Snow Man・SixTONES・M!LK だけでなく、ライブ映像商品が登録されたすべてのグループで出す。卒業・脱退メンバーにも対応し、本人が出演していない公演は本人のページに出さない。
+
+**一部のグループにしか出なかった原因：** `src/lib/live-archive/catalog.ts` の `LIVE_ARCHIVE_GROUPS`（M!LK・Snow Man・SixTONES の3つを固定で列挙）を、人物ページ・グループページ・一覧ページ（それ以外は404）・サイトマップ・トップのセール枠がすべて判定に使っていた。さらに人物ページは「現在の所属」だけが対象で、卒業・脱退メンバーには出さない作りだった。掲載リスト（公演×楽天ブックスの商品番号）も3グループ分しか無かった。
+
+**変更したファイル**
+- `src/lib/live-archive/catalog.ts`：共通の型 `LiveArchivePerformance`・`LiveArchiveVariant`（盤は商品名に明記されたものだけ。無ければ省略）・`LiveArchiveEdition`（完全生産限定盤・初回生産限定盤・初回仕様限定盤・初回受注限定盤を追加）・`LivePerformedPeriod`（performedFrom / performedTo：公式の作品名・公式ページに明記された公演時期）・`absentMembers`。既存14公演に公演時期を追加（既存の recorded・作品名・公式ページのコメントにある日付・年）。`LIVE_ARCHIVE_GROUPS` は「動画（video-maker）の対象」としてそのまま残す。
+- 新規 `src/lib/live-archive/catalog-groups.ts`：17グループ・67公演・209商品（下記）。`LIVE_ARCHIVE_PERFORMANCES` = 既存＋新規（サイトの掲載リスト全体）。
+- `src/lib/live-archive/core.ts`：`hasLiveArchive`・`liveArchiveGroupNames`（掲載リストに公演があるグループ＝サイトの対象。グループ名の一覧をコードに持たない）、`liveArchiveOfficialListUrl`、`performancesOf`/`buildLiveArchive` は全公演から。人物ページ用 `liveArchiveTenuresForPerson`（現在の所属→卒業・脱退の順。formerGroupNames だけの所属は除外）・`isInTenure`/`filterByTenure`・`periodStart`/`periodEnd`。盤の無い商品に対応（並び・`itemLabel`・`formatLinksOf`＝通常盤→盤の明記も付記も無いもの→最初）。動画用 `isVideoLiveItem`。`liveArchiveGroupOf`・`liveArchiveGroupsForPerson`・`isLiveArchiveGroup` は動画用として従来どおり（3グループ）。
+- `src/lib/live-archive/data.ts`：対象判定を `hasLiveArchive` に。
+- `src/app/person/[slug]/page.tsx`：`liveArchiveTenuresForPerson(memberships, person.name)` で所属ごとにコーナー、`filterByTenure` で在籍期間に行われた公演だけを3公演まで。
+- `src/app/groups/[groupSlug]/page.tsx`：`hasLiveArchive`。商品データで確認できる公演が無ければコーナー自体を出さない（`showLiveArchive`）。
+- `src/app/groups/[groupSlug]/live/page.tsx`：`hasLiveArchive`（登録が無いグループは404のまま）、公式一覧URLは登録があるグループだけ。
+- `src/app/sitemap.ts`・`src/app/page.tsx`（トップのセール枠のライブ映像リンク）：`liveArchiveGroupNames`・`hasLiveArchive`。
+- `src/lib/live-archive/ga.ts`：盤の無い商品では GA4 の edition を送らない（従来の3グループは送る内容が同じ）。
+- `src/server/video-jobs/site-target.ts`：型を合わせるため `isVideoLiveItem` で絞るだけ（動画の対象3グループの盤はすべて該当するので内容は変わらない）。
+- `src/lib/__tests__/live-archive.test.ts`：配置のテスト3件を新仕様に更新、全グループの掲載リストの形式・除外・別グループ・カードのまとめ方・在籍期間・absentMembers のテストを追加（58件）。
+
+**在籍期間の規則（core.ts isInTenure）**
+- 現在のメンバー：加入前に終わっていたと分かる公演（公演時期の終わり、無ければ発売日が加入日より前）だけ除く。それ以外は従来どおりグループの公演として出す（カードはグループの公演で、本人の出演を示すものではない。注記も従来どおり）。
+- 卒業・脱退メンバー：脱退日が分かり、公演時期の終わり（無ければ発売日）が脱退日以前、かつ加入日が分かる場合は公演時期の始まりが加入日以後と確かめられる公演だけ。公演時期が分からない公演・脱退日不明・formerGroupNames だけの所属には出さない（出さない側に倒す）。加入日・公演時期が年だけのときは安全側に比較。
+- `absentMembers`：在籍期間内でも出さない人物。King & Prince「CONCERT TOUR 2019」「2020 〜L&〜」に岩橋玄樹（2018年11月から活動休止・2021年3月脱退。公式の商品ページに出演者の記載が無く確認できないため、出さない側に倒す用途だけ）。
+
+**掲載した公演（公式ページで発売日を確認。確認日 2026-12-21）**
+- 欅坂46 2（keyakizaka46.com）、乃木坂46 6（nogizaka46.com）、櫻坂46 4（sakurazaka46.com）、＝LOVE 6（equal-love.jp）、DISH// 5（dish-web.com）、嵐 5（storm-labels.co.jp・starto.jp）、timelesz 2（ovtp.jp）、Travis Japan 4・King & Prince 8・Aぇ! group 2（universal-music.co.jp）、なにわ男子 5（starto.jp・storm-labels.co.jp）、超特急 5（bullettrain.jp）、FANTASTICS 2（LDH の公式モバイル m.tribe-m.jp）、BE:FIRST 1（befirst.tokyo）、BLUE ENCOUNT 4（blueencount.jp）、UVERworld 5（uverworld.jp）、モナキ 1（monaki.jp）。
+- 商品番号はすべて既存の商品データ（products の「Blu-ray・DVD」）にあり、アーティスト名がグループと一致、アフィリエイトURLは hb.afl（本番DBを読み取りのみで確認：261/261）。新しい商品データ・DB変更は無し。
+- 登録しなかったもの：timelesz「episode 2 MOMENTUM」（公式に発売中止・2026/10/01告知。商品データには残っている）、嵐の 2024 年 Blu-ray 再発売（初回発売と発売日が違い「発売年」が誤解を招く）、Travis Japan の Debut Tour Special盤、FANTASTICS の特殊商品、＝LOVE の同じ盤名の 2BD 版（Type の区別が商品名で付かない）、映画（嵐 5×20 FILM）・合同公演（ONAKAMA・BATTLE OF TOKYO・イコノイフェス・24girls）・先着特典つき。
+- 公式で確認できず登録しなかったグループ：日向坂46（公式ページが年の見出ししか無く発売日を確認できない）、THE ORAL CIGARETTES・SPYAIR（公式の一覧が空・JS読み込みで確認できない）、FRUITS ZIPPER（公式の映像作品一覧に無い）。BE:FIRST の4作品（"FIRST" One Man Show・Mainstream-Masterplan・2:BE・BE:ST）も公式の映像作品一覧に無く未登録。
+- 商品データにライブ映像が無いグループ：Number_i・KEY TO LIT。D-BOYS は舞台作品のみ（ライブ映像ではない）。
+
+**表示の確認（本番DBを読み取りのみ）**
+- 登録グループ 27、表示対象 20（Snow Man・SixTONES・M!LK を含む）。人物ページ：現在のメンバー 146/146、卒業・脱退メンバー 46/102 にコーナー（所属ごとに数えた値）（残りは公演時期・脱退日が確認できないため出さない）。
+- 既存3グループの人物ページで選ばれる公演は Task 181 と同じ（加入日以後の公演だけのため）。
+
+**動画（video-maker）への影響：** 無し。動画の対象は `LIVE_ARCHIVE_GROUPS`（3グループ）のまま、台本・商品紹介（goods-pick）・セールのリールは `LIVE_PERFORMANCES`（既存14公演）のまま参照する。動画の対象を広げる場合は別作業（盤の種類・読み・特徴の登録が必要）。
+
+**今後グループを追加するとき：** `catalog-groups.ts` に公演（公式ページで確認した発売日・公演時期・既存の商品データの商品番号）を追加するだけ。グループページ・一覧ページ・人物ページ・サイトマップが自動で対象になる（コードの修正不要）。新しい定期更新・Cron は追加していない。価格・在庫は既存の商品データ（既存の定期更新）の値をそのまま使う。
+
+**確認：** `npx tsc --noEmit` 0件、`npx vitest run` 247ファイル／3,704件成功、`next build --webpack` 成功。ローカルの本番ビルド（本番DBを読み取り、/api/・GA・広告・外部通信は遮断）を Playwright で 1280px・375px：京本大我（従来と同じ3公演）・平野紫耀（K&P 在籍中の3公演）・永瀬廉・北村匠海・齋藤飛鳥（1公演）にコーナー、岩橋玄樹・白石麻衣は出ない。乃木坂46・King & Prince のグループページ、/groups/nogizaka46/live（6公演）・/groups/UVERworld/live（5公演）が 200、日向坂46 はコーナーなし・/live は 404。楽天リンクは全件 hb.afl、画像の読み込み・横はみ出しなし・JSエラーなし。
+
+### Task 242 追補：未掲載7グループの再調査（2026-12-21・同じ worktree・未commit）
+**目的：** 公式サイトだけでなく、レコード会社・楽天ブックスも確認元にして未掲載グループを再調査する。発売日が年だけでも除外しない（日付は作らない）。
+
+**確認方法：** 楽天ブックスAPI（BooksDVD 検索。読み取りのみ）で、発売日・発売元（レコード会社）・品番・商品説明の公演日を確認。SPYAIR の YOSUKE の加入時期はソニーミュージック公式プロフィール（2023年4月加入）。商品は本番DBを読み取りのみで突き合わせた。DB・商品データ・既存の更新処理・Cron は変更していない。
+
+**追加（`catalog-groups.ts`。sourceUrl は確認した楽天ブックスの商品ページ）：** 4グループ・26公演・67商品。
+- 日向坂46 6公演（3〜7回目のひな誕祭、齊藤京子卒業コンサート。卒業コンサート 4/5 とひな誕祭 4/6・4/7 は在籍判定のため別公演にし、3日間すべての完全生産限定盤はひな誕祭側）。3回目・4回目は商品説明に公演日が無いため公演時期を入れない（元メンバーには出ない）。
+- FRUITS ZIPPER 3公演（LIVE FILM 2作・SPECIAL LIVE 2026「ENERGY」）。
+- THE ORAL CIGARETTES 3公演（ONAKAMA 2021 は合同公演のため除外）。
+- SPYAIR 14公演。〜2021年の11公演は `absentMembers: ['YOSUKE']`（DB に加入日が無いため。IKE 在籍時の公演を出さない）。JUST LIKE THIS 2015・DYNAMITE は同日発売の2商品の盤の違いが確認できず除外。MV集・ドキュメンタリーは除外。
+- 表示対象は 20 → 24 グループ。
+
+**商品データに未登録（掲載リストには入れてあり、登録されると自動で表示）：** 日向坂46 11商品（3・4回目の通常盤 DAY1/DAY2 各4、6回目 通常盤DVD DAY1、7回目 完全生産限定盤 BD/DVD＝非公開メンバーの行にだけある）、FRUITS ZIPPER「ENERGY」BD/DVD。Number_i「LIVE TOUR 2025 No.2」通常盤 BD 18675066／DVD 18675068 は未登録のため掲載リストにも入れていない（入れると空の一覧ページができる）。
+
+**引き続き対象外：** KEY TO LIT（ライブ映像作品なし。MV つき CD のみ）、D-BOYS（舞台・バラエティのみ）。
+
+**コード：** `releaseDate` に発売年だけ（"YYYY"）を許可。表示は「YYYY年発売」、在籍判定はその年の終わりで比較（core.ts `formatReleaseDate`・`isInTenure`）。テストの確認元の規則を「公式・レコード会社・楽天ブックス（books.rakuten.co.jp）」に変更し、SPYAIR・日向坂46・発売年のみのテストを追加（61件）。
+
+**確認：** `npx tsc --noEmit` 0件、`npx vitest run` 247ファイル／3,708件成功、`next build --webpack` 成功。Playwright 1280px・375px：齊藤京子＝卒業コンサートのみ、高本彩花＝卒業コンサート・5回目、平岡海月（四期）＝3回目なし、松尾桜（五期）＝6・7回目、YOSUKE＝2023〜2025 のみ、IKE＝脱退前のみ、FRUITS ZIPPER・THE ORAL CIGARETTES・SPYAIR のグループページと /live が 200、/groups/number-i/live・KEY TO LIT/live は 404。楽天リンクは全件 hb.afl、横はみ出し・JSエラーなし。
+
+### Task 242 追補2：未登録商品の登録・Number_i 追加・在籍判定を公演日に・空ページへのリンク抑止（2026-12-21）
+**DB（本番 products）：** 追補で報告した15商品を、既存の登録方式（管理画面の楽天検索と同じ `POST /api/admin/product-manual`、カテゴリ「Blu-ray・DVD」）で登録。楽天ブックスAPIを JAN で引いて商品番号・JAN の一致を確認し、全商品データを商品番号（itemUrl・affiliateUrl）と JAN（画像URL等）で重複確認。既存の 18672582・18672583（非公開メンバーの行にだけあった）は既存の商品名・URL・アフィリエイトURL・画像を再利用。
+- 登録先：同じグループの掲載商品をすでに持つ公開メンバーのうち、公演時に在籍していた人（公演日不明の3回目・4回目は発売日時点で在籍）。Number_i はメンバー3人。合計 97 件（作成 97・重複 0。アフィリエイトURLは全件 verified）。
+- バックアップ：`~/oshi-search-backups/2026-12-21-live-archive-products/products-before.json.gz`（対象19人の「Blu-ray・DVD」行の登録前の全列）、結果 `register-result.json`。戻すときはこの行の items を書き戻す。
+
+**Number_i：** `number-i-2025-no2-tour`（通常盤 Blu-ray 18675066／DVD 18675068）を掲載リストに追加。表示対象 25 グループ。
+
+**在籍判定（core.ts isInTenure）：** 発売日を使わず公演時期だけで判定。加入日が分かる現メンバーには公演時期不明の公演を出さない。元メンバーも公演時期が必須。加入日が分からない現メンバー（結成メンバー等）は従来どおりグループの公演として出す（注記あり）。
+- 公演時期を追加（10公演）：乃木坂46 10th・12th・13th、櫻坂46 1st（「昨年12月」＝2021-12）・4th、嵐 5×10・5×20、Aぇ! group Debut Tour（2024-07-31）、超特急 10th、＝LOVE「全部、内緒。」（公式 2021-07-07）。確認元は楽天ブックスの商品説明と公式ページ。
+- 公演時期が確認できないまま（11公演）：欅坂46 THE LAST LIVE、乃木坂46 8th・11th、櫻坂46 3rd、＝LOVE 1st・5th・8th、嵐 Popcorn、BLUE ENCOUNT LIVER'S 武道館、日向坂46 3回目・4回目。グループページ・一覧ページには出し、人物ページでは加入日が分からない現メンバーにだけ出す。
+
+**空ページへのリンク抑止：** `data.ts loadLiveArchiveGroupsWithItems`（掲載リストに公演があり、表示できる商品が1件以上あるグループ）を追加し、サイトマップとトップのセールコーナーの一覧リンクに使用。一覧ページは商品が0件なら 404（読み取り失敗時は従来表示）。
+
+**確認：** tsc 0件、vitest 247ファイル／3,708件、`next build --webpack` 成功。サイトマップの /live は 25 グループ（number-i を含む）。Playwright 1280/375：Number_i 3人と /groups/number-i（/live 含む）に LIVE TOUR 2025 No.2、日向坂46 一覧6公演、FRUITS ZIPPER に「ENERGY」、KEY TO LIT・D-BOYS の /live は 404。商品リンクはすべて hb.afl。

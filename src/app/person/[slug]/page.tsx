@@ -74,7 +74,7 @@ import PrNotice from '@/components/site/PrNotice';
 import PersonLiveArchiveSection from '@/components/live-archive/PersonLiveArchiveSection';
 import BuybackEntryCta from '@/components/oshikatsu/BuybackEntryCta';
 import FashionEntryCta from '@/components/oshikatsu/FashionEntryCta';
-import { liveArchiveGroupsForPerson, pickSpreadPerformances } from '@/lib/live-archive/core';
+import { filterByTenure, liveArchiveTenuresForPerson, pickSpreadPerformances } from '@/lib/live-archive/core';
 import { loadLiveArchive } from '@/lib/live-archive/data';
 import { loadPublicCampaigns } from '@/lib/rakuten-campaign/data';
 import { liveArchiveCampaigns, pageCampaignOf, withoutCampaign } from '@/lib/rakuten-campaign/core';
@@ -330,22 +330,23 @@ export default async function PersonPage({ params }: Props) {
     }
   }
   const membershipGroupHref = (g: string) => groupHrefByName(g, allGroupMetas);
-  // 過去のライブ映像特集への導線：現在の所属グループのうち特集の対象（M!LK・Snow Man・SixTONES）だけ。
-  // 卒業・脱退など過去の所属は対象にしない（在籍していない時期の公演を本人に結びつけない）
-  const liveArchiveGroups = liveArchiveGroupsForPerson(currentGroups.map((m) => m.groupName));
+  // 過去のライブ映像のコーナー：所属グループ（現在・卒業/脱退。掲載リストに公演が登録されているグループ）ごと。
+  // 在籍期間に行われた公演だけを出す（src/lib/live-archive/core.ts isInTenure。在籍していない時期の公演を本人に結びつけない）
+  const liveArchiveTenures = liveArchiveTenuresForPerson(memberships, person.name);
+  const liveArchiveGroups = liveArchiveTenures.map((t) => t.groupName);
   // 「〇〇の過去ライブ映像を発掘」コーナー：所属グループのメンバーの商品データから、確認済みの公演を3つまで（読めなければ出さない）
   // 楽天のイベント情報（管理画面 /admin/rakuten-events で公開・公式確認済み・未終了のもの。読めなければ出さない）。
   // ページの案内（楽天市場の買いまわり・開催中の1件）とライブ映像特集の枠で共有する
   const campaignsNow = Date.now();
   const publicCampaignsPromise = loadPublicCampaigns(campaignsNow);
-  const liveArchives = await Promise.all(liveArchiveGroups.map(async (g) => {
+  const liveArchives = await Promise.all(liveArchiveTenures.map(async ({ groupName: g, tenure }) => {
     const memberNames = personsInGroup(g, allPersons, recordsByPerson).map((p) => p.name);
     const entries = await loadLiveArchive(g, memberNames, Date.now()).catch((err) => {
       const e = err as { name?: string; code?: string } | null;
       console.error('[live-archive] person corner unavailable:', e?.name ?? 'Error', e?.code ?? '');
       return [];
     });
-    return { groupName: g, entries: pickSpreadPerformances(entries, 3) };
+    return { groupName: g, entries: pickSpreadPerformances(filterByTenure(entries, tenure), 3) };
   }));
   const publicCampaignList = await publicCampaignsPromise;
   const pageCampaign = pageCampaignOf(publicCampaignList, campaignsNow);
@@ -913,7 +914,7 @@ export default async function PersonPage({ params }: Props) {
             </section>
           )}
 
-          {/* ━━━ 所属グループの過去ライブ映像（対象グループの現在のメンバーのみ・確認済みの商品がある場合だけ） ━━━ */}
+          {/* ━━━ 所属グループの過去ライブ映像（在籍期間に行われた公演で、確認済みの商品がある場合だけ） ━━━ */}
           {liveArchives.filter((a) => a.entries.length > 0).map((a, i) => (
             <PersonLiveArchiveSection
               key={a.groupName}
