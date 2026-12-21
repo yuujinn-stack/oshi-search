@@ -7710,7 +7710,7 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - **保存回数の見込みの訂正**: 1,095 は反映する商品（人物×商品）の数、保存は人物×カテゴリの行ごと。1/4 を古い順に回すと保存している人数の多い商品も入るため、1回の見込みは反映する商品 最大約5,600・保存 最大約680回（以前の「約400行」は優先順だけの見込み）
 - **復旧**: 新規 `scripts/price-refresh/price-fields-backup.ts`（4項目だけのバックアップ〔全2,430行・124,125商品・1.4MB、人物ごとに読む〕と、--since 以降に確認された商品だけを戻す復旧。既定は確認のみ）。有効にする前のバックアップ `~/oshi-search-backups/2026-12-20-price-by-product/price-fields-before-enable.json.gz`
 
-## Task 241：推しビデオメーカー STEP3「CapCut音声と台本の対応付け」の速さの判定を警告に（2026-12-21・未commit・本番未反映）
+## Task 241：推しビデオメーカー STEP3「CapCut音声と台本の対応付け」の速さの判定を警告に（2026-12-21・本番反映済み）
 
 - **発端**: SixTONES「ライブDVD・Blu-ray紹介」の CapCut 音声付きジョブ（3df517f8）が「04-third 速さの比 0.65・台本と音声の内容が合っていない可能性」で停止
 - **原因**（実際の WAV・SRT で再現）: 速さの判定（oshi-video-maker `checkNarrationPace`）は読み上げの秒数を「字幕の始め〜終わり」で測っていた。04-third は文中の「。」の後に 0.62秒の無音があり、さらに次の文の「ラスト」が「を」と切れ目なく読まれて同じ字幕「をラスト」に入り、04-third の時間に含まれた。声が出ている時間で測ると 0.80（基準 0.72 以上）で、内容は台本どおり。判定は速さの比だけで内容不一致と断定し、致命的エラーとして止めていた
@@ -7735,3 +7735,5 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 映像・字幕は既存の buildSitePacedTimeline のまま（各パートの実際の読み上げに合わせて画面を延ばし、文の間の無音で切り分け。速度変更・途中の切断なし）。04-third のように次の文の書き出しが前の字幕に入る場合、「ラスト」は 04-third の画面の終わりに聞こえる（区切りに無音が無く、音声を途中で切らないため）
   - 古い Worker は capcutWarningAck を読まない（同じ警告で再び止まるだけ）。Worker の再起動が必要（parseSiteInput は Worker 本体でも読む）
 - **検証**: 実際の SixTONES の WAV・SRT・台本で（ローカル・本番解像度）: 修正後は警告なしで生成・31.0秒・QA PASS（04-third 0.80）、音声は全区間が並び途中の切断なし。04-third の読みを短くして同程度（0.66）の警告を再現 → 1回目は警告で停止・印付き → 管理画面の読み取り関数で確認済み警告を作成 → 2回目は撮影画面を使い回し（差分なし）生成・QA PASS（narration-pace WARN）。確認済み警告があっても、音声ファイルなし・破損 WAV・パート欠落の SRT はエラーで停止。音声なし生成 30.9秒・QA PASS（元のジョブと同じ）。テスト: oshi-video-maker 465件（ワークツリーに読み辞書をコピーして全件 PASS）、oshi-search video-jobs 関連 110件 PASS、tsc は今回のファイルにエラーなし
+- **本番反映（2026-12-21 09:40〜09:47 JST）**: oshi-video-maker main 1660f7d（e493c84 から fast-forward）→ 待機中（生成プロセスなし・待機中ジョブ0件）を確認して Worker を再起動（launchctl kickstart）。oshi-search main 93dc02c を push → Vercel（oshi-search-tjju）本番 dpl_2Fm81k3Xb72y9ERnuT4w4MvC6FNv（Ready・oshi-search.jp に割り当て・ビルドに /api/admin/video-jobs/[id]/continue-warning あり）。反映後: Worker の生存報告が本番DBに届く（数秒前）、トップ・/groups/sixtones/live 200、/admin/video-maker は未ログインで 307（従来どおり）
+- **ロールバック**: 管理画面は dpl_6tXAoyhgvdNJrK24UrvnhjVkVX5e（982b83f）へ戻す。Worker は `git -C ~/dev/oshi-video-maker reset --hard e493c84`（待機中に）→ Worker 再起動。管理画面だけ戻しても Worker の警告は失敗の原因の文として表示される（続行ボタンが出ないだけ）
