@@ -31,6 +31,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'keyakizaka46-the-last-live', groupName: '欅坂46', title: 'THE LAST LIVE', releaseDate: '2021-03-24',
+    // 公演日の確認元：欅坂46公式ニュース（https://www.keyakizaka46.com/s/k46o/news/detail/E00465）
+    performedFrom: '2020-10-12', performedTo: '2020-10-13',
     sourceUrl: 'https://www.keyakizaka46.com/s/k46o/discography/SRXL-310', checkedAt: CHECKED,
     variants: [
       { productNumber: '16633587', format: 'Blu-ray', edition: '完全生産限定盤', spec: 'DAY1 & DAY2' },
@@ -45,6 +47,10 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   // ── 乃木坂46 ──
   {
     id: 'nogizaka46-8th-birthday-live', groupName: '乃木坂46', title: '8th YEAR BIRTHDAY LIVE', releaseDate: '2020-12-23',
+    // 公演日の確認元：乃木坂46公式ニュース（https://www.nogizaka46.com/s/n46/news/detail/58713）
+    // 佐々木琴子は全公演休演（公式 news/detail/54778）。新4期生5名は出演が公式に確認できない（封入トレカからも除外：news/detail/58780）
+    performedFrom: '2020-02-21', performedTo: '2020-02-24',
+    absentMembers: ['佐々木琴子', '黒見明香', '佐藤璃果', '林瑠奈', '松尾美佑', '弓木奈於'],
     sourceUrl: 'https://www.nogizaka46.com/s/n46/discography/SRXL-280', checkedAt: CHECKED,
     variants: [
       { productNumber: '16520634', format: 'Blu-ray', edition: '完全生産限定盤' },
@@ -73,10 +79,22 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'nogizaka46-11th-birthday-live', groupName: '乃木坂46', title: '11th YEAR BIRTHDAY LIVE', releaseDate: '2024-02-21',
+    // 公演日・出演者の確認元：乃木坂46公式ニュース（https://www.nogizaka46.com/s/n46/news/detail/66190）
+    // 齋藤飛鳥は出演せず、掛橋沙耶香は療養中のため全日休演。阪口珠美は DAY1 のみ休演（news/detail/66134）のため、DAY1 単独の通常盤は別に分ける
+    performedFrom: '2023-02-22', performedTo: '2023-02-26',
+    absentMembers: ['齋藤飛鳥', '掛橋沙耶香'],
     sourceUrl: 'https://www.nogizaka46.com/s/n46/discography/SRXL-480', checkedAt: CHECKED,
     variants: [
       { productNumber: '17753452', format: 'Blu-ray', edition: '完全生産限定盤', spec: '5DAYS' },
       { productNumber: '17753453', format: 'DVD', edition: '完全生産限定盤', spec: '5DAYS' },
+    ],
+  },
+  {
+    id: 'nogizaka46-11th-birthday-live-day1', groupName: '乃木坂46', title: '11th YEAR BIRTHDAY LIVE DAY1', releaseDate: '2024-02-21',
+    performedFrom: '2023-02-22', recorded: '2023年2月22日 横浜アリーナ公演（DAY1 全体ライブ）',
+    absentMembers: ['齋藤飛鳥', '掛橋沙耶香', '阪口珠美'],
+    sourceUrl: 'https://www.nogizaka46.com/s/n46/discography/SRXL-480', checkedAt: CHECKED,
+    variants: [
       { productNumber: '17753794', format: 'Blu-ray', edition: '通常盤', spec: 'DAY1 ALL MEMBERS' },
       { productNumber: '17753799', format: 'DVD', edition: '通常盤', spec: 'DAY1 ALL MEMBERS' },
     ],
@@ -127,6 +145,10 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'sakurazaka46-3rd-anniversary-live', groupName: '櫻坂46', title: '3rd YEAR ANNIVERSARY LIVE at ZOZO MARINE STADIUM', releaseDate: '2024-05-15',
+    // 公演日の確認元：櫻坂46公式ニュース（https://sakurazaka46.com/s/s46/news/detail/R00319）
+    // 小池美波は 2023年10月20日から休養中（公式 news/detail/O00077）
+    performedFrom: '2023-11-25', performedTo: '2023-11-26',
+    absentMembers: ['小池美波'],
     sourceUrl: 'https://sakurazaka46.com/s/s46/discography/SRXL-500', checkedAt: CHECKED,
     variants: [
       { productNumber: '17824434', format: 'Blu-ray', edition: '完全生産限定盤' },
@@ -151,6 +173,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   // ── ＝LOVE ──
   {
     id: 'equal-love-1st-concert', groupName: '＝LOVE', title: '＝LOVE 1stコンサート「初めまして、＝LOVEです。」', releaseDate: '2020-09-02',
+    // 公演日の確認元：＝LOVE公式ニュース（https://equal-love.jp/news/detail/3258）
+    performedFrom: '2019-02-16', recorded: '2019年2月16日 昭和女子大学 人見記念講堂公演',
     sourceUrl: 'https://equal-love.jp/discography/detail/28/', checkedAt: CHECKED,
     variants: [
       { productNumber: '16378341', format: 'Blu-ray', edition: '初回仕様限定盤' },
@@ -169,6 +193,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'equal-love-5th-anniversary', groupName: '＝LOVE', title: '＝LOVE 5th ANNIVERSARY PREMIUM CONCERT', releaseDate: '2023-04-26',
+    // 公演日の確認元：＝LOVE公式ニュース（https://equal-love.jp/news/detail/6466）
+    performedFrom: '2022-09-25', recorded: '2022年9月25日 国立代々木競技場 第一体育館公演',
     sourceUrl: 'https://equal-love.jp/discography/detail/66/', checkedAt: CHECKED,
     variants: [
       { productNumber: '17441527', format: 'Blu-ray', edition: '初回仕様限定盤' },
@@ -196,6 +222,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'equal-love-8th-anniversary-tour', groupName: '＝LOVE', title: '＝LOVE 8th ANNIVERSARY PREMIUM TOUR', releaseDate: '2026-06-17',
+    // 公演日の確認元：＝LOVE公式ニュース（https://equal-love.jp/news/detail/11345）
+    performedFrom: '2025-11-16', recorded: '2025年11月16日 愛知県・IGアリーナ公演',
     sourceUrl: 'https://equal-love.jp/discography/detail/141/', checkedAt: CHECKED,
     variants: [
       { productNumber: '18578349', format: 'Blu-ray', edition: '初回生産限定盤' },
@@ -271,6 +299,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'arashi-popcorn', groupName: '嵐', title: 'ARASHI LIVE TOUR Popcorn', releaseDate: '2013-04-24',
+    // 公演時期の確認元：J Storm公式（https://www.j-storm.co.jp/arashi/discography/arashi-live-tour-popcorn）「2012年12月に行われました東京ドーム公演を収録」
+    performedFrom: '2012-12', recorded: '2012年12月 東京ドーム公演',
     sourceUrl: 'https://www.storm-labels.co.jp/s/js/discography/LCXA-5518', checkedAt: CHECKED,
     variants: [
       { productNumber: '12249395', format: 'DVD', edition: '通常盤' },
@@ -632,6 +662,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   // ── BLUE ENCOUNT ──
   {
     id: 'blueencount-livers-budokan', groupName: 'BLUE ENCOUNT', title: 'LIVER’S 武道館', releaseDate: '2017-03-22',
+    // 公演日の確認元：BLUE ENCOUNT公式ディスコグラフィ（https://blueencount.jp/discography/detail/16/）「LIVER’S 武道館」2016.10.09 at 日本武道館
+    performedFrom: '2016-10-09', recorded: '2016年10月9日 日本武道館公演',
     sourceUrl: 'https://blueencount.jp/discography/detail/17/', checkedAt: CHECKED,
     variants: [
       { productNumber: '14613029', format: 'Blu-ray', edition: '初回生産限定盤', spec: 'ラバーバンド付き' },
@@ -742,9 +774,12 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   // ─────────────────────────────────────────────────────────────────────
 
   // ── 日向坂46（発売元：ソニー・ミュージックレーベルズ） ──
-  // 3回目・4回目は商品説明に公演日が無いため公演時期を入れない（元メンバーの人物ページには出ない）
   {
     id: 'hinatazaka46-3rd-hinatansai', groupName: '日向坂46', title: '3周年記念MEMORIAL LIVE 〜3回目のひな誕祭〜 in 東京ドーム', releaseDate: '2022-07-20',
+    // 公演日の確認元：日向坂46公式ニュース（https://www.hinatazaka46.com/s/official/news/detail/E00201）
+    // 濱岸ひよりは新型コロナウイルス感染のため欠席（公式 news/detail/O00105）
+    performedFrom: '2022-03-30', performedTo: '2022-03-31',
+    absentMembers: ['濱岸ひより'],
     sourceUrl: 'https://books.rakuten.co.jp/rb/17181342/', checkedAt: CHECKED,
     variants: [
       { productNumber: '17181342', format: 'Blu-ray', edition: '完全生産限定盤', spec: 'DAY1 & DAY2' },
@@ -757,6 +792,10 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'hinatazaka46-4th-hinatansai', groupName: '日向坂46', title: '4周年記念MEMORIAL LIVE 〜4回目のひな誕祭〜 in 横浜スタジアム', releaseDate: '2023-09-13',
+    // 公演日の確認元：日向坂46公式ニュース（https://www.hinatazaka46.com/s/official/news/detail/E00288）
+    // 影山優佳・山下葉留花は欠席（公式 news/detail/F00019・E00313）
+    performedFrom: '2023-04-01', performedTo: '2023-04-02',
+    absentMembers: ['影山優佳', '山下葉留花'],
     sourceUrl: 'https://books.rakuten.co.jp/rb/17577044/', checkedAt: CHECKED,
     variants: [
       { productNumber: '17577044', format: 'Blu-ray', edition: '完全生産限定盤', spec: 'DAY1 & DAY2' },

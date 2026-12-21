@@ -710,16 +710,44 @@ describe('人物ページ：在籍期間に行われた公演だけ（卒業・�
     expect(filterByTenure(entries, { former: false, personName: 'UZ' })).toHaveLength(entries.length);
   });
 
-  it('日向坂46：卒業日の公演（齊藤京子卒業コンサート）は出し、卒業後の公演・公演日不明の公演は出さない', () => {
+  it('日向坂46：卒業日の公演（齊藤京子卒業コンサート）は出し、卒業後の公演は出さない。公式に欠席した公演は欠席者に出さない', () => {
     const hina = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === '日向坂46');
     const entries = buildLiveArchive('日向坂46', indexByBooksNumber(hina.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
     const saito = filterByTenure(entries, { former: true, personName: '齊藤京子', joinedAt: '2016-05-08', leftAt: '2024-04-05' }).map((x) => x.id);
-    expect(saito).toEqual(['hinatazaka46-2024-saito-kyoko-graduation']);
-    // 2022年9月加入の四期生：2022年7月発売の3回目（加入前）は出さない
+    expect(saito).toEqual(['hinatazaka46-3rd-hinatansai', 'hinatazaka46-4th-hinatansai', 'hinatazaka46-2024-saito-kyoko-graduation']);
+    // 2022年9月加入の四期生：2022年3月の3回目（加入前）は出さず、2023年4月の4回目は出す
     const fourth = filterByTenure(entries, { former: false, joinedAt: '2022-09-21' }).map((x) => x.id);
     expect(fourth).not.toContain('hinatazaka46-3rd-hinatansai');
+    expect(fourth).toContain('hinatazaka46-4th-hinatansai');
     expect(fourth).toContain('hinatazaka46-7th-hinatansai');
-    expect(fourth).not.toContain('hinatazaka46-4th-hinatansai'); // 公演日が確認できない公演は、加入日が分かる人には出さない
+    // 公式に欠席が告知されたメンバー
+    const hamagishi = filterByTenure(entries, { former: true, personName: '濱岸ひより', joinedAt: '2017-08-13', leftAt: '2024-12-05' }).map((x) => x.id);
+    expect(hamagishi).not.toContain('hinatazaka46-3rd-hinatansai');
+    expect(hamagishi).toContain('hinatazaka46-4th-hinatansai');
+    const kageyama = filterByTenure(entries, { former: true, personName: '影山優佳', joinedAt: '2016-05-08', leftAt: '2023-07-19' }).map((x) => x.id);
+    expect(kageyama).toEqual(['hinatazaka46-3rd-hinatansai']);
+    const yamashita = filterByTenure(entries, { former: false, personName: '山下葉留花', joinedAt: '2022-09-21' }).map((x) => x.id);
+    expect(yamashita).not.toContain('hinatazaka46-4th-hinatansai');
+  });
+
+  it('乃木坂46 11th：DAY1 だけ休演した阪口珠美には 5DAYS 盤だけ、全日休演の掛橋沙耶香にはどちらも出さない', () => {
+    const nogi = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === '乃木坂46');
+    const entries = buildLiveArchive('乃木坂46', indexByBooksNumber(nogi.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
+    const ids = (personName: string, joinedAt: string, leftAt: string) =>
+      filterByTenure(entries, { former: true, personName, joinedAt, leftAt }).map((x) => x.id).filter((id) => id.includes('11th'));
+    expect(ids('阪口珠美', '2016-09-04', '2024-07-15')).toEqual(['nogizaka46-11th-birthday-live']);
+    expect(ids('掛橋沙耶香', '2018-12-03', '2024-08-19')).toEqual([]);
+    expect(ids('齋藤飛鳥', '2011-08-21', '2023-05-18')).toEqual([]); // 公式に「出演いたしません」
+    // 櫻坂46 3rd：休養中だった小池美波には出さない
+    const saku = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === '櫻坂46');
+    const sakuEntries = buildLiveArchive('櫻坂46', indexByBooksNumber(saku.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
+    const koike = filterByTenure(sakuEntries, { former: true, personName: '小池美波', joinedAt: '2015-08-21', leftAt: '2025-05-30' }).map((x) => x.id);
+    expect(koike).not.toContain('sakurazaka46-3rd-anniversary-live');
+    expect(filterByTenure(sakuEntries, { former: false, personName: '松田里奈', joinedAt: '2018-11-29' }).map((x) => x.id)).toContain('sakurazaka46-3rd-anniversary-live');
+    expect(ids('佐藤楓', '2016-09-04', '2025-05-06').sort()).toEqual(['nogizaka46-11th-birthday-live', 'nogizaka46-11th-birthday-live-day1']);
+    // 8th：新4期生（2020年2月16日加入）は出演が公式に確認できないため出さない
+    const kuromi = filterByTenure(entries, { former: false, personName: '黒見明香', joinedAt: '2020-02-16' }).map((x) => x.id);
+    expect(kuromi).not.toContain('nogizaka46-8th-birthday-live');
   });
 
   it('発売年しか分からない作品：年だけを表示する（日付を作らない）。在籍判定は公演時期だけで行う', () => {
