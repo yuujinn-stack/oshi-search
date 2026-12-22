@@ -7858,3 +7858,23 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - DB は読み取りのみ（書き込み・削除なし）
 - 本番反映（2026-12-21・ユーザー承認）：origin/main d8adc01..b20bfa9（fast-forward）→ Vercel 本番 `dpl_HevTJjZTqNvBSuNJcoB4WvQ39NSX`（Ready・oshi-search.jp）。公開トップ 200、/admin/product-check は未ログインで 307。本番の管理画面のログイン後の表示は未確認
 - 戻し方：`git revert b20bfa9` → push、または Vercel で d8adc01 のデプロイ（`oshi-search-tjju-7exjodjt2`）を本番へ
+
+### Task 244：全グループのライブ映像商品の拡充（案A・2026-12-22）
+**目的：** 過去ライブ映像発掘の掲載作品・商品の不足（例：乃木坂46 は6公演16商品）を、全グループで公式情報・楽天ブックスと照合して補う。既存の商品登録方式と `catalog-groups.ts` の管理方式を維持。
+
+**調査：** 全27グループを楽天ブックスAPI（BooksDVD・アーティスト名）で取得し、単独名義・ライブ映像・特典違い除外で整理。公式の映像作品一覧（欅坂46・櫻坂46・日向坂46・＝LOVE・DISH//・超特急・UVERworld・BLUE ENCOUNT・モナキ・M!LK）と照合。公演日・欠席者は公式ニュース／発売元の商品説明（楽天ブックスの商品説明）で確認。
+
+**カタログ（`src/lib/live-archive/catalog-groups.ts`）：** 109公演・330商品 → 216公演・754商品（新公演107・追加商品424）。
+- 新公演：乃木坂46 13（1st〜7th・9th BIRTHDAY LIVE、真夏の全国ツアー2017、白石・齋藤・山下・与田 卒業コンサート）、櫻坂46 4、欅坂46 3（欅共和国2017〜2019）、＝LOVE 10、timelesz 13（Sexy Zone 時代）、嵐 18、超特急 14、UVERworld 18、DISH// 7、BE:FIRST 4、King & Prince・なにわ男子・Aぇ! group 各1。
+- 既存公演に盤を追加：24公演（DAY別通常盤・完全生産限定盤DVD 等）。Number_i は特典付き商品しか無い初回限定盤を追加。
+- 欠席者（absentMembers・公式告知）：乃木坂46 5th 中元日芽香・真夏2017/6th 北野日奈子・齋藤卒コン 掛橋/岡本/林・山下卒コン 掛橋・与田卒コン 冨里/中村、既存 12th 掛橋・13th 中村麗乃・真夏2021 寺田蘭世（既存3公演の修正）、櫻坂46 小林卒コン 小田倉/的野、欅共和国 2017 今泉/米谷・2018 志田/原田/今泉・2019 長濱、Sexy Zone 松島聡（PAGES・POPxSTEP!?）・マリウス葉（SZ10TH・ザ・ハイライト）。
+- 日別の欠席（紐付けだけで除外）：乃木坂46 6th DAY2 生田/久保、7th DAY1 生田・DAY1〜3 西野、真夏2017 DAY2 若月、齋藤卒コン DAY1 中村、山下卒コン DAY1 柴田/中村・DAY2 奥田、12th DAY4 金川、11th DAY1 阪口。
+- 登録しなかったもの（Task 242 の方針を継続）：再発売（発売年が初回と違う：Sexy Zone 2022・嵐 2024・UVERworld 2008武道館BD等）、嵐のレーベル移管再出品（1797xxxx）、Travis Japan Debut Tour Special盤、FANTASTICS 特殊商品、同じ盤名で区別できない商品（超特急 Synchronism・UVERworld 2011 Xmas DVD・SPYAIR JLT2015/DYNAMITE）、動画メーカー対象グループ（M!LK・Snow Man・SixTONES）の追加（catalog.ts を変えると動画が変わるため）。保留：嵐 ALL or NOTHING・ARASHI AROUND ASIA（ライヴ・ドキュメンタリー）・timelesz Johnny's Dome Theatre。楽天に無い：＝LOVE デビュー3周年記念コンサート・超特急 ONLINE SPECIAL LIVE Superstar。
+- 嵐「5×20 FILM」はユーザー指示（ライブ本編と確認できれば掲載可）により掲載（2019-12-23 東京ドームのシューティングライブ収録）。テストの除外語から外した。
+
+**DB（本番 products）：** 既存の登録方式（`POST /api/admin/product-manual`）で 280商品・延べ4,221件をグループ単位で登録（各段階で 予定数＝作成数、DBの人物×商品の照合で欠け・重複0、アフィリエイトURLは全件 verified）。
+- 紐付け先：公演日時点で在籍（person_meta / person_group_memberships）・欠席者以外の公開メンバー。期別ライブの盤はその期だけ。公演日が不明な作品は発売前2年間ずっと在籍していたメンバーだけ。
+- 重複確認：楽天商品番号（全カテゴリ）・同じ作品×形式×盤×仕様の別出品（特典違い）を持つ人物は除外。JAN は楽天APIで全件一致を確認。
+- バックアップ：`~/oshi-search-backups/2026-12-22-live-archive-coverage/products-before.json.gz`（対象173人の「Blu-ray・DVD」行・登録前の全列）、`register_plan.json`、`register-result.json`。戻すときは行の items を書き戻す。
+
+**テスト：** 欠席・休養・在籍期間（Task 244）と、再発売・再出品・区別できない盤・保留作品の除外を追加。K&P 2019 のリンク表示（Blu-ray 通常盤追加で通常盤優先）を更新。

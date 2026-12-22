@@ -610,7 +610,8 @@ describe('全グループ共通の掲載リスト（catalog-groups）', () => {
   it('発売中止・再発売・映画・合同公演・特典つきは登録しない', () => {
     const titles = GROUP_LIVE_PERFORMANCES.map((p) => p.title).join('\n');
     expect(titles).not.toMatch(/MOMENTUM/); // timelesz episode 2：公式に発売中止
-    expect(titles).not.toMatch(/FILM “Record of Memories”|THE MOVIE|ONAKAMA|BATTLE OF TOKYO|イコノイフェス|24girls/);
+    // 嵐 5×20 FILM は「東京ドームのシューティングライブの収録」と確認できたため Task 244 で掲載（映画作品の除外は継続）
+    expect(titles).not.toMatch(/THE MOVIE|ONAKAMA|BATTLE OF TOKYO|イコノイフェス|24girls/);
     // バラエティ・ドキュメンタリー・MV集・舞台（ライブ映像ではない）
     expect(titles).not.toMatch(/日向坂で会いましょう|HINABINGO|ミュージックパレード|3年目のデビュー|希望と絶望|BEST OF THE BEST CLIPS|5リオシ|Dステ|D-BOYS STAGE/);
     const numbers = new Set(GROUP_LIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.productNumber)));
@@ -640,7 +641,8 @@ describe('全グループ共通の掲載リスト（catalog-groups）', () => {
     expect(formatLinksOf(entry).map((i) => i.productNumber)).toEqual(['16275831', '16275829']);
     const only = GROUP_LIVE_PERFORMANCES.find((p) => p.id === 'kingandprince-2019-concert-tour')!;
     const [e2] = buildLiveArchive('King & Prince', indexByBooksNumber(only.variants.map((v) => item(v.productNumber))));
-    expect(formatLinksOf(e2).map(itemLabel)).toEqual(['Blu-ray 初回盤', 'DVD 通常盤']);
+    // Task 244 で Blu-ray 通常盤を追加したため、通常盤が優先される
+    expect(formatLinksOf(e2).map(itemLabel)).toEqual(['Blu-ray 通常盤', 'DVD 通常盤']);
   });
 
   it('動画の対象グループの盤はすべて動画が扱える盤（isVideoLiveItem）', () => {
@@ -748,6 +750,40 @@ describe('人物ページ：在籍期間に行われた公演だけ（卒業・�
     // 8th：新4期生（2020年2月16日加入）は出演が公式に確認できないため出さない
     const kuromi = filterByTenure(entries, { former: false, personName: '黒見明香', joinedAt: '2020-02-16' }).map((x) => x.id);
     expect(kuromi).not.toContain('nogizaka46-8th-birthday-live');
+  });
+
+  it('Task 244：公式に欠席・休養が告知されたメンバーには拡充した公演を出さない', () => {
+    const ids = (g: string, name: string, t: { former: boolean; joinedAt?: string; leftAt?: string }) => {
+      const perfs = GROUP_LIVE_PERFORMANCES.filter((p) => p.groupName === g);
+      const entries = buildLiveArchive(g, indexByBooksNumber(perfs.flatMap((p) => p.variants.map((v) => item(v.productNumber)))));
+      return filterByTenure(entries, { ...t, personName: name }).map((x) => x.id);
+    };
+    // 乃木坂46：中元日芽香（2017年1月〜活動休止）・北野日奈子（2017年11月〜休養）
+    expect(ids('乃木坂46', '中元日芽香', { former: true, joinedAt: '2011-08-21', leftAt: '2017-11-06' })).not.toContain('nogizaka46-5th-birthday-live');
+    expect(ids('乃木坂46', '中元日芽香', { former: true, joinedAt: '2011-08-21', leftAt: '2017-11-06' })).toContain('nogizaka46-4th-birthday-live');
+    expect(ids('乃木坂46', '北野日奈子', { former: true, joinedAt: '2013-03-28', leftAt: '2022-04-30' })).not.toContain('nogizaka46-6th-birthday-live');
+    expect(ids('乃木坂46', '中村麗乃', { former: true, joinedAt: '2016-09-04', leftAt: '2025-06-26' })).not.toContain('nogizaka46-13th-birthday-live');
+    // 欅坂46：欅共和国2018 は志田愛佳・今泉佑唯が出演見合わせ
+    expect(ids('欅坂46', '志田愛佳', { former: true, joinedAt: '2015-08-21', leftAt: '2018-11-16' })).toEqual(['keyakizaka46-2017-keyaki-kyowakoku']);
+    // timelesz（Sexy Zone 時代）：松島聡は休養中の PAGES・POPxSTEP!? に出さない。2025年加入のメンバーには出さない
+    const sou = ids('timelesz', '松島聡', { former: false, joinedAt: '2011-09-29' });
+    expect(sou).toContain('sexyzone-2018-repainting-tour');
+    expect(sou).not.toContain('sexyzone-2019-pages');
+    expect(sou).not.toContain('sexyzone-2020-popxstep');
+    expect(ids('timelesz', '寺西拓人', { former: false, joinedAt: '2025-02-15' }).some((id) => id.startsWith('sexyzone-'))).toBe(false);
+    // UVERworld：誠果（2014年加入）には加入前の公演を出さない
+    const seika = ids('UVERworld', '誠果', { former: false, joinedAt: '2014-03-26' });
+    expect(seika).not.toContain('uverworld-2010-last-tour-final');
+    expect(seika).toContain('uverworld-2014-kyocera-dome');
+  });
+
+  it('Task 244：再発売・レーベル移管の再出品・区別できない盤・保留作品は掲載しない', () => {
+    const numbers = new Set(GROUP_LIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.productNumber)));
+    for (const n of ['17169778', '17888162', '18005770', '18005780', '17970183', '17970311', '11377599']) expect(numbers.has(n), n).toBe(false); // 再発売・再出品
+    for (const n of ['14604644', '14604645', '11528124', '11528138', '13455554', '13811647']) expect(numbers.has(n), n).toBe(false); // 盤の違いが確認できない
+    const titles = GROUP_LIVE_PERFORMANCES.map((p) => p.title).join('\n');
+    expect(titles).not.toMatch(/ALL or NOTHING|Johnny's Dome Theatre|^ARASHI AROUND ASIA$/m); // 収録内容・ライブ映像であることを確認できるまで保留
+    expect(GROUP_LIVE_PERFORMANCES.some((p) => p.id === 'arashi-5x20-film')).toBe(true); // ライブ本編（東京ドームのシューティングライブ）と確認
   });
 
   it('発売年しか分からない作品：年だけを表示する（日付を作らない）。在籍判定は公演時期だけで行う', () => {
