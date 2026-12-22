@@ -96,6 +96,13 @@ const CARDS: InstagramHubCard[] = [
     href: '/admin/sale-story',
     cta: 'セール告知を作る',
   },
+  {
+    icon: '𝕏',
+    title: 'X投稿を作成',
+    description: '人物名・グループ名と番組名から、推しサーチへ誘導するX投稿文をテンプレートで作成します（単体・一括、コピーして手動投稿）。',
+    href: '/admin/x-post',
+    cta: 'X投稿を作る',
+  },
 ];
 
 /** published / (published + failed + needs_review)。分母が0件なら「—」を返す */
