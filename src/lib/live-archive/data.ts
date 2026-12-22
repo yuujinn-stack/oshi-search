@@ -14,7 +14,7 @@ import { liveArchiveCampaigns, publicCampaigns, type PublicCampaign } from '@/li
 import type { StoredCategoryData } from '@/lib/product-store';
 import type { ProductCategory } from '@/types/person';
 import type { RakutenItem } from '@/types/rakuten';
-import { buildLiveArchive, hasLiveArchive, indexByBooksNumber, type LiveArchiveEntry } from './core';
+import { buildLiveArchive, hasLiveArchive, indexByBooksNumber, type LiveArchiveEntry, type LiveArchiveUse } from './core';
 
 /** 掲載リストの商品はすべて楽天ブックスの DVD 検索で取得した「Blu-ray・DVD」カテゴリにある */
 const LIVE_CATEGORY: ProductCategory = 'Blu-ray・DVD';
@@ -34,13 +34,16 @@ export function liveArchiveFromStored(
   return buildLiveArchive(groupName, indexByBooksNumber(withFreshness(items, nowMs)));
 }
 
-/** 一覧ページ用：メンバーの「Blu-ray・DVD」行だけを読む */
-export async function loadLiveArchive(groupName: string, memberNames: string[], nowMs: number): Promise<LiveArchiveEntry[]> {
+/**
+ * 一覧ページ用：メンバーの「Blu-ray・DVD」行だけを読む。
+ * use は掲載リストの使い道（既定 'site'。動画の作品選定は 'video'＝サイト専用の公演・盤を使わない）
+ */
+export async function loadLiveArchive(groupName: string, memberNames: string[], nowMs: number, use: LiveArchiveUse = 'site'): Promise<LiveArchiveEntry[]> {
   if (!hasLiveArchive(groupName) || memberNames.length === 0) return [];
   const rows = await db.select({ items: productsTable.items }).from(productsTable)
     .where(and(inArray(productsTable.personName, memberNames), eq(productsTable.category, LIVE_CATEGORY)));
   const items = rows.flatMap((r) => (Array.isArray(r.items) ? (r.items as RakutenItem[]) : []));
-  return buildLiveArchive(groupName, indexByBooksNumber(withFreshness(items, nowMs)));
+  return buildLiveArchive(groupName, indexByBooksNumber(withFreshness(items, nowMs)), use);
 }
 
 /**

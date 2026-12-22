@@ -1,0 +1,454 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`全グループ共通の掲載リスト（catalog-groups） > 動画の作品選定（use: video）は catalog.ts の公演・盤だけ。サイト専用の公演・サイトだけで足した盤を加えても動画用データは変わらない（Task 245） > M!LK 1`] = `
+[
+  {
+    "id": "milk-2022-next-winner",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17114929.jpg",
+    "items": [
+      [
+        "17114928",
+        "Blu-ray",
+        "初回限定盤",
+        "PHOTOBOOK付き",
+      ],
+      [
+        "17114929",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17114931",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2022年2月13日公演",
+    "releaseDate": "2022-07-27",
+    "title": "M!LK LIVE 2022 NEXT WINNER",
+  },
+  {
+    "id": "milk-2024-hero",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17986873.jpg",
+    "items": [
+      [
+        "17986968",
+        "Blu-ray",
+        "初回限定盤",
+        "2枚組・Photobook付き",
+      ],
+      [
+        "17986873",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17986874",
+        "DVD",
+        "通常盤",
+        "2枚組",
+      ],
+    ],
+    "recorded": "2024年6月9日公演",
+    "releaseDate": "2024-10-30",
+    "title": "M!LK CONCERT TOUR 2024「HERO」",
+  },
+  {
+    "id": "milk-2024-i-can-drink",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/18217749.jpg",
+    "items": [
+      [
+        "18217748",
+        "Blu-ray",
+        "初回限定盤",
+        "2枚組・Photobook付き",
+      ],
+      [
+        "18217750",
+        "DVD",
+        "初回限定盤",
+        "3枚組・Photobook付き",
+      ],
+      [
+        "18217749",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "18217747",
+        "DVD",
+        "通常盤",
+        "2枚組",
+      ],
+    ],
+    "recorded": null,
+    "releaseDate": "2025-06-11",
+    "title": "10th Anniversary M!LK ARENA TOUR 2024「I CAN DRINK!」",
+  },
+]
+`;
+
+exports[`全グループ共通の掲載リスト（catalog-groups） > 動画の作品選定（use: video）は catalog.ts の公演・盤だけ。サイト専用の公演・サイトだけで足した盤を加えても動画用データは変わらない（Task 245） > SixTONES 1`] = `
+[
+  {
+    "id": "sixtones-2020-trackone-impact",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/16445041.jpg",
+    "items": [
+      [
+        "16445040",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "16445042",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "16445041",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "16445043",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2020年1月7日 横浜アリーナ公演",
+    "releaseDate": "2020-10-14",
+    "title": "TrackONE -IMPACT-",
+  },
+  {
+    "id": "sixtones-2021-on-est",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/16871137.jpg",
+    "items": [
+      [
+        "16871136",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "16871134",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "16871137",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "16871135",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2021年6月7日 横浜アリーナ公演",
+    "releaseDate": "2021-10-20",
+    "title": "on eST",
+  },
+  {
+    "id": "sixtones-2022-feel-da-city",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17228377.jpg",
+    "items": [
+      [
+        "17228376",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "17228374",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "17228377",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17228375",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2022年1月6日 横浜アリーナ公演",
+    "releaseDate": "2022-09-28",
+    "title": "Feel da CITY",
+  },
+  {
+    "id": "sixtones-2023-kansei-in-dome",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17639897.jpg",
+    "items": [
+      [
+        "17639896",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "17639894",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "17639897",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17639895",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2023年4月23日 東京ドーム公演",
+    "releaseDate": "2023-11-01",
+    "title": "慣声の法則 in DOME",
+  },
+  {
+    "id": "sixtones-2024-vvs",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17969300.jpg",
+    "items": [
+      [
+        "17969299",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "17969297",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "17969300",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17969298",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2024年4月22日 東京ドーム公演",
+    "releaseDate": "2024-10-16",
+    "title": "VVS",
+  },
+  {
+    "id": "sixtones-2025-young-old",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/18377649.jpg",
+    "items": [
+      [
+        "18377813",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "18377814",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "18377649",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "18377815",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": "2025年1月27日 東京ドーム公演",
+    "releaseDate": "2025-10-29",
+    "title": "YOUNG OLD",
+  },
+]
+`;
+
+exports[`全グループ共通の掲載リスト（catalog-groups） > 動画の作品選定（use: video）は catalog.ts の公演・盤だけ。サイト専用の公演・サイトだけで足した盤を加えても動画用データは変わらない（Task 245） > Snow Man 1`] = `
+[
+  {
+    "id": "snowman-2021-mania",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17091151.jpg",
+    "items": [
+      [
+        "17091151",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17091149",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": null,
+    "releaseDate": "2022-05-04",
+    "title": "Snow Man LIVE TOUR 2021 Mania",
+  },
+  {
+    "id": "snowman-2022-labo",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17520097.jpg",
+    "items": [
+      [
+        "17519990",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "17519989",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "17520097",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17520096",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": null,
+    "releaseDate": "2023-07-05",
+    "title": "Snow Man LIVE TOUR 2022 Labo.",
+  },
+  {
+    "id": "snowman-2023-idome",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/17687611.jpg",
+    "items": [
+      [
+        "17687609",
+        "Blu-ray",
+        "初回盤",
+        null,
+      ],
+      [
+        "17687608",
+        "DVD",
+        "初回盤",
+        null,
+      ],
+      [
+        "17687611",
+        "Blu-ray",
+        "通常盤",
+        null,
+      ],
+      [
+        "17687610",
+        "DVD",
+        "通常盤",
+        null,
+      ],
+    ],
+    "recorded": null,
+    "releaseDate": "2023-12-31",
+    "title": "Snow Man 1st DOME tour 2023 i DO ME",
+  },
+  {
+    "id": "snowman-2024-rays",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/18221365.jpg",
+    "items": [
+      [
+        "18221363",
+        "Blu-ray",
+        "初回盤",
+        "3枚組",
+      ],
+      [
+        "18221364",
+        "DVD",
+        "初回盤",
+        "3枚組",
+      ],
+      [
+        "18221365",
+        "Blu-ray",
+        "通常盤",
+        "2枚組",
+      ],
+      [
+        "18221366",
+        "DVD",
+        "通常盤",
+        "2枚組",
+      ],
+    ],
+    "recorded": "東京ドーム公演",
+    "releaseDate": "2025-06-25",
+    "title": "Snow Man Dome Tour 2024 RAYS",
+  },
+  {
+    "id": "snowman-2025-on",
+    "imageUrl": "https://thumbnail.image.rakuten.co.jp/18631651.jpg",
+    "items": [
+      [
+        "18631649",
+        "Blu-ray",
+        "初回盤",
+        "3枚組",
+      ],
+      [
+        "18631650",
+        "DVD",
+        "初回盤",
+        "3枚組",
+      ],
+      [
+        "18631651",
+        "Blu-ray",
+        "通常盤",
+        "2枚組",
+      ],
+      [
+        "18631652",
+        "DVD",
+        "通常盤",
+        "2枚組",
+      ],
+    ],
+    "recorded": "2025年12月26日 東京ドーム公演",
+    "releaseDate": "2026-07-01",
+    "title": "Snow Man Dome Tour 2025-2026 ON",
+  },
+]
+`;

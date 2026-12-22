@@ -8,7 +8,7 @@ import {
   LIVE_ARCHIVE_GROUPS,
   type LiveArchiveEdition, type LiveArchiveGroup, type LiveEdition, type LiveArchivePerformance, type LiveFormat, type LivePerformedPeriod,
 } from './catalog';
-import { LIVE_ARCHIVE_PERFORMANCES } from './catalog-groups';
+import { LIVE_ARCHIVE_PERFORMANCES, SITE_EXTRA_VARIANTS } from './catalog-groups';
 
 export type LiveSort = 'old' | 'new';
 export type LiveFormatFilter = 'all' | LiveFormat;
@@ -84,8 +84,21 @@ export function liveArchiveGroupsForPerson(currentGroupNames: string[]): string[
   return out;
 }
 
-export function performancesOf(groupName: string): LiveArchivePerformance[] {
-  return LIVE_ARCHIVE_PERFORMANCES.filter((p) => p.groupName === groupName);
+/**
+ * 掲載リストの使い道。
+ * - 'site'：サイトの掲載（グループページ・一覧ページ・人物ページ・サイトマップ）。すべての公演と、サイトだけで足した盤（SITE_EXTRA_VARIANTS）を使う
+ * - 'video'：動画（video-maker）の作品選定。サイト専用の公演（siteOnly）と、サイトだけで足した盤を使わない
+ *   （サイト側で公演・盤を追加しても、既存の動画の内容が変わらない）
+ */
+export type LiveArchiveUse = 'site' | 'video';
+
+export function performancesOf(groupName: string, use: LiveArchiveUse = 'site'): LiveArchivePerformance[] {
+  const perfs = LIVE_ARCHIVE_PERFORMANCES.filter((p) => p.groupName === groupName);
+  if (use === 'video') return perfs.filter((p) => !p.siteOnly);
+  return perfs.map((p) => {
+    const extra = SITE_EXTRA_VARIANTS[p.id];
+    return extra?.length ? { ...p, variants: [...p.variants, ...extra] } : p;
+  });
 }
 
 // ── 人物ページ：在籍期間に行われた公演だけ ─────────────────────────────────
@@ -212,9 +225,9 @@ const FORMAT_ORDER: Record<LiveFormat, number> = { 'Blu-ray': 0, DVD: 1 };
  * グループの掲載作品を作る。掲載リストの商品番号のうち、商品データにある商品だけを使う
  * （商品データに無い盤は出さない。1つも無い公演は出さない）。並びは発売日の古い順。
  */
-export function buildLiveArchive(groupName: string, index: Map<string, RakutenItem>): LiveArchiveEntry[] {
+export function buildLiveArchive(groupName: string, index: Map<string, RakutenItem>, use: LiveArchiveUse = 'site'): LiveArchiveEntry[] {
   const entries: LiveArchiveEntry[] = [];
-  for (const perf of performancesOf(groupName)) {
+  for (const perf of performancesOf(groupName, use)) {
     const items: LiveArchiveItem[] = [];
     for (const v of perf.variants) {
       const p = index.get(v.productNumber);

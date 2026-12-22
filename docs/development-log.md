@@ -7878,3 +7878,33 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - バックアップ：`~/oshi-search-backups/2026-12-22-live-archive-coverage/products-before.json.gz`（対象173人の「Blu-ray・DVD」行・登録前の全列）、`register_plan.json`、`register-result.json`。戻すときは行の items を書き戻す。
 
 **テスト：** 欠席・休養・在籍期間（Task 244）と、再発売・再出品・区別できない盤・保留作品の除外を追加。K&P 2019 のリンク表示（Blu-ray 通常盤追加で通常盤優先）を更新。
+
+### Task 245：サイト用と動画用のライブ映像処理の分離、M!LK・Snow Man・SixTONES の拡充（2026-12-22）
+**目的：** サイト側で公演・盤を追加しても動画（video-maker）の作品選定が変わらないようにし、そのうえで動画の対象3グループのサイト掲載を拡充する。動画の全グループ対応（別途予定）の妨げにしない。
+
+**コード：**
+- `catalog.ts`：公演に `siteOnly?: true`（サイト専用。動画の作品選定に使わない）。
+- `catalog-groups.ts`：`SITE_EXTRA_VARIANTS`（catalog.ts の公演にサイトだけで足す盤）。動画の対象グループの公演は `siteOnly` のときだけ置ける（テスト）。
+- `core.ts`：`LiveArchiveUse = 'site' | 'video'`。`performancesOf(group, use)`・`buildLiveArchive(group, index, use)`（既定 'site'）。'video' は siteOnly の公演と SITE_EXTRA_VARIANTS を使わない。
+- `data.ts`：`loadLiveArchive(…, use)`（既定 'site'）。`site-target.ts` の動画の作品選定（販売状況の再確認も経由）だけ 'video'。
+- 動画の全グループ対応では、動画の対象グループを広げ、公演ごとに siteOnly を外すかを決める（catalog-groups の印の無い公演はそのまま動画の候補になる）。
+- 商品更新・価格/在庫更新・販売状況確認・Cron・商品管理方式は変更なし。
+
+**確認：** 動画の対象3グループの動画用データをスナップショットで固定（`__snapshots__/live-archive.test.ts.snap`）。本番DBの商品データで origin/main と比べて動画用データが完全一致（M!LK 3公演10商品・Snow Man 5公演18商品・SixTONES 6公演24商品）。商品登録後も再確認して完全一致。
+
+**データ：** サイト 216公演・754商品 → 221公演・778商品。
+- M!LK：1st ARENA “HAPPY! HAPPY! HAPPY!”・CONCERT TOUR 2025 “M!X”・ARENA TOUR 2025-2026 “SMILE POP!”（公式ニュース／公式映像一覧で確認）、NEXT WINNER DVD初回限定盤・HERO DVD初回限定盤（サイトだけで足す盤）。
+- Snow Man：ASIA TOUR 2D.2D.（MENT RECORDING 公式「LIVE本編 10月25日の公演を収録」で保留を解除）、Mania 初回盤 BD/DVD（サイトだけで足す盤）。
+- SixTONES：MILESixTONES（公式「2026年3月26日 横浜アリーナ公演2日目」）。
+- 特典違いを重ねない：HAPPY DVD初回限定盤・HERO DVD初回限定盤・Mania 初回盤はメンバーの商品データにある特典付き出品を使う。
+
+**公演日（performedFrom）の扱い — 人物ページの表示に効くため、出演メンバーを確認できた公演だけ設定：**
+- performedFrom を足すと、加入日が分かる現役メンバー・卒業/脱退メンバーの人物ページにも公演が出るようになる（isInTenure）。日付の無い公演は「加入日が分からない現役メンバー」にしか出ない。
+- 設定：Welcome to Sexy Zone Tour 2016-04-24（商品説明「5人で作り、5人で魅せた」）、ARASHI BLAST in Hawaii 2014-09-19〜20（デイリースポーツ 2014-09-21「思い出の地で５人は…」）、M!LK HAPPY / M!X / SMILE POP!（発売元の商品説明に5人の氏名、SMILE POP! は公式の推しカメラ映像に5人）。
+- 未設定（収録日は確認済み、コメントに確認元を残す）：なにわ男子 VoyAGE（2026-01-13）・ARASHI Beautiful World（2011-09-03）・Sexy Power Tour（2015-03-29）・Snow Man 2D.2D.（2020-10-25）・MILESixTONES（2026-03-26）。公演当日の出演メンバーを明記した公式・報道が見つからないため。グループの一覧には出る。
+- 本番DBで全人物の人物ページの対象を変更前と比較し、新たに出るのは出演確認済みの人物だけ（嵐5人：Hawaii、Sexy Zone 4人：Welcome、M!LK 5人：新3公演）であることを確認。
+
+**DB：** 5商品・延べ29件を /api/admin/product-manual で登録（NEXT WINNER DVD初回限定盤 17114930 → M!LK 5人、MILESixTONES 18814387〜90 → SixTONES 6人）。作成29・重複0・失敗0。全件 verdict related（価格・在庫更新の対象）、アフィリエイトURLあり、各人1件のみ。NEXT WINNER は楽天ブックスで現在「ご注文できない商品」（在庫なしも登録する Task 244 の方針）。
+バックアップ：`~/oshi-search-backups/2026-12-22-task245-live-archive-split/`（products-verdicts-before.json.gz、register_plan.json、register-result.json）。
+
+**紐付けの見直し：** 発売前2年間の在籍で紐付けた85件。Welcome to Sexy Zone Tour（16件）・ARASHI BLAST in Hawaii（15件）は出演確認。VoyAGE（28件）・Beautiful World（10件）・Sexy Power Tour（16件）の54件は出演メンバーの明記が見つからず、削除・非表示はせず現状維持。今後は推測による紐付けをしない。

@@ -89,6 +89,12 @@ export interface LiveArchivePerformance extends LivePerformedPeriod {
    * 出演していない可能性が高いが DB の在籍期間だけでは除けない場合に「出さない側」に倒すためだけに使う（出演したと示す用途には使わない）
    */
   absentMembers?: string[];
+  /**
+   * サイトの掲載（グループページ・一覧ページ・人物ページ）だけに使い、動画（video-maker）の作品選定には使わない公演。
+   * 動画の対象グループの公演をサイト側で追加しても、既存の動画の内容が変わらないようにするための印（Task 245）。
+   * 動画を全グループに広げるときは、動画で使う公演から外すかどうかを公演ごとに決める（外すときはこの印を消す）。
+   */
+  siteOnly?: true;
   id: string;
   groupName: string;
   title: string;

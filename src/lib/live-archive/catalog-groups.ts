@@ -10,12 +10,14 @@
 //
 // 新しいグループのライブ映像を載せるときは、ここに公演を追加するだけでよい（グループページ・一覧ページ・人物ページ・サイトマップが
 // 自動で対象になる。グループ名・IDごとのコード修正は不要）。src/lib/__tests__/live-archive.test.ts が形式を確認する。
-import { LIVE_PERFORMANCES, type LiveArchivePerformance } from './catalog';
+import { LIVE_PERFORMANCES, type LiveArchivePerformance, type LiveArchiveVariant } from './catalog';
 
 /** 公式ページを確認した日 */
 const CHECKED = '2026-12-21';
 /** Task 244（全グループのライブ映像拡充）で確認した日 */
 const CHECKED_244 = '2026-12-22';
+/** Task 245（サイト用・動画用の分離と M!LK・Snow Man・SixTONES の拡充）で確認した日 */
+const CHECKED_245 = '2026-12-22';
 
 export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
 
@@ -1175,6 +1177,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'sexyzone-sexy-power-tour', groupName: 'timelesz', title: 'Sexy Zone Sexy Power Tour', releaseDate: '2015-09-09',
+    // 収録公演日は確認済み：Over The Top 公式（https://ovtp.jp/12003）「横浜アリーナコンサート映像（2015年3月29日収録）」。
+    // 出演メンバーを明記した公式・報道が見つからないため performedFrom は未設定（設定すると人物ページの表示対象が増えるため。Task 245）
     sourceUrl: 'https://books.rakuten.co.jp/rb/13309582/', checkedAt: CHECKED_244,
     variants: [
       { productNumber: '13309582', format: 'Blu-ray', edition: '初回限定盤' },
@@ -1185,6 +1189,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'sexyzone-welcome-to-sexy-zone-tour', groupName: 'timelesz', title: 'Welcome to Sexy Zone Tour', releaseDate: '2016-09-07',
+    // 公演日・出演の確認元：発売元の商品説明（楽天ブックス 14346979）「5人で作り、5人で魅せた」「4/24＠代々木第一体育館公演 収録」
+    performedFrom: '2016-04-24', recorded: '2016年4月24日 国立代々木競技場 第一体育館公演',
     sourceUrl: 'https://books.rakuten.co.jp/rb/14346979/', checkedAt: CHECKED_244,
     variants: [
       { productNumber: '14346979', format: 'Blu-ray', edition: '初回限定盤' },
@@ -1284,6 +1290,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   // ── Task 244 追加：なにわ男子（公演時期・欠席者は公式告知・発売元の商品説明で確認。sourceUrl が楽天ブックスのものは発売元の商品説明で確認） ──
   {
     id: 'naniwadanshi-1st-dome-live-voyage', groupName: 'なにわ男子', title: 'なにわ男子 1st DOME LIVE \'VoyAGE\'', releaseDate: '2026-11-12',
+    // 収録公演日は確認済み：発売元の商品説明（楽天ブックス 18842826）「1月13日(火)の東京ドーム公演を映像化」。
+    // 当日の出演メンバーを明記した公式・報道が見つからないため performedFrom は未設定（設定すると人物ページの表示対象が増えるため。Task 245）
     sourceUrl: 'https://books.rakuten.co.jp/rb/18842826/', checkedAt: CHECKED_244,
     variants: [
       { productNumber: '18842826', format: 'Blu-ray', edition: '初回限定盤' },
@@ -1501,6 +1509,8 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'arashi-beautiful-world', groupName: '嵐', title: 'ARASHI LIVE TOUR Beautiful World', releaseDate: '2012-05-23',
+    // 収録公演日は確認済み：商品説明（https://www.neowing.co.jp/product/JABA-5096）「…9月3日と4日に行われました（収録は9月3日）」。
+    // 9月3日の出演メンバーを明記した公式・報道が見つからないため performedFrom は未設定（設定すると人物ページの表示対象が増えるため。Task 245）
     sourceUrl: 'https://books.rakuten.co.jp/rb/11637953/', checkedAt: CHECKED_244,
     variants: [
       { productNumber: '11637953', format: 'DVD', edition: '初回限定盤' },
@@ -1528,6 +1538,9 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
   },
   {
     id: 'arashi-blast-in-hawaii', groupName: '嵐', title: 'ARASHI BLAST in Hawaii', releaseDate: '2015-04-15',
+    // 公演日の確認元：発売元の商品説明（楽天ブックス 13165860）「9月19日・20日の2日間」（2015年4月発売＝2014年の公演）
+    // 出演の確認元：デイリースポーツ 2014-09-21（https://www.daily.co.jp/gossip/2014/09/21/0007349978.shtml）「思い出の地で５人は瞳を潤ませながら…」
+    performedFrom: '2014-09-19', performedTo: '2014-09-20', recorded: 'ハワイ・コオリナ公演',
     sourceUrl: 'https://books.rakuten.co.jp/rb/13165858/', checkedAt: CHECKED_244,
     variants: [
       { productNumber: '13165859', format: 'Blu-ray', edition: '通常盤' },
@@ -2268,7 +2281,91 @@ export const GROUP_LIVE_PERFORMANCES: LiveArchivePerformance[] = [
       { productNumber: '18723960', format: 'DVD' },
     ],
   },
+
+  // ── Task 245 追加：動画の対象グループ（M!LK・Snow Man・SixTONES）のサイト専用の公演（siteOnly：動画の作品選定には使わない） ──
+  {
+    id: 'milk-2023-1st-arena', groupName: 'M!LK', title: 'M!LK 1st ARENA “HAPPY! HAPPY! HAPPY!”', releaseDate: '2024-02-07', siteOnly: true,
+    // 公演日の確認元：発売元の商品説明（楽天ブックス 17703140）「2023年10月22日に開催」。公式の映像作品一覧（sd-milk.com/discography/dvd）に掲載
+    // 出演の確認元：同じ商品説明（楽天ブックス 18933263）「佐野勇斗・塩崎太智・曽野舜太・山中柔太朗・吉田仁人の5人からなる…」
+    performedFrom: '2023-10-22', recorded: '2023年10月22日公演',
+    sourceUrl: 'https://www.sd-milk.com/discography/dvd', checkedAt: CHECKED_245,
+    variants: [
+      { productNumber: '17703140', format: 'Blu-ray', edition: '初回限定盤', spec: '2枚組' },
+      { productNumber: '17703141', format: 'Blu-ray', edition: '通常盤' },
+      // DVD 初回限定盤は、メンバーの商品データにある楽天ブックス限定特典付きの出品を使う（特典違いを重ねて登録しない）
+      { productNumber: '17703157', format: 'DVD', edition: '初回限定盤', spec: '3枚組' },
+      { productNumber: '17703143', format: 'DVD', edition: '通常盤', spec: '2枚組' },
+    ],
+  },
+  {
+    id: 'milk-2025-concert-tour-mix', groupName: 'M!LK', title: 'M!LK CONCERT TOUR 2025 “M!X”', releaseDate: '2025-12-03', siteOnly: true,
+    // 確認元：M!LK 公式ニュース「横浜アリーナ公演を完全映像化」（公演日の明記は無いためツアー年だけ）
+    // 出演の確認元：発売元の商品説明（楽天ブックス 18933269）「佐野勇斗・塩崎太智・曽野舜太・山中柔太朗・吉田仁人からなる5人組…横浜アリーナ公演を完全映像化」
+    performedFrom: '2025', recorded: '横浜アリーナ公演',
+    sourceUrl: 'https://sd-milk.com/contents/998608', checkedAt: CHECKED_245,
+    variants: [
+      { productNumber: '18354816', format: 'Blu-ray', edition: '初回限定盤' },
+      { productNumber: '18354814', format: 'Blu-ray', edition: '通常盤' },
+      { productNumber: '18394197', format: 'DVD', edition: '初回限定盤' },
+      { productNumber: '18354809', format: 'DVD', edition: '通常盤' },
+    ],
+  },
+  {
+    id: 'milk-2025-arena-tour-smile-pop', groupName: 'M!LK', title: 'M!LK ARENA TOUR 2025-2026 “SMILE POP!”', releaseDate: '2026-07-22', siteOnly: true,
+    // 確認元：M!LK 公式ニュース「ファイナル公演を映像化」（ツアーは2025年12月〜2026年2月。収録日の明記は無い）
+    // 出演の確認元：同ニュースの通常盤「推しカメラ映像」に5人全員（佐野勇斗・塩﨑太智・曽野舜太・山中柔太朗・吉田仁人）の収録曲を明記
+    performedFrom: '2025-12', performedTo: '2026-02', recorded: 'ツアーファイナル公演',
+    sourceUrl: 'https://sd-milk.com/contents/1068244', checkedAt: CHECKED_245,
+    variants: [
+      { productNumber: '18615691', format: 'Blu-ray', edition: '初回限定盤' },
+      { productNumber: '18615692', format: 'Blu-ray', edition: '通常盤' },
+      { productNumber: '18615693', format: 'DVD', edition: '初回限定盤' },
+      { productNumber: '18615734', format: 'DVD', edition: '通常盤' },
+    ],
+  },
+  {
+    id: 'snowman-2020-asia-tour-2d2d', groupName: 'Snow Man', title: 'Snow Man ASIA TOUR 2D.2D.', releaseDate: '2021-03-03', siteOnly: true,
+    // 確認元：MENT RECORDING 公式「＜LIVE本編＞ 10月25日の公演の模様を配信ライブと異なるカット割で収録」（2021年3月発売＝2020年の公演）
+    // 収録公演日は確認済みだが、当日の出演メンバーを明記した公式・報道が見つからないため performedFrom は未設定（人物ページには出さず、グループの一覧にだけ出す。Task 245）
+    sourceUrl: 'https://mentrecording.jp/snowman/discography/detail.php?id=1017991', checkedAt: CHECKED_245,
+    variants: [
+      { productNumber: '16608204', format: 'Blu-ray', edition: '初回盤', spec: '3枚組' },
+      { productNumber: '16608207', format: 'Blu-ray', edition: '通常盤', spec: '2枚組' },
+      { productNumber: '16608202', format: 'DVD', edition: '初回盤', spec: '4枚組' },
+      { productNumber: '16608203', format: 'DVD', edition: '通常盤', spec: '3枚組' },
+    ],
+  },
+  {
+    id: 'sixtones-2026-milesixtones', groupName: 'SixTONES', title: 'MILESixTONES', releaseDate: '2026-11-04', siteOnly: true,
+    // 確認元：SixTONES 公式「3月26日に行われた『MILESixTONES』横浜アリーナ公演2日目を映像化」（2026年1〜6月のアリーナツアー）
+    // 収録公演日は確認済みだが、当日の出演メンバーを明記した記載が無い（公式の「メンバー6名」は特典映像の企画の説明）ため performedFrom は未設定
+    // （人物ページには出さず、グループの一覧にだけ出す。Task 245）
+    sourceUrl: 'https://www.sixtones.jp/discography/d031', checkedAt: CHECKED_245,
+    variants: [
+      { productNumber: '18814387', format: 'Blu-ray', edition: '初回盤' },
+      { productNumber: '18814388', format: 'Blu-ray', edition: '通常盤' },
+      { productNumber: '18814389', format: 'DVD', edition: '初回盤' },
+      { productNumber: '18814390', format: 'DVD', edition: '通常盤' },
+    ],
+  },
 ];
 
 /** サイトの掲載リスト全体（catalog.ts の Snow Man・SixTONES・M!LK と、このファイルのグループ） */
 export const LIVE_ARCHIVE_PERFORMANCES: LiveArchivePerformance[] = [...LIVE_PERFORMANCES, ...GROUP_LIVE_PERFORMANCES];
+
+/**
+ * catalog.ts（動画の対象グループの掲載リスト）の公演に、サイトの掲載だけで追加する盤（公演ID → 盤）。
+ * catalog.ts を変えると動画（video-maker）の作品選定・紹介文が変わるため、サイトだけで足す盤はここに書く（Task 245）。
+ * 動画の作品選定（performancesOf(…, 'video')）では使わない。
+ */
+export const SITE_EXTRA_VARIANTS: Readonly<Record<string, readonly LiveArchiveVariant[]>> = {
+  // M!LK LIVE 2022 NEXT WINNER（公式 sd-milk.com/musics/19790）：DVD 初回限定盤（2DVD＋PHOTOBOOK）
+  'milk-2022-next-winner': [{ productNumber: '17114930', format: 'DVD', edition: '初回限定盤', spec: '2枚組・PHOTOBOOK付き' }],
+  // M!LK CONCERT TOUR 2024「HERO」：DVD 初回限定盤（メンバーの商品データにある楽天ブックス限定特典付きの出品。特典なしの出品は楽天に無い）
+  'milk-2024-hero': [{ productNumber: '17991062', format: 'DVD', edition: '初回限定盤' }],
+  // Snow Man LIVE TOUR 2021 Mania：初回盤（メンバーの商品データにある先着特典付きの出品）
+  'snowman-2021-mania': [
+    { productNumber: '17091174', format: 'Blu-ray', edition: '初回盤' },
+    { productNumber: '17091152', format: 'DVD', edition: '初回盤' },
+  ],
+};

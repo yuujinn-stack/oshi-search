@@ -6,11 +6,11 @@ import PersonLiveArchiveSection from '@/components/live-archive/PersonLiveArchiv
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIVE_ARCHIVE_GROUPS, LIVE_PERFORMANCES } from '@/lib/live-archive/catalog';
-import { GROUP_LIVE_PERFORMANCES, LIVE_ARCHIVE_PERFORMANCES } from '@/lib/live-archive/catalog-groups';
+import { GROUP_LIVE_PERFORMANCES, LIVE_ARCHIVE_PERFORMANCES, SITE_EXTRA_VARIANTS } from '@/lib/live-archive/catalog-groups';
 import {
   booksProductNumberOf, buildLiveArchive, countItems, filterEntries, formatReleaseDate, indexByBooksNumber, isLiveArchiveGroup,
   filterByTenure, formatLinksOf, hasLiveArchive, isInTenure, isVideoLiveItem, itemLabel, liveArchiveGroupNames,
-  liveArchiveGroupsForPerson, liveArchiveTenuresForPerson, periodEnd, periodStart, pickSpreadPerformances, sortEntries,
+  liveArchiveGroupsForPerson, liveArchiveTenuresForPerson, performancesOf, periodEnd, periodStart, pickSpreadPerformances, sortEntries,
   type LiveArchiveEntry,
 } from '@/lib/live-archive/core';
 import {
@@ -601,10 +601,35 @@ describe('全グループ共通の掲載リスト（catalog-groups）', () => {
     }
   });
 
-  it('catalog-groups には動画の対象グループ（Snow Man・SixTONES・M!LK）の公演を入れない（動画の対象・内容を変えない）', () => {
+  it('catalog-groups の動画の対象グループ（Snow Man・SixTONES・M!LK）の公演はサイト専用（siteOnly）だけ（動画の対象・内容を変えない）', () => {
     const videoGroups = new Set(LIVE_ARCHIVE_GROUPS.map((g) => g.groupName));
-    for (const p of GROUP_LIVE_PERFORMANCES) expect(videoGroups.has(p.groupName), p.id).toBe(false);
+    for (const p of GROUP_LIVE_PERFORMANCES) if (videoGroups.has(p.groupName)) expect(p.siteOnly, p.id).toBe(true);
     expect(LIVE_ARCHIVE_PERFORMANCES.slice(0, LIVE_PERFORMANCES.length)).toEqual(LIVE_PERFORMANCES);
+    // サイトだけで足す盤は catalog.ts の公演にだけ付け、商品番号は掲載リスト全体で重複しない
+    const ids = new Set(LIVE_PERFORMANCES.map((p) => p.id));
+    const numbers = new Set(LIVE_ARCHIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.productNumber)));
+    for (const [id, vs] of Object.entries(SITE_EXTRA_VARIANTS)) {
+      expect(ids.has(id), id).toBe(true);
+      for (const v of vs) { expect(numbers.has(v.productNumber), v.productNumber).toBe(false); numbers.add(v.productNumber); }
+    }
+  });
+
+  it('動画の作品選定（use: video）は catalog.ts の公演・盤だけ。サイト専用の公演・サイトだけで足した盤を加えても動画用データは変わらない（Task 245）', () => {
+    const extraNumbers = Object.values(SITE_EXTRA_VARIANTS).flat().map((v) => v.productNumber);
+    const all = [...LIVE_ARCHIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.productNumber)), ...extraNumbers];
+    const index = indexByBooksNumber(all.map((n) => item(n)));
+    for (const g of LIVE_ARCHIVE_GROUPS.map((x) => x.groupName)) {
+      expect(performancesOf(g, 'video')).toEqual(LIVE_PERFORMANCES.filter((p) => p.groupName === g));
+      // 動画の生成に使う形（公演・盤・商品番号・代表画像）を固定する。変わったら動画の内容が変わる
+      const video = buildLiveArchive(g, index, 'video').map((e) => ({ id: e.id, title: e.title, releaseDate: e.releaseDate, recorded: e.recorded ?? null, imageUrl: e.imageUrl, items: e.items.map((i) => [i.productNumber, i.format, i.edition ?? null, i.spec ?? null]) }));
+      expect(video).toMatchSnapshot(g);
+      // サイトはサイト専用の公演・盤も出す（動画用の公演はすべて含む）
+      const site = buildLiveArchive(g, index, 'site');
+      for (const v of video) expect(site.some((e) => e.id === v.id), v.id).toBe(true);
+      const siteNumbers = new Set(site.flatMap((e) => e.items.map((i) => i.productNumber)));
+      for (const p of LIVE_PERFORMANCES.filter((x) => x.groupName === g)) for (const v of SITE_EXTRA_VARIANTS[p.id] ?? []) expect(siteNumbers.has(v.productNumber), v.productNumber).toBe(true);
+      for (const p of GROUP_LIVE_PERFORMANCES.filter((x) => x.groupName === g)) expect(site.some((e) => e.id === p.id), p.id).toBe(true);
+    }
   });
 
   it('発売中止・再発売・映画・合同公演・特典つきは登録しない', () => {

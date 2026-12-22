@@ -144,7 +144,8 @@ async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<L
   if (!liveArchiveGroupOf(groupName)) return null;
   const [persons, records, metas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllGroupMetas()]);
   const memberNames = personsInGroup(groupName, persons, groupMembershipRecords(records)).map((p) => p.name);
-  const entries = await loadLiveArchive(groupName, memberNames, nowMs);
+  // 動画の作品選定：サイト専用の公演・盤（siteOnly・SITE_EXTRA_VARIANTS）は使わない（サイト側の追加で動画の内容を変えない）
+  const entries = await loadLiveArchive(groupName, memberNames, nowMs, 'video');
   if (entries.length === 0) return null;
   return { groupName, listPath: `${groupHrefByName(groupName, metas)}/live`, entries, memberNames };
 }
