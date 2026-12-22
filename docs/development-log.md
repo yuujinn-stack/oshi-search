@@ -8002,3 +8002,5 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 | FANTASTICS | 32d0a288 | 2 | 20.9秒 |
 | DISH// | f2fe12d1 | 4 | 30.8秒 |
 これらのジョブは管理画面の履歴に残る（確認用。投稿しない場合は不要なら削除してよい）。DISH// は読みが未登録（読み台本に「DISH」が残る）ため、CapCut 音声を作る前に管理画面で読みの登録が必要。
+
+**読みの登録（2026-12-22 15:35）：** 既存の読みの管理（`upsertPronunciationReading`＝管理画面の読みの登録と同じ関数）で「DISH//」→「ディッシュ」を1件登録（977件→978件。ほかの読み・グループ名は変更なし）。登録前の一覧のバックアップ：`~/oshi-search-backups/2026-12-22-task246-dish-reading/pronunciation-readings-before.json`。戻すときは管理画面の読みの一覧から「DISH//」を削除（または同じ関数で上書き）。確認：ライブDVD・Blu-ray紹介の音声用台本の冒頭が「さいきんディッシュをすきになったひとへ。…」（表示用の台本は「最近DISH//を…」のまま）、読めない語の判定（nonReadableParts）は登録前「DISH」→登録後0件。メンバー（北村匠海）の台本も読めない語0件。Worker の読み辞書（assets/pronunciation/registered-readings.json）にも同期済み（978件）。
