@@ -7989,3 +7989,16 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 **戻し方：** サイトは Vercel の Instant Rollback で `dpl_Ex7x7RmU61MWEXJpzFBqdSKDhFhg`（9c0ae26）へ（またはこのコミットを revert）。Worker は `git -C ~/dev/oshi-video-maker reset --hard backup/pre-task246-worker` → 待機中に `launchctl kickstart -k gui/$(id -u)/jp.oshi-search.video-worker`。サイトだけ戻しても Worker は従来の入力をそのまま扱える（上位互換）。DB・商品データの変更は無い。
 
 **確認（反映前）：** サイト tsc 0件・vitest 249ファイル 3,735件・`next build --webpack` 成功。Worker の作業ツリーで DISH//（4公演・30.8秒）を撮影・レンダリングし QA PASS（トップで「DISH//」を検索 → /groups/dish → /groups/dish/live）。
+
+**本番反映（2026-12-22）：** Worker：oshi-video-maker main e56430a・14:46 再起動。サイト：oshi-search main c861c9c → Vercel 本番 `dpl_E766nY8JbuwTiJQwcjtaJMxCzNvk`（Ready・oshi-search.jp に割り当て）。反映後、トップ・/groups/dish/live・/groups/nogizaka46/live・/groups/M!LK/live・/groups/snow-man/live・/groups/sixtones/live は 200、/admin/video-maker は未ログインで 307（従来どおり）。
+
+**本番での動作確認：** 管理画面の「動画を作成」と同じサーバー処理（resolveSiteTarget → 台本生成〔登録済みの読み・Worker の固定辞書〕→ createVideoJobs）で、音声なし・SNS 設定は直近の本番ジョブ（1130976d）と同じ Instagram＋TikTok のジョブを6件作成した。販売状況の楽天API再確認（商品データの更新）だけは止めた。本番 Worker がすべて生成し、QA PASS・Instagram 版／TikTok 版ともに PASS・アップロード完了：
+| グループ | ジョブ | 公演 | 尺 |
+|---|---|---|---|
+| M!LK（既存） | 44b04a85 | 3 | 29.6秒 |
+| SixTONES（既存） | 44ea43c8 | 4 | 30.9秒 |
+| 乃木坂46 | 045395c9 | 4 | 29.6秒 |
+| ＝LOVE | a3dfeb7e | 4 | 30.6秒 |
+| FANTASTICS | 32d0a288 | 2 | 20.9秒 |
+| DISH// | f2fe12d1 | 4 | 30.8秒 |
+これらのジョブは管理画面の履歴に残る（確認用。投稿しない場合は不要なら削除してよい）。DISH// は読みが未登録（読み台本に「DISH」が残る）ため、CapCut 音声を作る前に管理画面で読みの登録が必要。
