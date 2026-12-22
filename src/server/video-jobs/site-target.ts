@@ -8,8 +8,8 @@ import { getAllPersonMetas } from '@/lib/person-meta';
 import { getAllMembershipRecords } from '@/lib/group-membership-store';
 import { buildGroupRoster, currentMemberships, groupMembershipRecords, listGroupNames, personsInGroup, resolvePersonMemberships } from '@/lib/group-membership';
 import { LIVE_ARCHIVE_GROUPS } from '@/lib/live-archive/catalog';
-import { isVideoLiveItem, liveArchiveGroupOf, liveArchiveGroupsForPerson, type LiveArchiveEntry } from '@/lib/live-archive/core';
-import { loadLiveArchive } from '@/lib/live-archive/data';
+import { hasLiveArchive, isVideoLiveItem, liveArchiveGroupOf, liveArchiveGroupsForPerson, liveHistoryGroupsForPerson, type LiveArchiveEntry } from '@/lib/live-archive/core';
+import { loadLiveArchive, loadLiveArchiveCounts } from '@/lib/live-archive/data';
 import { checkSaleVideoState, pickSaleVideo } from '@/lib/sale-video/core';
 import { getAllGroupMetas } from '@/lib/group-meta';
 import { groupHrefByName } from '@/lib/group-slug';
@@ -53,7 +53,7 @@ import {
   type SiteTemplateId,
 } from '@/lib/video-site-reel';
 import { parseOshiSiteInput, type OshiSiteTemplateInput } from '@/lib/video-template-input';
-import { isVideoTargetName } from './sonkamo-target';
+import { isVideoTargetNameFor } from './sonkamo-target';
 import { VideoJobError } from './job-store';
 import { liveIntroducible, purchaseExcludedSummary } from '@/lib/goods-pick/purchase';
 import { booksKeyOf, checkPurchasable, loadStockIndex, purchaseKeyOf, recheckSiteTargetPurchase, type StockIndex } from './purchase-check';
@@ -76,6 +76,24 @@ export async function loadGroupShownMembers(groupName: string): Promise<{ member
   const [persons, records, metas, personMetaMap] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllGroupMetas(), getAllPersonMetas()]);
   const byPerson = groupMembershipRecords(records);
   if (!listGroupNames(persons, byPerson).includes(groupName)) return null;
+  return shownMembersOf(groupName, persons, byPerson, metas, personMetaMap);
+}
+
+type ShownMembersData = {
+  persons: Awaited<ReturnType<typeof getAllPersonsMerged>>;
+  byPerson: ReturnType<typeof groupMembershipRecords>;
+  metas: Awaited<ReturnType<typeof getAllGroupMetas>>;
+  personMetaMap: Awaited<ReturnType<typeof getAllPersonMetas>>;
+};
+
+/** loadGroupShownMembers の判定（読み込み済みのデータから。複数グループをまとめて扱うとき用） */
+function shownMembersOf(
+  groupName: string,
+  persons: ShownMembersData['persons'],
+  byPerson: ShownMembersData['byPerson'],
+  metas: ShownMembersData['metas'],
+  personMetaMap: ShownMembersData['personMetaMap'],
+): { members: string[]; pagePath: string } {
   const members = personsInGroup(groupName, persons, byPerson);
   const roster = buildGroupRoster(groupName, members, personMetaMap, byPerson);
   const membershipByName = new Map(roster.members.map((e) => [e.person.name, e.membership]));
@@ -139,9 +157,18 @@ export async function loadSiteProviderPersons(slug: string): Promise<Array<{ nam
 
 export type LiveCorner = { groupName: string; listPath: string; entries: LiveArchiveEntry[]; memberNames: string[] };
 
+/**
+ * 動画の対象グループの範囲。
+ * - 'sale'：期間限定セールのリール（site_bf_live）。従来どおり catalog.ts LIVE_ARCHIVE_GROUPS のグループだけ
+ * - 'history'：ライブDVD・Blu-ray紹介（site_live_history）。掲載リストに公演があるすべてのグループ（2026-12-22 全グループ対応。グループ名をコードに持たない）
+ */
+export type LiveVideoScope = 'sale' | 'history';
+
+const inLiveVideoScope = (groupName: string, scope: LiveVideoScope) => (scope === 'history' ? hasLiveArchive(groupName) : !!liveArchiveGroupOf(groupName));
+
 /** グループの過去のライブ映像の公演（グループページ・一覧ページと同じメンバーの商品データ。発売日の古い順）。対象外・掲載0件は null */
-async function loadGroupLiveEntries(groupName: string, nowMs: number): Promise<LiveCorner | null> {
-  if (!liveArchiveGroupOf(groupName)) return null;
+async function loadGroupLiveEntries(groupName: string, nowMs: number, scope: LiveVideoScope = 'sale'): Promise<LiveCorner | null> {
+  if (!inLiveVideoScope(groupName, scope)) return null;
   const [persons, records, metas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllGroupMetas()]);
   const memberNames = personsInGroup(groupName, persons, groupMembershipRecords(records)).map((p) => p.name);
   // 動画の作品選定：サイト専用の公演・盤（siteOnly・SITE_EXTRA_VARIANTS）は使わない（サイト側の追加で動画の内容を変えない）
@@ -160,16 +187,17 @@ async function loadGroupLiveArchive(groupName: string, nowMs: number): Promise<{
  * 人物・グループのページに出る過去のライブ映像のコーナー（#live-archive）の公演。
  * 人物は人物ページと同じ判定（現在の所属グループのうち特集の対象で、掲載がある最初のグループ）。無ければ null
  */
-/** 人物・グループの過去のライブ映像のコーナー（販売状況の再確認 goods-stock-recheck.ts でも使う） */
-export async function loadLiveCorner(kind: 'person' | 'group', name: string, nowMs: number): Promise<LiveCorner | null> {
-  if (kind === 'group') return loadGroupLiveEntries(name, nowMs);
+/** 人物・グループの過去のライブ映像のコーナー（販売状況の再確認 goods-stock-recheck.ts でも使う。scope は上の LiveVideoScope） */
+export async function loadLiveCorner(kind: 'person' | 'group', name: string, nowMs: number, scope: LiveVideoScope = 'sale'): Promise<LiveCorner | null> {
+  if (kind === 'group') return loadGroupLiveEntries(name, nowMs, scope);
   const [persons, records, personMetas] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllPersonMetas()]);
   const person = persons.find((p) => p.name === name);
   if (!person) return null;
   const recordsByPerson = groupMembershipRecords(records);
   const current = currentMemberships(resolvePersonMemberships(person, personMetas[name] ?? undefined, recordsByPerson.get(name) ?? []));
-  for (const g of liveArchiveGroupsForPerson(current.map((m) => m.groupName))) {
-    const live = await loadGroupLiveEntries(g, nowMs);
+  const groups = scope === 'history' ? liveHistoryGroupsForPerson(current.map((m) => m.groupName)) : liveArchiveGroupsForPerson(current.map((m) => m.groupName));
+  for (const g of groups) {
+    const live = await loadGroupLiveEntries(g, nowMs, scope);
     if (live) return live;
   }
   return null;
@@ -198,6 +226,30 @@ export async function loadSaleLiveCandidates(nowMs = Date.now()): Promise<{ grou
   return { groups, persons };
 }
 
+/**
+ * ライブDVD・Blu-ray紹介の管理画面の選択肢（2026-12-22 全グループ対応）:
+ * - groups：推しサーチに登録されているすべてのグループ（DB の所属から。グループ名をコードに持たない＝今後登録したグループも自動で入る）と、
+ *   動画で紹介できる掲載公演数（掲載リスト×商品データ。0 のグループは選べるが、台本の生成時に「登録されていません」で止まる）
+ * - persons：掲載公演が1つ以上あるグループの、グループページに表示されるメンバー
+ * 実際に使えるか（販売状況等）は台本の生成時に確かめる
+ */
+export async function loadLiveHistoryCandidates(nowMs = Date.now()): Promise<{ groups: Array<{ name: string; performances: number }>; persons: Array<{ name: string; groupName: string }> }> {
+  const [persons, records, metas, personMetaMap] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords(), getAllGroupMetas(), getAllPersonMetas()]);
+  const byPerson = groupMembershipRecords(records);
+  const names = [...listGroupNames(persons, byPerson)].sort((a, b) => a.localeCompare(b, 'ja'));
+  const counts = await loadLiveArchiveCounts(names, nowMs, 'video');
+  const groups = names.map((name) => ({ name, performances: counts.get(name) ?? 0 }));
+  const out: Array<{ name: string; groupName: string }> = [];
+  for (const g of groups) {
+    if (g.performances === 0) continue;
+    for (const m of shownMembersOf(g.name, persons, byPerson, metas, personMetaMap).members) if (!out.some((p) => p.name === m)) out.push({ name: m, groupName: g.name });
+  }
+  return { groups, persons: out };
+}
+
+/** ライブDVD・Blu-ray紹介で、選んだ対象にライブ映像が無いときの案内（管理画面のエラー表示） */
+export const LIVE_HISTORY_NO_ITEMS_MESSAGE = 'このグループのライブDVD・Blu-rayは登録されていません';
+
 /** 管理画面の表示: いま使うセール（開催前・開催中）。無ければ null（台本を作れない） */
 export function loadSaleVideoStatus(nowMs = Date.now()) {
   const v = pickSaleVideo(nowMs);
@@ -217,7 +269,8 @@ export async function resolveSiteTarget(
 ): Promise<SiteTarget> {
   const spec = SITE_TEMPLATE_SPECS[templateId];
   const name = sel.name;
-  if (!name || !isVideoTargetName(name)) throw new VideoJobError(`動画生成で扱えない名前です（/ や \\ を含む名前は未対応）: ${name}`, 400);
+  // ライブDVD・Blu-ray紹介は正式名に "/" を含むグループ（DISH//）も扱う（ファイル名・識別子は slug・ジョブIDで、名前は使わない）
+  if (!name || !isVideoTargetNameFor(templateId, name)) throw new VideoJobError(`動画生成で扱えない名前です（/ や \\ を含む名前は未対応）: ${name}`, 400);
   if (spec.target === 'person' && sel.kind !== 'person') throw new VideoJobError('このテンプレートは人物を選んでください。', 400);
   if (isSaleSiteTemplateId(templateId)) return resolveSaleSiteTarget(templateId, sel, nowMs);
   if (isLiveHistoryTemplateId(templateId)) return resolveLiveHistoryTarget(sel, nowMs, opts);
@@ -353,7 +406,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     if (!(await publicPersonNames()).has(name)) throw new VideoJobError(`登録されていない人物です: ${name}`, 400);
     target = { kind: 'person', name, pagePath: personPath(name) };
   }
-  let corner = await loadLiveCorner(target.kind, name, nowMs);
+  let corner = await loadLiveCorner(target.kind, name, nowMs, 'history');
   // 販売状況の自動再確認（2026-12-18）: 販売形態すべてが購入できると確認できた公演が紹介の上限（4公演・掲載が少なければその数）に満たなければ、
   // 未確認・期限切れの販売形態を楽天APIで確認し直す（購入できると確認できた公演を優先する既存の選び方のため。未確認の公演も従来どおり紹介する）
   if (corner) {
@@ -362,7 +415,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     const r = await recheckGoodsStock({ kind: target.kind, name, scope: 'live' }, { need: Math.min(LIVE_HISTORY_MAX_PICKS, corner.entries.length), maxCalls: AUTO_RECHECK_MAX_CALLS, budgetMs: AUTO_RECHECK_BUDGET_MS });
     if (r && (r.attempted > 0 || r.fromCache > 0)) {
       opts.onStockRecheck?.({ attempted: r.attempted, fromCache: r.fromCache, nowAvailable: r.nowAvailable, failed: r.failed, stoppedBy: r.stoppedBy, available: r.after.stats.available });
-      corner = await loadLiveCorner(target.kind, name, nowMs);
+      corner = await loadLiveCorner(target.kind, name, nowMs, 'history');
     }
   }
   // 商品のまとまり＝一覧ページの公演（掲載リスト×商品データ。商品番号で結び付いた盤だけ）。価格は表示する設定のときだけ入れる
@@ -371,10 +424,10 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     title: e.title,
     releaseDate: e.releaseDate,
     ...(e.recorded ? { recorded: e.recorded } : {}),
-    // 動画の対象グループの盤はすべて初回盤・初回限定盤・通常盤（型を合わせるための絞り込み。対象グループでは何も除かれない）
+    // 盤は掲載リストの値のまま（完全生産限定盤 等も。盤の明記が無い商品は省略＝推測で補わない）
     items: items.filter(isVideoLiveItem).map((i) => ({
       format: i.format,
-      edition: i.edition,
+      ...(i.edition ? { edition: i.edition } : {}),
       ...(i.spec ? { spec: i.spec } : {}),
       ...(LIVE_HISTORY_SHOW_PRICE && i.price != null ? { price: i.price, ...(i.priceDateLabel ? { priceDateLabel: i.priceDateLabel } : {}) } : {}),
       productNumber: i.productNumber,
@@ -386,7 +439,7 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
       if (!(LIVE_HISTORY_SHOW_PRODUCT_IMAGES && LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS !== 'unverified' && liveVideoImageUrl(e.imageUrl))) return {};
       const it = items.filter(isVideoLiveItem).find((i) => i.imageUrl && i.imageUrl === e.imageUrl);
       if (!it) return {};
-      return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, edition: it.edition } };
+      return { imageUrl: liveVideoImageUrl(e.imageUrl)!, imageRights: LIVE_HISTORY_RAKUTEN_IMAGE_RIGHTS, imageOf: { format: it.format, ...(it.edition ? { edition: it.edition } : {}) } };
     })(),
   });
   // 販売状況（2026-12-05 変更。D案は過去のライブ映像を発掘・紹介する動画）: 一覧ページと同じメンバーの商品データに保存された販売状況
@@ -425,8 +478,11 @@ async function resolveLiveHistoryTarget(sel: SiteSelection, nowMs: number, opts:
     throw new VideoJobError(`${name}の過去のライブ映像は、在庫切れ・販売終了などと確認できた商品だけのため紹介できません（${purchaseExcludedSummary(excluded)}）。`, 400);
   }
   if (!corner || picks.length === 0) {
+    // 掲載リスト×商品データにライブ映像が無い（登録されていない商品・確認できない情報で動画を作らない）
     throw new VideoJobError(
-      `${name}のページには過去のライブ映像のコーナーがありません（対象は過去のライブ映像特集のグループ ${LIVE_ARCHIVE_GROUPS.map((g) => g.groupName).join('・')} と、その現在のメンバーで、掲載中のライブ映像があるもの）。`,
+      target.kind === 'group'
+        ? `${LIVE_HISTORY_NO_ITEMS_MESSAGE}（${name}）。動画は作成できません。`
+        : `${name}の所属グループのライブDVD・Blu-rayは登録されていません。動画は作成できません。`,
       400,
     );
   }
@@ -538,7 +594,7 @@ export async function recheckSiteTargetPicks(templateId: string, target: SiteTar
 
 /**
  * 最終確認用の販売状況の索引（選定と同じ範囲の人物の商品データを DB から読み直す。楽天APIは呼ばない）。
- * ライブDVD・Blu-ray紹介: 過去のライブ映像特集のグループのメンバーの「Blu-ray・DVD」。推しグッズ: 人物、またはグループページに表示されるメンバー
+ * ライブDVD・Blu-ray紹介: 紹介するグループ（target.live.groupName）のメンバーの「Blu-ray・DVD」。推しグッズ: 人物、またはグループページに表示されるメンバー
  */
 export async function loadSiteTargetStock(templateId: string, target: SiteTarget): Promise<StockIndex> {
   if (isLiveHistoryTemplateId(templateId)) {

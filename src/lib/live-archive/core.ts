@@ -6,7 +6,7 @@ import { productKeyOfLink } from '@/lib/rakuten-affiliate-link';
 import type { RakutenItem } from '@/types/rakuten';
 import {
   LIVE_ARCHIVE_GROUPS,
-  type LiveArchiveEdition, type LiveArchiveGroup, type LiveEdition, type LiveArchivePerformance, type LiveFormat, type LivePerformedPeriod,
+  type LiveArchiveEdition, type LiveArchiveGroup, type LiveArchivePerformance, type LiveFormat, type LivePerformedPeriod,
 } from './catalog';
 import { LIVE_ARCHIVE_PERFORMANCES, SITE_EXTRA_VARIANTS } from './catalog-groups';
 
@@ -43,7 +43,10 @@ export interface LiveArchiveEntry extends LivePerformedPeriod {
 // ── 対象グループ ─────────────────────────────────────────────────────────
 // サイト（グループページ・一覧ページ・人物ページ・サイトマップ・トップのセール枠）：掲載リストに公演が登録されているすべてのグループ。
 // グループ名・IDの一覧をコードに持たない（新しいグループも公演を登録するだけで対象になる）。
-// 動画（video-maker）：従来どおり catalog.ts LIVE_ARCHIVE_GROUPS のグループだけ（liveArchiveGroupOf・liveArchiveGroupsForPerson）。
+// 動画（video-maker）：
+// - ライブDVD・Blu-ray紹介（site_live_history）：サイトと同じく掲載リストに公演があるすべてのグループ（2026-12-22 全グループ対応。liveHistoryGroupsForPerson）。
+//   作品選定は performancesOf(…, 'video')（サイト専用の公演・盤は使わない＝M!LK・Snow Man・SixTONES の動画の内容は従来どおり）
+// - 期間限定セールのリール（site_bf_live）・推しグッズ等：従来どおり catalog.ts LIVE_ARCHIVE_GROUPS のグループだけ（liveArchiveGroupOf・liveArchiveGroupsForPerson）。
 
 const ARCHIVE_GROUP_NAMES: ReadonlySet<string> = new Set(LIVE_ARCHIVE_PERFORMANCES.map((p) => p.groupName));
 
@@ -80,6 +83,18 @@ export function liveArchiveGroupsForPerson(currentGroupNames: string[]): string[
   const out: string[] = [];
   for (const g of currentGroupNames) {
     if (isLiveArchiveGroup(g) && !out.includes(g)) out.push(g);
+  }
+  return out;
+}
+
+/**
+ * ライブDVD・Blu-ray紹介（動画）用：現在の所属グループのうち掲載リストに公演があるグループだけを、渡された順・重複なしで返す。
+ * グループ名をコードに持たない（掲載リストに公演を登録したグループは自動で対象になる）
+ */
+export function liveHistoryGroupsForPerson(currentGroupNames: string[]): string[] {
+  const out: string[] = [];
+  for (const g of currentGroupNames) {
+    if (hasLiveArchive(g) && !out.includes(g)) out.push(g);
   }
   return out;
 }
@@ -190,11 +205,12 @@ export function liveArchiveTenuresForPerson(memberships: ResolvedMembership[], p
 }
 
 /**
- * 動画（video-maker）が扱える盤（初回盤・初回限定盤・通常盤）の商品か。動画の対象グループ（LIVE_ARCHIVE_GROUPS）の公演はすべて当てはまる。
- * 動画の型（src/lib/video-site-reel.ts LiveHistoryItem）に合わせるための絞り込み
+ * 動画（video-maker）が扱える商品か。全グループ対応（2026-12-22）で、掲載リストの盤はすべて扱う
+ * （完全生産限定盤・初回生産限定盤 等・盤の明記なしも。動画の型 src/lib/video-site-reel.ts LiveHistoryItem の edition は LiveArchiveEdition・省略可）。
+ * 掲載リストに無い商品は buildLiveArchive の時点で入らないため、ここで除くものは無い
  */
-export function isVideoLiveItem(i: LiveArchiveItem): i is LiveArchiveItem & { edition: LiveEdition } {
-  return i.edition === '初回盤' || i.edition === '初回限定盤' || i.edition === '通常盤';
+export function isVideoLiveItem(i: LiveArchiveItem): boolean {
+  return i.format === 'DVD' || i.format === 'Blu-ray';
 }
 
 /** 楽天ブックスの商品番号（商品URL → アフィリエイトURLの遷移先 の順）。分からなければ null */

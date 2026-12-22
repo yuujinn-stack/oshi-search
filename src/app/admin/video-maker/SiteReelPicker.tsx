@@ -132,6 +132,8 @@ export default function SiteReelPicker({
   const [goodsReload, setGoodsReload] = useState(0);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
   const [saleLive, setSaleLive] = useState<SaleLive | null>(null);
+  // ライブDVD・Blu-ray紹介: 選んだグループにライブ映像が登録されていない（選べるが台本・動画は作らない）
+  const liveNoItems = isLiveHistory && sel.kind === 'group' && !!sel.name && saleLive?.groups.find((g) => g.name === sel.name)?.performances === 0;
 
   const loadReadings = useCallback(async () => {
     try {
@@ -155,7 +157,9 @@ export default function SiteReelPicker({
     if (isSaleSiteTemplateId(templateId)) void getJson<{ sale: SaleStatus | null }>('/api/admin/video-jobs/site-candidates?kind=saleStatus').then((d) => setSale(d.sale), fail);
     setCampaign(undefined);
     if (isSuperSaleTemplateId(templateId)) void getJson<{ campaign: RakutenCampaignState | null }>('/api/admin/video-jobs/site-candidates?kind=superSaleStatus').then((d) => setCampaign(d.campaign), fail);
-    if (usesLiveCornerTarget(templateId)) void getJson<SaleLive>('/api/admin/video-jobs/site-candidates?kind=saleLive').then(setSaleLive, fail);
+    // ライブDVD・Blu-ray紹介は推しサーチに登録されているすべてのグループ（掲載公演数つき・0 も含む）。セールの B は従来どおり
+    setSaleLive(null);
+    if (usesLiveCornerTarget(templateId)) void getJson<SaleLive>(`/api/admin/video-jobs/site-candidates?kind=${isLiveHistoryTemplateId(templateId) ? 'liveHistory' : 'saleLive'}`).then(setSaleLive, fail);
   }, [templateId]);
   useEffect(() => {
     setGroupMembers(null);
@@ -338,19 +342,19 @@ export default function SiteReelPicker({
             </div>
             {sel.kind === 'group' ? (
               <label className="text-xs text-gray-600 block">
-                グループ（過去のライブ映像のコーナーがあるグループ）
+                {isLiveHistory ? `グループ（推しサーチに登録されているすべてのグループ ${saleLive?.groups.length ?? '…'}件）` : 'グループ（過去のライブ映像のコーナーがあるグループ）'}
                 <select value={sel.name} onChange={(e) => setSelection({ kind: 'group', name: e.target.value })} className="ml-2 border border-gray-300 rounded px-2 py-1 text-sm">
                   <option value="">選択してください</option>
                   {(saleLive?.groups ?? []).map((g) => (
                     <option key={g.name} value={g.name}>
-                      {g.name}（{g.performances}公演）
+                      {g.name}（{g.performances > 0 ? `${g.performances}公演` : 'ライブ映像未登録'}）
                     </option>
                   ))}
                 </select>
               </label>
             ) : (
               <label className="text-xs text-gray-600 block">
-                人物（過去のライブ映像のコーナーがあるグループの現在のメンバー {saleLive?.persons.length ?? '…'}人）
+                {isLiveHistory ? '人物（ライブDVD・Blu-rayが登録されているグループの現在のメンバー' : '人物（過去のライブ映像のコーナーがあるグループの現在のメンバー'} {saleLive?.persons.length ?? '…'}人）
                 <PersonCombobox
                   persons={persons.filter((p) => (saleLive?.persons ?? []).some((x) => x.name === p.name))}
                   value={sel.name}
@@ -361,7 +365,12 @@ export default function SiteReelPicker({
             )}
           </div>
         )}
-        {isLiveHistory && sel.name && (
+        {liveNoItems && (
+          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+            このグループのライブDVD・Blu-rayは登録されていません。動画は作成できません（推しサーチの掲載リストに公演と商品が登録されると選べるようになります）。
+          </p>
+        )}
+        {isLiveHistory && sel.name && !liveNoItems && (
           // ライブDVD・Blu-ray紹介: 掲載中のライブ映像の販売形態の販売状況（未確認の公演も従来どおり紹介する。購入できると確認できた公演を優先）
           <GoodsStockPanel kind={sel.kind === 'group' ? 'group' : 'person'} name={sel.name} scope="live" minNeeded={1} unitLabel="公演" />
         )}
@@ -652,7 +661,7 @@ export default function SiteReelPicker({
       </div>
 
       <div className="flex items-center gap-3">
-        <button type="button" disabled={!sel.name || !readings || busy === 'generate' || (isSale && !sale)} onClick={() => void generate(value)} className="px-4 py-1.5 rounded bg-violet-600 text-white text-xs font-bold disabled:bg-gray-300">
+        <button type="button" disabled={!sel.name || !readings || busy === 'generate' || (isSale && !sale) || liveNoItems} onClick={() => void generate(value)} className="px-4 py-1.5 rounded bg-violet-600 text-white text-xs font-bold disabled:bg-gray-300">
           {busy === 'generate' ? '確認中…' : value.lines ? '台本を作り直す' : '台本を生成'}
         </button>
         {stale && <span className="text-xs text-amber-700">対象・締めの言葉が変わりました。台本を作り直してください。</span>}

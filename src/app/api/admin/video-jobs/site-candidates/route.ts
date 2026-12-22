@@ -12,6 +12,7 @@ import {
   loadSiteProviderPersons,
   loadSiteProviders,
   loadSaleLiveCandidates,
+  loadLiveHistoryCandidates,
   loadSaleVideoStatus,
   resolveSiteTarget,
 } from '@/server/video-jobs/site-target';
@@ -30,6 +31,7 @@ export const maxDuration = 120;
  *   kind=cardWorks&name=     推し布教カードで選べる作品
  *   kind=saleStatus          期間限定セールのリール: いま使うセール（開催前・開催中。無ければ sale=null）
  *   kind=saleLive            期間限定セールのリール A・B: 過去のライブ映像のコーナーがあるグループと、その現在のメンバー
+ *   kind=liveHistory         ライブDVD・Blu-ray紹介: 推しサーチに登録されているすべてのグループ（掲載公演数つき。0 も含む）と、掲載があるグループのメンバー
  *   kind=superSaleStatus  楽天スーパーSALE 推し活商品紹介: いま使うイベント（開催前・開催中）。無ければ null
  *   kind=goodsCandidates&target=person|group&name=[&mode=discovery|supersale]  推しグッズ5選: 商品の候補（関連の強い順・最大15件）と自動選定（最大5件）。
  *     mode=discovery は推しグッズ発見3選（B案の並び・自動選定3件）。DB の読み取りのみ（楽天APIは呼ばない）
@@ -67,6 +69,8 @@ export async function GET(req: NextRequest) {
       }
       case 'saleLive':
         return NextResponse.json(await loadSaleLiveCandidates());
+      case 'liveHistory':
+        return NextResponse.json(await loadLiveHistoryCandidates());
       case 'goodsCandidates': {
         const target = q.get('target') === 'group' ? 'group' : 'person';
         if (!name) return NextResponse.json({ error: '人物・グループを選んでください' }, { status: 400 });

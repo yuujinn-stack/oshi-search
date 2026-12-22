@@ -20,6 +20,8 @@ import {
   isLiveHistoryTemplateId,
   isSaleSiteTemplateId,
   liveFeatureOf,
+  liveFeatureShortOf,
+  buildLiveHistoryCaption,
   liveRecordedNarration,
   liveFormatsLabel,
   liveHistoryCta,
@@ -469,5 +471,72 @@ describe('実画面型 v2（2026-12-05 改善案）: 短い冒頭・公演の魅
     }
     // M!LK・Snow Man・SixTONES の掲載中の公演はすべて登録済み
     for (const p of LIVE_PERFORMANCES.filter((x) => ['M!LK', 'Snow Man', 'SixTONES'].includes(x.groupName))) expect(ids.has(p.id), p.id).toBe(true);
+  });
+});
+
+
+// ── 全グループ対応（2026-12-22）─────────────────────────────────────────
+import { hasLiveArchive, isVideoLiveItem, liveHistoryGroupsForPerson } from '@/lib/live-archive/core';
+import { LIVE_ARCHIVE_PERFORMANCES } from '@/lib/live-archive/catalog-groups';
+
+describe('ライブDVD・Blu-ray紹介の全グループ対応', () => {
+  const v2Target = (name: string, picks: LiveHistoryPick[]): SiteTarget => {
+    const t = target('group', name, name, picks);
+    return { ...t, liveHistory: { ...t.liveHistory!, layout: 'screen', screenStyle: 2 } };
+  };
+
+  it('対象グループは掲載リストから決まる（グループ名をコードに持たない）。人物は現在の所属のうち公演があるグループだけ', () => {
+    for (const g of ['乃木坂46', '櫻坂46', '日向坂46', '＝LOVE', 'FANTASTICS', 'M!LK', 'Snow Man', 'SixTONES']) expect(hasLiveArchive(g)).toBe(true);
+    expect(hasLiveArchive('存在しないグループ')).toBe(false);
+    expect(liveHistoryGroupsForPerson(['存在しないグループ', '日向坂46', '日向坂46', '乃木坂46'])).toEqual(['日向坂46', '乃木坂46']);
+  });
+
+  it('動画で扱う商品は掲載リストの盤すべて（完全生産限定盤 等・盤の明記なしも除かない）', () => {
+    const base = { productId: 'x', productNumber: '1', href: 'https://books.rakuten.co.jp/rb/1/', imageUrl: '', price: null, priceDateLabel: null };
+    expect(isVideoLiveItem({ ...base, format: 'Blu-ray', edition: '完全生産限定盤' })).toBe(true);
+    expect(isVideoLiveItem({ ...base, format: 'DVD' })).toBe(true);
+    const editions = new Set(LIVE_ARCHIVE_PERFORMANCES.flatMap((p) => p.variants.map((v) => v.edition ?? null)));
+    expect(editions.has('完全生産限定盤')).toBe(true);
+    expect(editions.has(null)).toBe(true);
+  });
+
+  it('盤の明記が無い商品は形式だけを表示し、「〇〇盤は」と読まない。完全生産限定盤 等の読みはひらがな', () => {
+    expect(liveItemLabel({ format: 'DVD' })).toBe('DVD');
+    expect(liveItemLabel({ format: 'Blu-ray', spec: 'DAY1' })).toBe('Blu-ray（DAY1）');
+    expect(liveItemLabel({ format: 'Blu-ray', edition: '完全生産限定盤', spec: 'DAY1 & DAY2' })).toBe('Blu-ray 完全生産限定盤（DAY1 & DAY2）');
+    const noEdition = liveFeatureOf({ items: [{ format: 'DVD', spec: '3枚組・Photobook付き' }], releaseDate: '2020-01-29' }, new Set());
+    expect(noEdition.kind).toBe('release');
+    const limited = liveFeatureOf({ items: [{ format: 'Blu-ray', edition: '完全生産限定盤', spec: '3枚組' }, { format: 'DVD' }], releaseDate: '2021-03-24' }, new Set());
+    expect(limited).toEqual({ kind: 'discs', text: '完全生産限定盤はディスク3枚組', kana: 'かんぜんせいさんげんていばんはでぃすくさんまいぐみ' });
+  });
+
+  it('上限（32秒）に近いときだけ、公演紹介の登録が無い公演の文を短くする（確認済みの事実だけ）', () => {
+    expect(liveFeatureShortOf({ kind: 'release', text: '', kana: '' }, { releaseDate: '2017-03-22' })).toEqual({ text: '2017年発売のライブ映像', kana: 'にせんじゅうななねんはつばいのらいぶえいぞう' });
+    expect(liveFeatureShortOf({ kind: 'recorded', text: '', kana: '' }, { releaseDate: '2020-01-15', recorded: '2019年7月21日 横浜アリーナ公演' })).toEqual({ text: '横浜アリーナ公演を収録', kana: 'よこはまありーなこうえんをしゅうろく' });
+    expect(liveFeatureShortOf({ kind: 'recorded', text: '', kana: '' }, { releaseDate: '2022-02-16', recorded: '2021年11月5日公演' })).toBeNull();
+    const four = ['2018-12-12', '2020-01-15', '2021-02-24', '2022-01-12'].map((d, i) => P(`kp-${i}`, `LIVE ${d}`, d, [{ format: 'Blu-ray', edition: '初回限定盤' }, { format: 'DVD', edition: '通常盤' }]));
+    const t = v2Target('King & Prince', four);
+    const plan = buildSitePlan({ templateId: 'site_live_history', target: t, cta: 'live', readings: { fixed: {}, registered: {} } });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const total = plan.segments.length;
+    expect(total).toBe(6);
+    // 4公演では「N本目、」を読まず、最後は「ラスト、」（公演紹介の札がある公演と同じ）
+    expect(plan.lines[4].text.startsWith('ラスト、')).toBe(true);
+    expect(plan.lines.slice(1, 4).every((l) => !/本目、/.test(l.text))).toBe(true);
+  });
+
+  it('投稿文のグループ名のタグは、タグに使えない記号が残る名前（＝LOVE・BE:FIRST）では付けない。従来のグループは同じ', () => {
+    const one = [P('x', 'LIVE', '2020-01-01', [DVD])];
+    expect(buildLiveHistoryCaption('t', target('group', '＝LOVE', '＝LOVE', one))).not.toMatch(/#＝|#=/);
+    expect(buildLiveHistoryCaption('t', target('group', 'BE:FIRST', 'BE:FIRST', one))).not.toMatch(/#BE:?FIRST/);
+    expect(buildLiveHistoryCaption('t', target('group', 'M!LK', 'M!LK', one))).toMatch(/ #MLK$/);
+    expect(buildLiveHistoryCaption('t', target('group', 'Snow Man', 'Snow Man', one))).toMatch(/ #SnowMan$/);
+    expect(buildLiveHistoryCaption('t', target('group', 'King & Prince', 'King & Prince', one))).toMatch(/ #KingPrince$/);
+  });
+
+  it('管理画面の説明文は3グループに限定しない', () => {
+    expect(SITE_TEMPLATE_SPECS.site_live_history.guide).not.toMatch(/M!LK・Snow Man・SixTONES/);
+    expect(SITE_TEMPLATE_SPECS.site_live_history.guide).toMatch(/すべてのグループ/);
   });
 });

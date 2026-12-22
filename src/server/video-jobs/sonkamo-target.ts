@@ -19,6 +19,29 @@ export function isVideoTargetName(name: string): boolean {
   return name.length > 0 && name === name.trim() && name.length <= 100 && !/[\u0000-\u001f\u007f/\\]/.test(name);
 }
 
+/**
+ * 正式名に "/" を含む対象（グループ「DISH//」）を受け付けるテンプレート（2026-12-22）。Worker（oshi-video-maker scripts/personSlugs.ts
+ * SLASH_NAME_TEMPLATE_IDS）と同じ一覧。これらのテンプレートでは名前は照合・表示にだけ使い、ファイル名・保存先・ジョブの識別子には
+ * 名前から計算した slug（personVideoSlug）・ジョブIDを使う。ほかのテンプレートは従来どおり isVideoTargetName
+ */
+export const SLASH_NAME_TEMPLATE_IDS: readonly string[] = ['site_live_history'];
+
+/**
+ * SLASH_NAME_TEMPLATE_IDS の対象名として受け付ける形式か（Worker の isValidSlashTargetName と同じ条件）。
+ * isVideoTargetName との違いは "/" を許すことだけ（制御文字・"\"・前後の空白・100文字超、"/" 始まり・"." ".." の区切りは拒否）
+ */
+export function isSlashVideoTargetName(name: string): boolean {
+  if (isVideoTargetName(name)) return true;
+  if (name.length === 0 || name !== name.trim() || name.length > 100 || /[\u0000-\u001f\u007f\\]/.test(name)) return false;
+  if (/^\/|^\.{1,2}(\/|$)|\/\.{1,2}(\/|$)/.test(name)) return false;
+  return /[^/]/.test(name);
+}
+
+/** テンプレートごとの対象名の判定 */
+export function isVideoTargetNameFor(templateId: string, name: string): boolean {
+  return SLASH_NAME_TEMPLATE_IDS.includes(templateId) ? isSlashVideoTargetName(name) : isVideoTargetName(name);
+}
+
 export interface SonkamoGroupOption {
   name: string;
   /** 公開サイトのグループページと同じ判定のメンバー（紹介するメンバーの選択肢） */

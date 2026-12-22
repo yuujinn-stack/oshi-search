@@ -76,7 +76,8 @@ const LIVE_CATEGORY: ProductCategory = 'Blu-ray・DVD';
 async function loadUniverse(t: StockTarget, nowMs: number): Promise<Universe | null> {
   if (t.scope === 'live') {
     const { loadLiveCorner } = await import('./site-target');
-    const corner = await loadLiveCorner(t.kind, t.name, nowMs);
+    // scope 'live' はライブDVD・Blu-ray紹介（全グループ対応。セールのリールは販売状況を使わない）
+    const corner = await loadLiveCorner(t.kind, t.name, nowMs, 'history');
     if (!corner) return null;
     const stock: StockIndex = new Map();
     const owners: OwnerIndex = new Map();

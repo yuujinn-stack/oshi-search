@@ -7929,3 +7929,63 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 前回からの未掲載：嵐 ALL or NOTHING・ARASHI AROUND ASIA・timelesz Johnny's Dome Theatre（保留）、SPYAIR JUST LIKE THIS 2015 / DYNAMITE・超特急 Synchronism・UVERworld 2011 Xmas（盤の区別不可）、＝LOVE デビュー3周年・超特急 Superstar（楽天で扱いなし）、再発売・再出品・特殊商品（方針で掲載しない）。
 
 **これでライブ映像発掘機能の大規模拡充作業（Task 242〜245）は終了。** 最終の掲載は25グループ・221公演・778商品。
+
+## Task 246：動画テンプレート「ライブDVD・Blu-ray紹介」（site_live_history）を全グループ対応に（2026-12-22・worktree `~/dev/oshi-search-live-video-all`・ブランチ feat/live-video-all-groups／Worker は `~/dev/oshi-video-maker-live-all`・ブランチ feat/live-history-all-groups・未commit・本番反映なし・Worker 未反映）
+
+**目的：** /admin/video-maker の「ライブDVD・Blu-ray紹介」で、M!LK・Snow Man・SixTONES 以外の登録グループも選べるようにし、掲載リストに登録済みのライブDVD・Blu-rayで台本・動画を作れるようにする。
+
+**3グループに限られていた原因：**
+1. 動画の対象判定が `catalog.ts` の `LIVE_ARCHIVE_GROUPS`（3グループ固定）だった（site-target.ts の `loadGroupLiveEntries`・`loadSaleLiveCandidates`、人物は `liveArchiveGroupsForPerson`）。サイトの掲載は Task 242 で全グループ化済みだが、動画側は意図的に据え置かれていた。
+2. 動画の型 `LiveHistoryItem.edition` が「初回盤・初回限定盤・通常盤」だけで、`isVideoLiveItem` がそれ以外の盤（完全生産限定盤・初回生産限定盤・初回仕様限定盤・初回受注限定盤・盤の明記なし）を落としていた。Worker の入力検証（siteInput.ts）も同じ3種類以外を拒否、販売形態は8件までだった。
+3. 管理画面の候補（kind=saleLive）・説明文・エラー文が3グループを前提にしていた。
+
+**変更したファイル（oshi-search）：**
+- `src/lib/live-archive/core.ts`：`liveHistoryGroupsForPerson`（現在の所属のうち掲載リストに公演があるグループ）。`isVideoLiveItem` は掲載リストの盤をすべて扱う。
+- `src/lib/live-archive/data.ts`：`loadLiveArchiveCounts`（グループごとの掲載公演数を DB 1回で）。`loadLiveArchiveGroupsWithItems` はこれを使う形に（戻り値・エラー時の動作は同じ）。
+- `src/server/video-jobs/site-target.ts`：`LiveVideoScope`（'sale'＝従来の3グループ／'history'＝掲載リストに公演がある全グループ）。`loadLiveCorner(…, scope)`。ライブDVD・Blu-ray紹介は 'history'。`loadLiveHistoryCandidates`（DB に登録された全グループ〔listGroupNames〕＋掲載公演数〔0 も含む〕＋掲載があるグループのメンバー）。商品が無いときは「このグループのライブDVD・Blu-rayは登録されていません」で止める（人物は「〇〇の所属グループの…」）。盤は掲載リストの値のまま渡す。`loadGroupShownMembers` の判定を `shownMembersOf` に切り出し（動作は同じ）。
+- `src/server/video-jobs/goods-stock-recheck.ts`：scope 'live'（ライブDVD・Blu-ray紹介の販売状況）は 'history' で読む。
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：`kind=liveHistory`。
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：ライブDVD・Blu-ray紹介は kind=liveHistory（セールの B は従来どおり saleLive）。グループは全件（「N公演」または「ライブ映像未登録」）。未登録のグループは赤字の案内を出し、販売状況パネルと「台本を生成」を無効に。説明文を全グループ向けに。
+- `src/lib/video-site-reel.ts`：`LiveHistoryItem.edition` を `LiveArchiveEdition`・省略可に。盤の読み（完全生産限定盤 等）を追加。盤の明記が無い商品は「〇〇盤は」と読まない・表示は形式だけ（`liveItemLabel`）。v2 で公演紹介（videoPitches）の登録が無い公演は、32秒の上限に近いときだけ「N本目、」を全公演そろえて外し（最後は「ラスト、」）、さらに近ければ文を短く（`liveFeatureShortOf`：「2017年発売のライブ映像」「横浜アリーナ公演を収録」。確認済みの同じ事実だけ）。投稿文のグループ名のタグは、記号を詰めてもタグに使えない文字が残る名前（＝LOVE・BE:FIRST）では付けない（M!LK→#MLK 等は従来どおり）。テンプレートの説明文を全グループ向けに。
+- テスト `video-site-live-history.test.ts` に6件。
+
+**変更したファイル（oshi-video-maker・worktree のみ）：**
+- `src/compositions/site/siteInput.ts`：盤 `LIVE_HISTORY_EDITIONS`（7種類）・省略可。販売形態の上限 8 → `LIVE_HISTORY_MAX_ITEMS`=16（乃木坂46 11th YEAR BIRTHDAY LIVE は10）。`liveItemLabel` は盤なしなら形式だけ。
+- `src/compositions/site/OshiSiteReel.tsx`：盤なしの行・盤の一覧・画像の盤の表示。
+- `scripts/site/captureSiteFlow.ts`：一覧ページでの公演の探し方を QA（checkLiveHistoryCapture）と同じ条件に（purchaseStatus つきの入力は並びの順に探す。販売終了と確認済みの古い公演を推しサーチが除くため先頭がずれる）。一覧の公演名の記録を先頭12件→全件（紹介公演が13番目以降のグループで QA が照合できなかった）。セールの B（flowSaleLive）は変更なし。
+- テスト `siteLiveHistory.test.ts` に1件。
+
+**設計上の判断・注意点：**
+- グループ名はコードに持たない。管理画面のグループ一覧は DB の所属から、紹介できるかは掲載リスト（catalog.ts・catalog-groups.ts）×商品データで決まる。今後、グループの登録・公演の登録をすれば自動で対象になる。
+- 作品選定は従来どおり `'video'`（siteOnly・SITE_EXTRA_VARIANTS を使わない）。M!LK・Snow Man・SixTONES の台本・商品は変更前と同一（スナップショットのテストと本番データで確認）。
+- 期間限定セールのリール（site_bf_live）・推しグッズ等の他テンプレートは従来の3グループのまま（scope 'sale'）。
+- 「DISH//」（正式名に / を含む）：下の「追記」で対応。
+- 公演紹介（videoPitches・highlights）は3グループの公演だけ。ほかのグループは掲載リストの確認済みの値（収録公演・盤の枚数・同梱物・発売年）の一文になる。
+- Worker の本体（~/dev/oshi-video-maker）に反映するまでは、新しい盤・9件以上の販売形態を含むジョブは Worker の入力検証で止まる（従来の3グループは影響なし）。サイトと Worker は同時に反映すること。
+
+**動作確認（本番DBは読み取りのみ・販売状況の楽天API再確認は検証では止めた）：**
+- tsc（サイト・Worker）0件。サイト全テスト 248ファイル 3,732件、Worker の site 系テスト 77件成功。
+- 管理画面の候補：登録29グループすべて表示（25グループに掲載公演、D-BOYS・KEY TO LIT・オードリー・バナナマンは0）。
+- 全グループで台本生成：24グループ成功（1〜4公演・発売日の古い順・15〜31秒で32秒以内）。商品0の4グループは「このグループのライブDVD・Blu-rayは登録されていません」。DISH// は上記の名前の制限。人物（各グループ1人・23人）もすべて成功。
+- ジョブ作成時と同じ `resolveSiteJobInput`（尺・商品の確定情報の照合）を M!LK・乃木坂46・欅坂46・King & Prince・小坂菜緒で通過し、Worker の入力検証も通過。
+- Worker worktree で実際に撮影・レンダリング：乃木坂46（10販売形態・完全生産限定盤・盤の明記なしを含む）29.6秒 QA PASS、M!LK 29.6秒 QA PASS（読みの警告は検証で読み辞書を空にしたため）。出力は `~/dev/oshi-video-maker-live-all/out/site/site_live_history/`（2026-12-22T05-25-42-802Z＝乃木坂46、2026-12-22T05-24-47-067Z＝M!LK）。
+
+### Task 246 追記：DISH// への対応・尺の比較・本番反映（2026-12-22）
+
+**DISH// が作れなかった原因：** 名前のチェック（サイト `isVideoTargetName`・Worker `isValidPersonName`）が "/" を拒否していた。調べた結果、サイト誘導リールでは名前はファイル名・保存先に使われていない（ジョブの識別子は名前の sha256 から作る slug `p-xxxxxxxxxxxx`、出力フォルダは templateId と日時、アップロード先はジョブID、CapCut の受信フォルダは slug、SNS 別のダウンロード名は記号を _ に変換済み）。拒否していたのは入口の名前チェックだけ。
+
+**対応（正式名「DISH//」は表示・台本・照合にそのまま使い、識別子・ファイル名は従来の安全な形式のまま）：**
+- サイト `src/server/video-jobs/sonkamo-target.ts`：`SLASH_NAME_TEMPLATE_IDS = ['site_live_history']`・`isSlashVideoTargetName`（"/" だけを追加で許す。制御文字・"\\"・前後の空白・100文字超・"/" 始まり・"." ".." の区切りは拒否）・`isVideoTargetNameFor(templateId, name)`。`site-target.ts resolveSiteTarget` はこれを使う（ほかのテンプレートは従来どおり拒否）。テスト `video-slash-target-name.test.ts`。
+- Worker `scripts/personSlugs.ts`：同じ条件の `isValidSlashTargetName`・`resolveSlashTargetJob`（slug は名前から計算した値と一致するときだけ）。`scripts/worker/videoWorker.ts` は site_live_history だけこれを使う。
+- 既存の安全性チェック（isVideoTargetName・isValidPersonName・resolveJobPerson）は変更していない。
+
+**尺の比較：** D案の上限は32秒（従来から）。既存3グループは変更前と同じ（M!LK 29.6・Snow Man 30.8・SixTONES 30.9秒）。新しく対応したグループは 14.9〜31.0秒（4公演 29.6〜31.0秒、1公演 約15秒）で、既存3グループより長いものは無い（SPYAIR 31.0秒は従来の「上限の1秒前」の調整の範囲）。Worker の QA は 12〜32秒が条件で、目安（17〜31秒）は注意のみ。尺は変更しない。
+
+**本番反映の順序（Worker の受け付ける入力は従来の上位互換のため Worker を先に）：**
+1. 待機中・生成中のジョブ0件・生成ロックなしを確認
+2. oshi-video-maker：バックアップ（タグ `backup/pre-task246-worker`＝1660f7d、`~/dev-backup/2026-12-22-task246/oshi-video-maker-pre-task246.bundle`）→ main を e56430a へ fast-forward → tsc 0件・テスト467件成功 → 待機中を確認して Worker を再起動（launchctl kickstart、14:46）
+3. oshi-search：このコミットを push → Vercel 本番
+
+**戻し方：** サイトは Vercel の Instant Rollback で `dpl_Ex7x7RmU61MWEXJpzFBqdSKDhFhg`（9c0ae26）へ（またはこのコミットを revert）。Worker は `git -C ~/dev/oshi-video-maker reset --hard backup/pre-task246-worker` → 待機中に `launchctl kickstart -k gui/$(id -u)/jp.oshi-search.video-worker`。サイトだけ戻しても Worker は従来の入力をそのまま扱える（上位互換）。DB・商品データの変更は無い。
+
+**確認（反映前）：** サイト tsc 0件・vitest 249ファイル 3,735件・`next build --webpack` 成功。Worker の作業ツリーで DISH//（4公演・30.8秒）を撮影・レンダリングし QA PASS（トップで「DISH//」を検索 → /groups/dish → /groups/dish/live）。

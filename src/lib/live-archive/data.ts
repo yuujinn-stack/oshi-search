@@ -47,28 +47,38 @@ export async function loadLiveArchive(groupName: string, memberNames: string[], 
 }
 
 /**
+ * グループごとの掲載公演数（表示できる商品が1件以上ある公演の数）。メンバーの決め方は一覧ページと同じ（現在・過去の所属を含む）。
+ * 掲載リストに公演が無いグループは 0。DB はまとめて1回だけ読む。use は掲載リストの使い道（動画の作品選定は 'video'）。
+ * 読めないときは例外（呼ぶ側で扱う）
+ */
+export async function loadLiveArchiveCounts(groupNames: string[], nowMs: number, use: LiveArchiveUse = 'site'): Promise<Map<string, number>> {
+  const out = new Map<string, number>([...new Set(groupNames)].map((g) => [g, 0]));
+  const targets = [...out.keys()].filter(hasLiveArchive);
+  if (targets.length === 0) return out;
+  const [persons, records] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords()]);
+  const groupRecords = groupMembershipRecords(records);
+  const membersOf = new Map(targets.map((g) => [g, personsInGroup(g, persons, groupRecords).map((p) => p.name)]));
+  const allNames = [...new Set([...membersOf.values()].flat())];
+  if (allNames.length === 0) return out;
+  const rows = await db.select({ personName: productsTable.personName, items: productsTable.items }).from(productsTable)
+    .where(and(inArray(productsTable.personName, allNames), eq(productsTable.category, LIVE_CATEGORY)));
+  const itemsOf = new Map(rows.map((r) => [r.personName, Array.isArray(r.items) ? (r.items as RakutenItem[]) : []]));
+  for (const [g, names] of membersOf) {
+    const items = names.flatMap((n) => itemsOf.get(n) ?? []);
+    out.set(g, buildLiveArchive(g, indexByBooksNumber(withFreshness(items, nowMs)), use).length);
+  }
+  return out;
+}
+
+/**
  * 一覧ページ（/groups/<slug>/live）へのリンクを出してよいグループ：掲載リストに公演があり、かつ表示できる商品が1件以上あるグループだけ。
  * サイトマップ・トップのセールコーナーで使う（商品の無いグループの空ページにリンクしない）。
  * メンバーの決め方は一覧ページと同じ（現在・過去の所属を含む）。読めないときは空（リンクを出さない側）。
  */
 export async function loadLiveArchiveGroupsWithItems(groupNames: string[], nowMs: number): Promise<Set<string>> {
-  const targets = [...new Set(groupNames)].filter(hasLiveArchive);
-  if (targets.length === 0) return new Set();
   try {
-    const [persons, records] = await Promise.all([getAllPersonsMerged(), getAllMembershipRecords()]);
-    const groupRecords = groupMembershipRecords(records);
-    const membersOf = new Map(targets.map((g) => [g, personsInGroup(g, persons, groupRecords).map((p) => p.name)]));
-    const allNames = [...new Set([...membersOf.values()].flat())];
-    if (allNames.length === 0) return new Set();
-    const rows = await db.select({ personName: productsTable.personName, items: productsTable.items }).from(productsTable)
-      .where(and(inArray(productsTable.personName, allNames), eq(productsTable.category, LIVE_CATEGORY)));
-    const itemsOf = new Map(rows.map((r) => [r.personName, Array.isArray(r.items) ? (r.items as RakutenItem[]) : []]));
-    const out = new Set<string>();
-    for (const [g, names] of membersOf) {
-      const items = names.flatMap((n) => itemsOf.get(n) ?? []);
-      if (buildLiveArchive(g, indexByBooksNumber(withFreshness(items, nowMs))).length > 0) out.add(g);
-    }
-    return out;
+    const counts = await loadLiveArchiveCounts(groupNames, nowMs);
+    return new Set([...counts].filter(([, n]) => n > 0).map(([g]) => g));
   } catch (err) {
     const e = err as { name?: string; code?: string } | null;
     console.error('[live-archive] group list unavailable:', e?.name ?? 'Error', e?.code ?? '');
