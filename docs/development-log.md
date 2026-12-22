@@ -8027,3 +8027,9 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - DB・API・スキーマ・既存の Instagram 投稿作成／予約／ストーリーズ・公開ページ・推しビデオメーカーは変更なし
 
 **確認：** tsc OK（`.next/` の既存エラーのみ）、テスト11件 PASS。ローカル dev（--webpack・本番DB読み取りのみ）で Playwright により：単体（候補選択・空欄エラー・重複スキップ・自由入力の記号保持・放送中・ハッシュタグ・全テンプレート）、編集・個別コピー（クリップボード一致）・再生成・テンプレート変更・削除・すべてコピー・すべて削除、同一番組一括（重複・空行除外・順番使用 A〜D・「」の二重なし）、異なる番組一括（URL 個別指定・テンプレートD・エラー行表示）、再読み込み後の設定保存、/admin/instagram（200・Xカード・既存カード）・/admin/instagram-post（200・コンソールエラーなし）を確認
+
+### Task 247 追記：本番反映（2026-12-22 16:57）
+- 分離：ローカル main（他作業の未commit変更あり・origin より遅れ）では commit せず、origin/main から worktree `~/dev/oshi-search-x-post`（feat/x-post）を作り、新規4ファイル＋Instagram管理のカード1件＋このログの節だけを移して commit 8806012。ローカル main の作業ツリーは変更していない
+- ビルド：worktree で `next build --webpack` 成功（`/admin/x-post` を含む）、tsc OK、テスト11件 PASS
+- 本番：origin/main 1a50cf4..8806012（fast-forward）→ Vercel `dpl_7HLRg8wcvL5Apu77DWxK3TdTsqH1`（Ready・oshi-search.jp）。ロールバック先は `oshi-search-tjju-d8kucrntt`（1a50cf4）、またはコードは `git revert 8806012`
+- 本番確認（管理画面にログインして Playwright）：/admin/instagram の既存カード（投稿作成・予約・ストーリーズ作成・セール告知）と「X投稿を作成」カード → /admin/x-post へ遷移、本番データの候補表示・生成・コピー、切り替えタブから /admin/instagram-post（表示のみ・生成や投稿の操作はしていない）、/admin/instagram-schedule・/admin/story-maker が 200、コンソールエラーなし
