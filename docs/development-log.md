@@ -7908,3 +7908,24 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 バックアップ：`~/oshi-search-backups/2026-12-22-task245-live-archive-split/`（products-verdicts-before.json.gz、register_plan.json、register-result.json）。
 
 **紐付けの見直し：** 発売前2年間の在籍で紐付けた85件。Welcome to Sexy Zone Tour（16件）・ARASHI BLAST in Hawaii（15件）は出演確認。VoyAGE（28件）・Beautiful World（10件）・Sexy Power Tour（16件）の54件は出演メンバーの明記が見つからず、削除・非表示はせず現状維持。今後は推測による紐付けをしない。
+
+### Task 245 追記：残り5公演の出演確認（最終）とライブ映像発掘の大規模拡充の終了（2026-12-22）
+**目的：** 公演日を外した5公演について、ユーザー提示の追加資料（公式商品情報・公式ライブ映像・公演当日の報道）で出演メンバーを最終確認する。
+
+**結果：5公演とも出演メンバーを人物単位で確認できず、保留（performedFrom は未設定のまま。コード変更なし）。**
+| 公演 | 確認できたこと | 確認できなかった理由 |
+|---|---|---|
+| なにわ男子 VoyAGE | 公式商品情報（Storm Labels LCXA-5302）で収録＝「東京ドーム 1/13（火）公演」。公式ライブ映像（YouTube 2Vty_NMVew8、なにわ男子公式チャンネル、同作品の映像） | 商品情報の「なにわ男子7人」は特典ドキュメンタリーの説明で、1/13 公演の出演者の記載ではない。映像の収録日の記載なし。映像の中身（誰が映っているか）はツール上確認できない |
+| ARASHI Beautiful World | 収録 2011-09-03（既確認） | 提示の日刊スポーツ記事（20110904-830082）は取得ツールが nikkansports.com を拒否し読めない。他の報道も見つからない |
+| Sexy Power Tour | 収録 2015-03-29（既確認） | 提示の日刊スポーツ記事（1454117）は同上で読めない。Billboard JAPAN の記事（d_news 19752）は2014年の別ツアー（Sexy Second） |
+| Snow Man 2D.2D. | 公式ライブ映像（YouTube LNSh0JHUfgg「D.D.」from 2D.2D.、Snow Man 公式チャンネル）。概要欄に LIVE本編＝10月25日公演 | 映像の収録日の記載なし。映像の中身はツール上確認できない |
+| MILESixTONES | 公式ライブ映像（YouTube ifgm1p40dB8「S.I.X」from LIVE DVD/BD「MILESixTONES」(2026.3.26 YOKOHAMA ARENA)、本編から先行公開） | 収録公演とは一致。映像の中身（誰が映っているか）はツール上確認できない |
+
+**通常の商品一覧：** 5公演の商品は各メンバーの「Blu-ray・DVD」の商品一覧に verdict related で出ている（VoyAGE 7人28件・Beautiful World 5人10件・Sexy Power Tour 4人16件＝出演未確認の54件、2D.2D. 9人36件＝既存の商品データ、MILESixTONES 6人24件＝Task 245 で登録。商品の特典映像に「メンバー6名それぞれ」の記載）。ユーザー指示により削除・判定変更はせず現状維持。
+
+**残った未確認事項（保留）：**
+- 上の5公演の公演当日の出演メンバー。出演を確認できたら、catalog-groups.ts の該当公演に performedFrom（コメントにある収録日）を入れるだけで人物ページに出る（確認できた人物以外が在籍で出る場合は absentMembers も設定）。
+- 出演未確認の54件（VoyAGE 28・Beautiful World 10・Sexy Power Tour 16）の紐付けの扱い（判定で外すと価格・在庫更新が止まるため現状維持）。
+- 前回からの未掲載：嵐 ALL or NOTHING・ARASHI AROUND ASIA・timelesz Johnny's Dome Theatre（保留）、SPYAIR JUST LIKE THIS 2015 / DYNAMITE・超特急 Synchronism・UVERworld 2011 Xmas（盤の区別不可）、＝LOVE デビュー3周年・超特急 Superstar（楽天で扱いなし）、再発売・再出品・特殊商品（方針で掲載しない）。
+
+**これでライブ映像発掘機能の大規模拡充作業（Task 242〜245）は終了。** 最終の掲載は25グループ・221公演・778商品。
