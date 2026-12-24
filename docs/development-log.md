@@ -8099,3 +8099,34 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 推しサーチ：main 521f38d → 0ba8253（機能）＋54a5ba5（開発ログ）。本番 dpl_H9SwEKvAUifDgm9M4ujj3jpsxVVB（oshi-search-tjju-5f387xfye）
 - 確認：トップ 200・管理画面はログインへ 307・管理API 401（認証あり）。Worker は再起動後エラー0件で待機。字幕照合は本番の Worker コードで過去54件が旧コードと完全一致、なにわ男子 61ee27c8 は基準0.5のまま不合格で詳細つき。台本（本番DB読み取りのみ）はなにわ男子・Snow Man・Number_i・伊藤かりん・白石麻衣で想定どおり、正源司陽子（発見3選）は作れない理由を表示、なにわ男子の選定数の理由も表示
 - ロールバック：推しサーチは Vercel で oshi-search-tjju-bskdd7emt（521f38d）へ。Worker は `git reset --hard backup/pre-task248-worker` 後に待機中 kickstart（新しい Worker は古い推しサーチでも動く＝errorDetail は無視される）
+
+## Task 249：推しサーチ MAGAZINE — Task 231・232（スマホ UI 改善）の本番反映（2026-12-17）
+
+- 目的：Task 231（表・目次・コンパクト広告カード・リンクボタン）と Task 232（バナー縮小表示の保留）を本番に反映し、確認結果を記録する
+- 反映の流れ
+  - ユーザーが iPhone の実機で Preview を確認（デザイン・目次の折りたたみ・コンパクト広告カード・リンクボタンは問題なし）
+  - release/magazine を d2969db まで fast-forward → PR #4（release/magazine → main・16ファイル：マガジン関連15＋本ログ）をユーザーが作成・マージ → マージコミット 0138c6a
+  - 本番デプロイ：oshi-search-tjju の dpl_4J7Vn1D3A9qqqrLQuXs6xjeXhbHS（Branch: main・Commit: 0138c6a・2026-12-17 10:38 JST 完了・ビルドエラーなし）。oshi-search.jp がこのデプロイを向いていることを確認
+  - ロールバック先：dpl_FVe5yKTq7XVL13pUN9xAd49bsGCv（Task 230 の公開時のデプロイ・Instant Rollback）
+- PR #4 のチェックで出た「Vercel – shi-search-v2：失敗」について
+  - oshi-search.jp につながっているのは oshi-search-tjju だけ（Vercel のドメイン情報で確認）。shi-search-v2 は独自ドメインなし
+  - shi-search-v2 には DATABASE_URL が無く、ビルドは毎回失敗している（一覧の20件すべて Error。2026-12-14 に本番と同じ 5b1accd をビルドしたときも neon() の接続文字列なしで失敗。今回は next.config.ts のマガジンのビルドガードで中止）。本番とは無関係で、設定変更は不要（ユーザー確認済み）。今後の PR でも失敗表示は出る
+  - PR のファイル数は 16 で正しい（事前に「17」と伝えたのは数え間違い。漏れ・混入なし）
+- 本番の確認（2026-12-17・読み取りのみ。HTML の取得と、広告・GA・API・外部ホストを遮断した Playwright での表示確認。クリックなし）
+  - 公開済みの記事2件（support-ad-solo・senil-ad-birthday-schedule）：200。WebKit と Chromium の 375/390/430px でページの横はみ出し0、表（いずれも2列）は画面内に収まり横スクロールの案内なし・nowrap なし、目次は H2 の9項目で番号1つ（list-style: none）・初期は折りたたみ（aria-expanded=false）・押すと開く・見出しへの移動はヘッダー下 96px。1280px は目次が初期表示で開く
+  - 反映前と後の画面上の文字の差分：senil-ad-birthday-schedule の目次に「9項目」が付き、2列の表から「表は横にスクロールできます」が消えた（予定どおり）。それ以外の差分なし
+  - 承認済みアフィリエイトコード：バナー rk=0100q6rn00ovvr・テキストリンク rk=0100q70q00ovvr が HTML にそのまま。記事冒頭と各広告ブロックの PR 表記あり。ダミー表示 0
+  - 計測：GA4 は src/components/site/AnalyticsGate.tsx（G-TCGDBSQBNN・本番ホストのみ）がブラウザ側で読み込む（今回の変更なし）
+  - SEO：タイトル・canonical（記事の URL）・OG タグ10個・JSON-LD（BlogPosting・BreadcrumbList など）あり、noindex なし。robots.txt は反映前と同一（Sitemap 2件）。/magazine/sitemap.xml は4件（/magazine・カテゴリー support-ads・記事2件）で反映前と同じ。/sitemap.xml は 16,185件
+  - 既存サイト：トップ・/support-ads・/magazine・人物ページ・検索結果はすべて 200 で、画面上の文字の差分なし（トップと /support-ads は HTML が約220〜260バイト増。ビルドの識別子などによる差で文字の違いはない）。position: fixed の要素は記事・トップとも 0（デザイン確認用のパレットのボタンは本番で非表示）
+  - テスト記事：test-mobile-ux-check・test-support-ad-design-checklist・test-oshi-ad-first-guide・test-preview-ad-design-data-1218-v2・test-birthday-ad-when-to-start はすべて 404。/magazine の一覧・サイトマップにも出ない
+  - 管理画面：/admin/magazine・/admin/magazine/1 は未ログインでログイン画面へ転送（307）、/api/admin/magazine/articles は 401。リンクボタン・コンパクトカードはこのデプロイのコードに含まれる
+- 残っている確認事項（ユーザー）
+  - 本番の管理画面のエディターで「＋ ブロックを追加」に「リンクボタン」と「推しアド｜コンパクトカード」が出ること（保存しなければ記事は変わらない）
+  - iPhone 実機での本番の表示、GA4 のリアルタイム計測（広告はクリックしない）
+  - 公開中の2記事はリンクボタン・コンパクトカードを未使用のため、本番の記事ページでの表示は、記事で使ったときに確認する
+  - 推しアドの ctaButtonAllowed（CTA のボタン化）と bannerThumbAllowed（バナーの縮小表示）は、ASP・広告主の規約で許可を確認できるまで false のまま
+  - Task 230 からの残り：スマホ実機での広告表示、OGP（LINE・X）、実際の affiliate_click（自己クリックはしない）、Preview 用の環境変数の整理、関数リージョンの比較
+- 本ログの追記は、開発ログだけの本番反映は行わない方針（ユーザー判断 2026-12-17）のため、次回の PR に含める
+- 番号について：当初 Task 233 として記録したが、main の別タスク（推し紹介ショートV1）と重なったため Task 248 に、さらに main の Task 248（推しグッズの紹介文・対応付けの診断）と重なったため Task 249 に振り直した（2026-12-24・2026-12-25）
+
