@@ -214,3 +214,57 @@ export async function getPublicOshikatsuAds(serviceKeys: readonly string[]): Pro
     return {};
   }
 }
+
+/** 種類（テキスト・バナー）ごとに選んだ公開用の広告タグ */
+export interface PublicOshikatsuAdsByKind {
+  serviceName: string;
+  category: string;
+  byKind: Partial<Record<CreativeKind, PublicAdCreative>>;
+}
+
+/**
+ * getPublicOshikatsuAds() と同じ条件（承認済み・広告有効・安全確認OK・サイト側で停止していない）で、
+ * 素材の種類（テキスト・バナー）ごとに1件ずつ選ぶ。推しサーチ MAGAZINE の広告ブロック用
+ * （表示形式に合う種類の素材を使うため）。既存の比較ページは getPublicOshikatsuAds() のまま（このページの表示は変えない）。
+ * 例外は投げない（テーブル未作成・DB障害時は空＝広告なし）。判定に必要な列だけを読む。
+ */
+export async function getPublicOshikatsuAdsByKind(
+  serviceKeys: readonly string[],
+  /** 使える素材の追加条件（例：マガジンは縮小せずに入る幅のバナーだけ）。条件に合う素材の中から表示順で選ぶ */
+  accept: (creative: { kind: CreativeKind; adHtml: string }) => boolean = () => true,
+): Promise<Record<string, PublicOshikatsuAdsByKind>> {
+  const keys = serviceKeys.filter((k) => adBlockedReason(k) === null);
+  if (keys.length === 0) return {};
+  try {
+    const services = await db
+      .select({
+        id: servicesTable.id,
+        serviceKey: servicesTable.serviceKey,
+        serviceName: servicesTable.serviceName,
+        category: servicesTable.category,
+        aspId: servicesTable.aspId,
+        partnershipStatus: servicesTable.partnershipStatus,
+        isAdEnabled: servicesTable.isAdEnabled,
+      })
+      .from(servicesTable)
+      .where(inArray(servicesTable.serviceKey, keys));
+    const candidates = services.filter((s) => s.partnershipStatus === 'approved' && s.isAdEnabled);
+    if (candidates.length === 0) return {};
+    const creatives = (await db.select().from(creativesTable)
+      .where(inArray(creativesTable.serviceId, candidates.map((s) => s.id)))).map(creativeRow);
+    const result: Record<string, PublicOshikatsuAdsByKind> = {};
+    for (const s of candidates) {
+      const own = creatives.filter((c) => c.serviceId === s.id);
+      const byKind: Partial<Record<CreativeKind, PublicAdCreative>> = {};
+      for (const kind of ['text', 'banner'] as const) {
+        const picked = pickPublicAdCreative(s, own.filter((c) => c.kind === kind && accept(c)));
+        if (picked) byKind[kind] = picked;
+      }
+      if (Object.keys(byKind).length > 0) result[s.serviceKey] = { serviceName: s.serviceName, category: s.category, byKind };
+    }
+    return result;
+  } catch (err) {
+    console.error('[oshikatsu-affiliate] getPublicOshikatsuAdsByKind failed:', String(err));
+    return {};
+  }
+}

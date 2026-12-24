@@ -3,6 +3,7 @@ import { getArticleAdmin, getPublishCheck, listAuthors, listCategoriesAdmin } fr
 import { validateArticleContent, emptyDoc } from '@/lib/magazine/content-schema';
 import ArticleEditor, { type EditorArticle } from '@/components/admin/magazine-editor/ArticleEditor';
 import type { ArticleStatus } from '@/lib/magazine/article-input';
+import { getAdminExternalAdCatalog } from '@/server/magazine/external-ads';
 
 // 推しサーチ MAGAZINE：記事の編集画面。認証は src/proxy.ts（/admin/*）。
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ export default async function MagazineEditPage({
   const raw = (await params).id;
   const id = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
   if (!id) notFound();
-  const [row, categories, authors] = await Promise.all([getArticleAdmin(id), listCategoriesAdmin(), listAuthors()]);
+  const [row, categories, authors, adCatalog] = await Promise.all([getArticleAdmin(id), listCategoriesAdmin(), listAuthors(), getAdminExternalAdCatalog()]);
   if (!row) notFound();
   const v = validateArticleContent(row.contentJson);
   const initial: EditorArticle = {
@@ -57,6 +58,8 @@ export default async function MagazineEditPage({
         categories={categories.map((c) => ({ id: c.id, name: c.isActive ? c.name : `${c.name}（非表示）` }))}
         authors={authors.map((a) => ({ id: a.id, name: a.name }))}
         openImport={(await searchParams).import === 'markdown'}
+        adCatalog={adCatalog.ads}
+        adCatalogLoaded={adCatalog.ok}
       />
     </>
   );

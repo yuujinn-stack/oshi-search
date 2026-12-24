@@ -15,7 +15,9 @@ import {
   magazineSlugRedirects,
 } from '@/db/schema';
 import { assertMagazineDbWritable } from './db-guard';
-import { CONTENT_SCHEMA_VERSION, emptyDoc } from './content-schema';
+import { CONTENT_SCHEMA_VERSION, emptyDoc, validateArticleContent } from './content-schema';
+import { externalAdKeys, externalAdWarnings } from './affiliates';
+import { catalogByKey, getAdminExternalAdCatalog } from '@/server/magazine/external-ads';
 import {
   checkPublishReadiness,
   newDraftSlug,
@@ -269,7 +271,7 @@ export async function updateArticle(
 }
 
 export async function getPublishCheck(row: MagazineArticleRow): Promise<PublishCheckResult> {
-  return checkPublishReadiness({
+  const check = checkPublishReadiness({
     title: row.title,
     slug: row.slug,
     categoryId: row.categoryId,
@@ -279,6 +281,17 @@ export async function getPublishCheck(row: MagazineArticleRow): Promise<PublishC
     eyecatchUrl: row.eyecatchUrl,
     eyecatchAlt: row.eyecatchAlt,
   });
+  // 推し活サービスのアフィリエイト管理（DB）の広告：本番で表示されないブロックを警告する（公開は止めない。承認・有効化されると自動で表示される）
+  const v = validateArticleContent(row.contentJson);
+  if (v.ok && externalAdKeys(v.doc.content).length > 0) {
+    const catalog = await getAdminExternalAdCatalog();
+    if (!catalog.ok) {
+      check.warnings.push('推し活サービスの広告の登録状況を確認できませんでした（DB を読み取れません）');
+    } else {
+      check.warnings.push(...externalAdWarnings(v.doc.content, catalogByKey(catalog.ads)));
+    }
+  }
+  return check;
 }
 
 /** 公開する（下書き・非公開 → 公開）。公開前チェックのエラーがあれば公開しない */

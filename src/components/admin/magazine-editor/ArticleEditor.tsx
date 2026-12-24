@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, type JSONContent } from '@tiptap/react';
 import MarkdownImportDialog, { type ImportMode } from './MarkdownImportDialog';
-import { AFFILIATE_FORMATS, MAGAZINE_AFFILIATES, PLACEMENT_LABEL, affiliatePlacements, getAffiliateService, type AffiliatePlacement } from '@/lib/magazine/affiliates';
+import { AFFILIATE_FORMATS, EXTERNAL_AD_STATUS_LABEL, MAGAZINE_AFFILIATES, PLACEMENT_LABEL, affiliatePlacements, externalAdProblem, getAffiliateService, isAffiliateFormat, isExternalAdKey, type AffiliatePlacement, type ExternalAdInfo } from '@/lib/magazine/affiliates';
+import { AdServiceOptions } from './nodes/MzAffiliate';
 import { magazineEditorExtensions } from './extensions';
 import Toolbar from './Toolbar';
 import { insertBlock } from './insert-block';
@@ -59,6 +60,10 @@ interface Option {
 }
 
 interface Props {
+  /** 推し活サービスのアフィリエイト管理（DB）の広告（状態つき・広告タグなし） */
+  adCatalog?: readonly ExternalAdInfo[];
+  /** 一覧の読み込みに成功したか */
+  adCatalogLoaded?: boolean;
   initial: EditorArticle;
   initialCheck: PublishCheckResult;
   categories: Option[];
@@ -131,7 +136,7 @@ interface Revision {
   savedAt: string;
 }
 
-export default function ArticleEditor({ initial, initialCheck, categories, authors, openImport = false }: Props) {
+export default function ArticleEditor({ initial, initialCheck, categories, authors, openImport = false, adCatalog = [], adCatalogLoaded = true }: Props) {
   const [article, setArticle] = useState(initial);
   const [fields, setFields] = useState<Fields>(() => pickFields(initial));
   const [check, setCheck] = useState(initialCheck);
@@ -165,7 +170,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
   }, []);
 
   const editor = useEditor({
-    extensions: magazineEditorExtensions(),
+    extensions: magazineEditorExtensions({ adCatalog, adCatalogLoaded }),
     content: initial.contentJson,
     immediatelyRender: false,
     editorProps: { attributes: { class: 'mz-article mz-editor-content', 'aria-label': '本文' } },
@@ -463,7 +468,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
   }
 
   function insertAd(where: 'top' | 'cursor' | 'bottom') {
-    if (!editor || !getAffiliateService(adService)) return;
+    if (!editor || (!getAffiliateService(adService) && !isExternalAdKey(adService))) return;
     const node = { type: 'mzAffiliate', attrs: { service: adService, format: adFormat, label: null } };
     if (where === 'cursor') insertBlock(editor, node);
     else editor.chain().focus().insertContentAt(where === 'top' ? 0 : editor.state.doc.content.size, node).run();
@@ -565,7 +570,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
             className="w-full text-2xl font-bold border-0 border-b-2 border-slate-300 focus:border-orange-500 outline-none px-1 py-2 mb-3 bg-transparent"
           />
           <div className="border border-slate-300 rounded bg-white">
-            {editor && <Toolbar editor={editor} onInsertImage={() => setPicker('body')} onImportMarkdown={() => setImportOpen(true)} />}
+            {editor && <Toolbar editor={editor} adCatalog={adCatalog} onInsertImage={() => setPicker('body')} onImportMarkdown={() => setImportOpen(true)} />}
             <div className="px-4 sm:px-8 py-6 mx-auto max-w-[760px]">
               <EditorContent editor={editor} />
             </div>
@@ -653,8 +658,11 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
                   <li key={b.pos} className="flex items-center gap-2 px-2 py-1">
                     <span className="shrink-0 px-1.5 rounded bg-orange-100 text-orange-800 font-bold">{b.placement ? PLACEMENT_LABEL[b.placement] : '—'}</span>
                     <span className="min-w-0 truncate">
-                      {getAffiliateService(b.service)?.name ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
-                      {b.label ? `｜「${b.label}」` : ''}
+                      {getAffiliateService(b.service)?.name ?? adCatalog.find((c) => c.key === b.service)?.name ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
+                      {b.label && getAffiliateService(b.service) ? `｜「${b.label}」` : ''}
+                      {isExternalAdKey(b.service) && isAffiliateFormat(b.format) && adCatalogLoaded && externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) && (
+                        <span className="ml-1 px-1 rounded bg-red-100 text-red-700 font-bold" title={externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) ?? ''}>本番では非表示</span>
+                      )}
                     </span>
                     <button type="button" onClick={() => selectAd(b.pos)} className="ml-auto shrink-0 underline text-blue-700">表示</button>
                   </li>
@@ -662,10 +670,8 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
               </ul>
             )}
             <div className="flex flex-wrap gap-2 items-center text-xs">
-              <select value={adService} onChange={(e) => setAdService(e.target.value)} aria-label="広告" className="border rounded px-1 py-1">
-                {MAGAZINE_AFFILIATES.map((svc) => (
-                  <option key={svc.key} value={svc.key}>{svc.name}</option>
-                ))}
+              <select value={adService} onChange={(e) => setAdService(e.target.value)} aria-label="広告" className="border rounded px-1 py-1 max-w-full">
+                <AdServiceOptions catalog={adCatalog} />
               </select>
               <select value={adFormat} onChange={(e) => setAdFormat(e.target.value)} aria-label="広告の表示形式" className="border rounded px-1 py-1">
                 {AFFILIATE_FORMATS.map((f) => (
@@ -678,7 +684,17 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
               <button type="button" onClick={() => insertAd('cursor')} className="px-2 py-1 border rounded bg-white">カーソル位置に追加</button>
               <button type="button" onClick={() => insertAd('bottom')} className="px-2 py-1 border rounded bg-white">記事末尾に追加</button>
             </div>
-            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます。</p>
+            {isExternalAdKey(adService) && (() => {
+              const info = adCatalog.find((c) => c.key === adService);
+              const problem = isAffiliateFormat(adFormat) ? externalAdProblem(info, adFormat) : null;
+              return problem ? (
+                <p className="text-[11px] text-red-700">
+                  {info?.name ?? adService}（{info ? EXTERNAL_AD_STATUS_LABEL[info.status] : '未登録'}）：{problem}。追加はできますが、公開ページには表示されません。
+                </p>
+              ) : null;
+            })()}
+            {!adCatalogLoaded && <p className="text-[11px] text-red-700">推し活サービスの広告の一覧を読み込めませんでした（推しアドだけ選べます）。</p>}
+            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます（推しアドのコンパクトカードのみ）。推し活サービスの広告の登録・承認は「アフィリエイト管理 → 推し活サービス」で行います。</p>
           </section>
 
           <section className="p-3 border border-slate-300 rounded bg-white space-y-3">

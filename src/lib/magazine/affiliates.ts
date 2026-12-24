@@ -225,3 +225,208 @@ export function affiliateDisplayMode(
   if (env === 'development') return 'mock';
   return null;
 }
+
+// ── 推し活サービスのアフィリエイト管理（DB）に登録された広告（買取王子・JUSTY・推しトク・駿河屋など）────────
+//
+// 方針（2026-12-24 ユーザー判断）
+// - 広告の登録情報は既存の「推し活サービスのアフィリエイト管理」（/admin/affiliates?tab=oshikatsu・
+//   oshikatsu_affiliate_services / oshikatsu_affiliate_creatives）をそのまま使う。マガジン側に別の登録は作らない
+// - 記事の JSON に保存するのはサービスキー（例 'justy'）と表示形式だけ。広告タグは保存しない
+// - 公開ページに出すのは「承認済み・広告有効・広告タグが安全確認（checkAdTag）に通る・サイト側で停止していない
+//   （OSHIKATSU_AD_BLOCKED：推しトク・駿河屋）」サービスだけ（判定は既存の src/lib/oshikatsu-affiliate/ のものを使う）。
+//   表示できないときはブロックごと出さない（公式サイトへの通常リンクにも置き換えない）
+// - 広告タグは改変せずにそのまま表示する。文言の変更・ボタン化・バナーの縮小表示はしない
+//   （DB のサービスには推しアドの ctaButtonAllowed / bannerThumbAllowed にあたる許可の仕組みがないため、常に「タグのまま」）
+// - 未承認・停止中のサービスもエディターで選べる（警告を表示。承認・有効化されると公開ページに自動で出る）
+// - 推しアド（MAGAZINE_AFFILIATES）はこれまでどおりコードで管理し、ここの仕組みとは混ぜない
+
+/** DB のサービスキーの形（src/lib/oshikatsu-affiliate/constants.ts の SERVICE_KEY_RE と同じ。データの大きいモジュールを読み込まないよう複製し、テストで一致を確認する） */
+export const EXTERNAL_AD_KEY_RE = /^[a-z][a-z0-9_]{1,49}$/;
+
+/** 推しアドなどコードで管理する広告ではなく、DB に登録された広告のキーか（形だけを確認。登録の有無は DB で確認する） */
+export function isExternalAdKey(key: unknown): key is string {
+  return typeof key === 'string' && getAffiliateService(key) === null && EXTERNAL_AD_KEY_RE.test(key);
+}
+
+export type ExternalAdKind = 'text' | 'banner';
+
+/**
+ * 表示形式ごとに使う広告素材の種類（左から優先）。該当する素材が無ければブロックを出さない。
+ * - テキストリンク：テキスト素材 / バナー：バナー素材 / サービス紹介カード：バナー → テキスト
+ * - コンパクトカード：テキスト素材だけ（バナーの縮小表示はしない）
+ */
+export const EXTERNAL_AD_KINDS_FOR_FORMAT: Record<AffiliateFormat, readonly ExternalAdKind[]> = {
+  button: ['text'],
+  banner: ['banner'],
+  card: ['banner', 'text'],
+  compact: ['text'],
+};
+
+/** 公開ページで表示できるか（管理画面の状態）。live のときだけ表示する */
+export type ExternalAdStatus = 'live' | 'disabled' | 'not_approved' | 'no_creative' | 'blocked' | 'missing';
+
+export const EXTERNAL_AD_STATUS_LABEL: Record<ExternalAdStatus, string> = {
+  live: '掲載中',
+  disabled: '広告無効',
+  not_approved: '未承認',
+  no_creative: '表示できる広告素材なし',
+  blocked: 'サイトの方針で停止中',
+  missing: '未登録',
+};
+
+/** DB に登録された広告の、記事での表示に使う情報（サーバー側で作って ArticleRenderer に渡す） */
+export interface ExternalAdInfo {
+  key: string;
+  /** サービス名（推し活サービスのページのデータ → 管理画面の登録名の順） */
+  name: string;
+  /** 短い説明（推し活サービスの比較ページの紹介文。無ければ空） */
+  description: string;
+  /** ジャンル名（例「グッズ買取」） */
+  categoryLabel: string;
+  /** サイト内の比較ページ（広告ではない） */
+  guidePath: string | null;
+  guideLabel: string | null;
+  status: ExternalAdStatus;
+  /** 停止中の理由など（管理画面の表示用） */
+  statusNote: string | null;
+  /** 公開ページで表示できる素材の種類 */
+  kinds: Readonly<Record<ExternalAdKind, boolean>>;
+  /** 本番の表示に使う広告タグ（ASP が発行したものそのまま）。管理画面・Preview・開発環境では渡さない */
+  tags?: Partial<Record<ExternalAdKind, string>>;
+}
+
+/**
+ * マガジンで使えるバナーの最大の幅（px）。広告の枠の内側の幅は、幅375px のスマホでバナー形式 305px・サービス紹介カード 303px
+ * （DB のバナーのときは左右の余白なし）のため、これより広いバナーは縮小しないと入らない。
+ * バナーの縮小表示は規約の許可を確認していないため、タグの画像の幅（width 属性）がこれ以下のバナー（300×250 など）だけを使う（タグは変えない）。
+ * 幅375px 未満の画面では、はみ出し防止のため画面の幅に合わせて縮む（推しアドのバナーと同じ）。
+ */
+export const EXTERNAL_BANNER_MAX_WIDTH = 300;
+
+/** 広告タグの中の広告画像（計測用の 1×1 画像を除く）の幅。読み取れなければ null（タグは変更しない） */
+export function bannerWidthFromTag(html: string): number | null {
+  let max: number | null = null;
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const w = /\swidth\s*=\s*["']?(\d{1,4})["']?/i.exec(m[0]);
+    const h = /\sheight\s*=\s*["']?(\d{1,4})["']?/i.exec(m[0]);
+    if (!w) continue;
+    const width = Number(w[1]);
+    if (width === 1 && h && Number(h[1]) === 1) continue;
+    max = Math.max(max ?? 0, width);
+  }
+  return max;
+}
+
+/** マガジンで縮小せずに表示できるバナーか（幅が読み取れて、EXTERNAL_BANNER_MAX_WIDTH 以下） */
+export function bannerFitsMagazine(html: string): boolean {
+  const w = bannerWidthFromTag(html);
+  return w !== null && w <= EXTERNAL_BANNER_MAX_WIDTH;
+}
+
+/** この表示形式で使う素材の種類（表示できるものが無ければ null） */
+export function externalAdKindFor(info: Pick<ExternalAdInfo, 'kinds'>, format: AffiliateFormat): ExternalAdKind | null {
+  return EXTERNAL_AD_KINDS_FOR_FORMAT[format].find((k) => info.kinds[k]) ?? null;
+}
+
+const KIND_LABEL: Record<ExternalAdKind, string> = { text: 'テキスト', banner: 'バナー' };
+
+/** 公開ページに表示されない理由（表示される場合は null）。エディター・公開前チェック・プレビューの警告に使う */
+export function externalAdProblem(info: ExternalAdInfo | undefined, format: AffiliateFormat): string | null {
+  if (!info || info.status === 'missing') return '推し活サービスのアフィリエイト管理に登録されていない広告です';
+  if (info.status === 'blocked') return `サイトの方針で広告を止めています${info.statusNote ? `（${info.statusNote}）` : ''}`;
+  if (info.status === 'disabled') return '管理画面で広告が無効になっています';
+  if (info.status === 'not_approved') return `ASP の提携が承認されていません${info.statusNote ? `（${info.statusNote}）` : ''}`;
+  if (info.status === 'no_creative' || !externalAdKindFor(info, format)) {
+    const need = EXTERNAL_AD_KINDS_FOR_FORMAT[format].map((k) => (k === 'banner' ? `バナー（幅${EXTERNAL_BANNER_MAX_WIDTH}px以下）` : KIND_LABEL[k])).join('または');
+    return `この表示形式に使える広告素材（${need}）が登録されていません`;
+  }
+  return null;
+}
+
+type ResolvedAdBlock =
+  | { kind: 'builtin'; service: MagazineAffiliateService; format: AffiliateFormat; mode: 'live' | 'mock' }
+  | {
+      kind: 'external';
+      info: ExternalAdInfo;
+      format: AffiliateFormat;
+      mode: 'live' | 'mock';
+      /** live のときの広告タグ（改変しない） */
+      html: string | null;
+      /** 管理画面のプレビューで表示する「本番では表示されません」の理由 */
+      problem: string | null;
+    };
+
+/**
+ * 広告ブロック1つを、この環境でどう表示するか決める（表示しないなら null）。公開ページ・管理画面のプレビュー・PR 表記の判定で共通に使う。
+ * DB の広告：
+ * - 管理画面のプレビュー … 常にダミー表示（表示されない理由があれば添える）
+ * - 開発環境・Vercel の Preview … 本番で表示される条件を満たすときだけダミー表示
+ * - 本番 … 承認済み・有効・安全確認済みの素材があるときだけ、その広告タグをそのまま表示
+ */
+export function resolveAdBlock(
+  attrs: Record<string, unknown> | undefined,
+  opts: { preview?: boolean; externalAds?: Readonly<Record<string, ExternalAdInfo>>; nodeEnv?: string; vercelEnv?: string } = {},
+): ResolvedAdBlock | null {
+  const format = attrs?.format;
+  if (!isAffiliateFormat(format)) return null;
+  const builtin = getAffiliateService(attrs?.service);
+  if (builtin) {
+    const mode = affiliateDisplayMode(builtin, opts);
+    return mode ? { kind: 'builtin', service: builtin, format, mode } : null;
+  }
+  const key = attrs?.service;
+  if (!isExternalAdKey(key)) return null;
+  const info = opts.externalAds?.[key];
+  const problem = externalAdProblem(info, format);
+  const mode = affiliateDisplayMode({ isEnabled: () => true }, opts);
+  if (!mode) return null;
+  if (mode === 'mock') {
+    if (opts.preview) {
+      return { kind: 'external', info: info ?? missingExternalAd(key), format, mode, html: null, problem };
+    }
+    return info && !problem ? { kind: 'external', info, format, mode, html: null, problem: null } : null;
+  }
+  if (!info || problem) return null;
+  const k = externalAdKindFor(info, format);
+  const html = k ? info.tags?.[k] ?? null : null;
+  return html ? { kind: 'external', info, format, mode, html, problem: null } : null;
+}
+
+/** 登録が見つからない広告（管理画面のプレビュー用） */
+export function missingExternalAd(key: string): ExternalAdInfo {
+  return {
+    key,
+    name: key,
+    description: '',
+    categoryLabel: '',
+    guidePath: null,
+    guideLabel: null,
+    status: 'missing',
+    statusNote: null,
+    kinds: { text: false, banner: false },
+  };
+}
+
+/** 本文の DB の広告のサービスキー（重複なし） */
+export function externalAdKeys(content: readonly TopNode[]): string[] {
+  const keys = new Set<string>();
+  for (const n of content) {
+    if (n.type === 'mzAffiliate' && isExternalAdKey(n.attrs?.service)) keys.add(n.attrs.service as string);
+  }
+  return [...keys];
+}
+
+/** 公開前チェックの警告：本番で表示されない DB の広告ブロック（同じ広告・形式は1回だけ） */
+export function externalAdWarnings(content: readonly TopNode[], catalog: Readonly<Record<string, ExternalAdInfo>>): string[] {
+  const out = new Set<string>();
+  for (const n of content) {
+    if (n.type !== 'mzAffiliate' || !isExternalAdKey(n.attrs?.service) || !isAffiliateFormat(n.attrs?.format)) continue;
+    const key = n.attrs.service as string;
+    const format = n.attrs.format as AffiliateFormat;
+    const problem = externalAdProblem(catalog[key], format);
+    if (!problem) continue;
+    const formatLabel = AFFILIATE_FORMATS.find((f) => f.key === format)?.label ?? format;
+    out.add(`広告ブロック「${catalog[key]?.name ?? key}｜${formatLabel}」は公開ページに表示されません：${problem}`);
+  }
+  return [...out];
+}
