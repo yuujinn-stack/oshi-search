@@ -10,9 +10,10 @@ import { getAllVerdictsOrThrow } from '@/lib/judgment-store';
 import { knownUnavailableIds, pendingPriceReviewIds } from '@/lib/oshi-shopping/data';
 import type { PersonDisplayContext } from '@/lib/product-display-score';
 import type { ProductCategory } from '@/types/person';
-import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
+import { GOODS_PICK_CANDIDATES_MAX, GOODS_PICK_MAX, GOODS_PICK_MAX_MEMBER_ITEMS, GOODS_PICK_MAX_PER_CATEGORY, GOODS_PICK_MIN, autoPickGoods, goodsCandidateList, goodsCandidatesOf, manualPickGoods, rankGoodsCandidates, type GoodsPickCandidate } from '@/lib/goods-pick/core';
 import { autoPickDiscovery, rankDiscoveryCandidates } from '@/lib/goods-pick/discovery';
 import { GOODS_DISCOVERY_COUNT } from '@/lib/goods-pick/labels';
+import { goodsPickShortfall, type GoodsShortfall, type GoodsShortfallRules } from '@/lib/goods-pick/shortfall';
 import {
   GOODS_PICK_LAYOUT,
   LIVE_HISTORY_PR_LABEL,
@@ -71,7 +72,19 @@ export type GoodsMode = 'pick' | 'discovery' | 'supersale';
 export async function loadGoodsCandidatesConfirmed(kind: 'person' | 'group', name: string, mode: GoodsMode = 'pick') {
   const loaded = await loadGoodsCandidates(kind, name, mode);
   if (!loaded) return null;
-  return { candidates: loaded.candidates, auto: loaded.auto, excludedSummary: purchaseExcludedSummary(loaded.excluded) };
+  return { candidates: loaded.candidates, auto: loaded.auto, excludedSummary: purchaseExcludedSummary(loaded.excluded), shortfall: goodsShortfallOf(loaded, mode) };
+}
+
+/**
+ * 自動選定がテンプレートの上限に満たないときの理由（管理画面の表示用。選定・販売状況の判定は変えず、結果を既存の条件の言葉で説明するだけ）。
+ * 条件は autoPickGoods（推しグッズ5選・楽天スーパーSALE: 同じ種類2件・メンバー個人の商品は合計2件で1人1件）、
+ * autoPickDiscovery（発見3選: 同じ種類2件・メンバー個人の商品1件）と同じ
+ */
+export function goodsShortfallOf(loaded: Pick<GoodsCandidatesLoaded, 'rankedAll' | 'status' | 'auto'>, mode: GoodsMode): GoodsShortfall | null {
+  const max = mode === 'discovery' ? GOODS_DISCOVERY_COUNT : mode === 'supersale' ? SUPERSALE_PICK_MAX : GOODS_PICK_MAX;
+  const rules: GoodsShortfallRules =
+    mode === 'discovery' ? { perCategory: 2, memberItems: 1, onePerMember: false } : { perCategory: GOODS_PICK_MAX_PER_CATEGORY, memberItems: GOODS_PICK_MAX_MEMBER_ITEMS, onePerMember: true };
+  return goodsPickShortfall(loaded.rankedAll, (c) => loaded.status.get(keyOfCandidate(c))?.status ?? 'unconfirmed', loaded.auto, max, rules);
 }
 
 type GoodsCandidatesLoaded = {

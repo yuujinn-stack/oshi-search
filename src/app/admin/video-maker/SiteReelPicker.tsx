@@ -7,6 +7,7 @@ import CopyButton from './CopyButton';
 import { SiteCapturePanel } from './SiteCapturePreview';
 import GoodsStockPanel from './GoodsStockPanel';
 import { GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN } from '@/lib/goods-pick/labels';
+import type { GoodsShortfall } from '@/lib/goods-pick/shortfall';
 import type { SonkamoGroupOption } from './SonkamoTargetPicker';
 import { nonReadableParts } from '@/lib/video-sonkamo-script';
 import {
@@ -128,6 +129,8 @@ export default function SiteReelPicker({
   const [campaign, setCampaign] = useState<RakutenCampaignState | null | undefined>(undefined);
   const fixedCta = isSale || isLiveHistory || isGoods;
   const [goodsCands, setGoodsCands] = useState<GoodsCand[] | null>(null);
+  // 自動選定がテンプレートの上限に満たないときの理由（goods-pick/shortfall.ts。上限まで選べていれば null）
+  const [goodsShortfall, setGoodsShortfall] = useState<GoodsShortfall | null>(null);
   // 商品の販売状況を再確認したら、商品の候補を読み直す（ページの再読み込みなし）
   const [goodsReload, setGoodsReload] = useState(0);
   const [sale, setSale] = useState<SaleStatus | null | undefined>(undefined);
@@ -175,11 +178,13 @@ export default function SiteReelPicker({
   // 推しグッズ5選: 対象を選んだら候補を読み込み、手動の選択が無ければ自動選定を選択にする
   useEffect(() => {
     setGoodsCands(null);
+    setGoodsShortfall(null);
     if (!isGoodsTemplateId(templateId) || !sel.name) return;
     const q = `target=${sel.kind}&name=${encodeURIComponent(sel.name)}${isGoodsDiscoveryTemplateId(templateId) ? '&mode=discovery' : isSuperSaleTemplateId(templateId) ? '&mode=supersale' : ''}`;
-    void getJson<{ candidates: GoodsCand[]; autoIds: string[] }>(`/api/admin/video-jobs/site-candidates?kind=goodsCandidates&${q}`).then(
+    void getJson<{ candidates: GoodsCand[]; autoIds: string[]; shortfall?: GoodsShortfall | null }>(`/api/admin/video-jobs/site-candidates?kind=goodsCandidates&${q}`).then(
       (d) => {
         setGoodsCands(d.candidates);
+        setGoodsShortfall(d.shortfall ?? null);
         if (!(sel.productIds ?? []).length) onChange({ ...value, selection: { ...sel, productIds: d.autoIds } });
       },
       (err) => setNote({ kind: 'error', text: `商品の候補を読み込めませんでした: ${String(err instanceof Error ? err.message : err)}` }),
@@ -417,6 +422,7 @@ export default function SiteReelPicker({
                 range={goodsRange}
                 byCategory={isSuperSale}
                 candidates={goodsCands}
+                shortfall={goodsShortfall}
                 selected={sel.productIds ?? []}
                 onChange={(ids) => setSelection({ productIds: ids })}
               />
@@ -777,12 +783,34 @@ export default function SiteReelPicker({
 type GoodsCand = { id: string; title: string; category: string; url: string; releaseDate: string | null; edition: string | null; relation: string | null; feature?: string | null; trust?: string; official?: string; variants?: number };
 
 /** 推しグッズ5選の商品の選択（候補から3〜5件。チェックで選び、上下で並び替え。選んだ順に動画で紹介する） */
-function GoodsPickList({ range, candidates, selected, onChange, byCategory = false }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; selected: string[]; onChange: (ids: string[]) => void; byCategory?: boolean }) {
+/** 自動選定が上限に満たないときの理由（選定の条件・販売状況の判定は変えず、結果を説明するだけ） */
+function GoodsShortfallNote({ shortfall }: { shortfall: GoodsShortfall | null | undefined }) {
+  if (!shortfall) return null;
+  return (
+    <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+      <p className="font-bold">
+        自動選定で選べた商品は{shortfall.picked}件です（このテンプレートの上限は{shortfall.max}件）。理由：
+      </p>
+      <ul className="list-disc ml-5 mt-1 space-y-0.5">
+        {shortfall.reasons.map((r) => (
+          <li key={r}>{r}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function GoodsPickList({ range, candidates, shortfall, selected, onChange, byCategory = false }: { range: { min: number; max: number }; candidates: GoodsCand[] | null; shortfall?: GoodsShortfall | null; selected: string[]; onChange: (ids: string[]) => void; byCategory?: boolean }) {
   const GOODS_PICK_MIN = range.min;
   const GOODS_PICK_MAX = range.max;
   if (!candidates) return <p className="text-xs text-gray-500">商品の候補を読み込んでいます…</p>;
   if (candidates.length < GOODS_PICK_MIN) {
-    return <p className="text-xs text-red-700">推しサーチに掲載中の関連商品が{candidates.length}件のため作れません（{GOODS_PICK_MIN}件以上必要。関係の無い商品では埋めません）。</p>;
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-red-700">推しサーチに掲載中の関連商品が{candidates.length}件のため作れません（{GOODS_PICK_MIN}件以上必要。関係の無い商品では埋めません）。</p>
+        <GoodsShortfallNote shortfall={shortfall} />
+      </div>
+    );
   }
   const byId = new Map(candidates.map((c) => [c.id, c]));
   const move = (i: number, d: -1 | 1) => {
@@ -802,6 +830,7 @@ function GoodsPickList({ range, candidates, selected, onChange, byCategory = fal
       .join('・');
   return (
     <div className="space-y-2 text-xs">
+      <GoodsShortfallNote shortfall={shortfall} />
       <div className="rounded border border-gray-200 bg-gray-50 p-2">
         <p className="font-bold text-slate-700">
           紹介する商品（{selected.length}件・{GOODS_PICK_MIN === GOODS_PICK_MAX ? `${GOODS_PICK_MIN}件` : `${GOODS_PICK_MIN}〜${GOODS_PICK_MAX}件`}。この順に紹介）

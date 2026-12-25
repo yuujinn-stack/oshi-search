@@ -767,13 +767,15 @@ export async function completeVideoJob(
 export async function failVideoJob(
   id: string,
   workerId: string,
-  error: { step: string; message: string; personSlug?: string | null; workerExportDir?: string | null },
+  error: { step: string; message: string; personSlug?: string | null; workerExportDir?: string | null; result?: Record<string, unknown> | null },
 ): Promise<VideoJob> {
   return updateOwned(id, workerId, {
     status: 'failed',
     completedAt: new Date(),
     errorStep: error.step,
     errorMessage: error.message,
+    // 失敗の原因の確認用の情報（CapCut 音声の対応付けの失敗だけ。src/lib/video-capcut-align-diagnostics.ts）
+    ...(error.result ? { result: error.result } : {}),
     ...(error.personSlug ? { personSlug: error.personSlug } : {}),
     ...(error.workerExportDir ? { workerExportDir: error.workerExportDir } : {}),
   });

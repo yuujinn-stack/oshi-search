@@ -44,6 +44,8 @@ import { detectWorkerStall } from '@/lib/video-worker-stall';
 import SnsOutputPicker, { resolveSnsSubmission } from './SnsOutputPicker';
 import SnsOutputsSection from './SnsOutputsSection';
 import { parseCapcutPaceWarning, type CapcutPaceWarning } from '@/lib/video-capcut-warning';
+import { alignDiagnosticsOfResult } from '@/lib/video-capcut-align-diagnostics';
+import AlignDiagnosticsPanel from './AlignDiagnosticsPanel';
 import { hasLinkWording, TIKTOK_CAPTION_CTA } from '@/lib/video-tiktok-caption';
 import {
   DEFAULT_SNS_CTA,
@@ -2043,6 +2045,7 @@ export default function VideoMakerClient({
                         {job.errorStep ?? '(不明)'}
                       </div>
                       <div className="text-red-700 whitespace-pre-wrap break-words">{job.errorMessage}</div>
+                      {alignDiagnosticsOfResult(job.result) && <AlignDiagnosticsPanel diagnostics={alignDiagnosticsOfResult(job.result)!} />}
                       <button type="button" onClick={() => void jobAction(job.id, 'retry')} className="px-3 py-1 rounded bg-violet-600 text-white text-xs font-bold">
                         再生成
                       </button>

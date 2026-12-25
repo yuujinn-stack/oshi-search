@@ -15,6 +15,7 @@ import { ninKana } from './video-registered-groups';
 import { saleVideoConfigOf, type SaleVideoState } from './sale-video/core';
 import { GOODS_CATEGORY_KANA, GOODS_DISCOVERY_COUNT, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './goods-pick/labels';
 import { goodsNarrationOptions, goodsReadableName, type GoodsNarrationExtras, type GoodsNarrationOption } from './goods-pick/narration';
+import { chooseDistinctNarrations, duplicateNarrationPairs, isSimilarNarration } from './goods-pick/narration-similarity';
 import type { GoodsWorkFact } from './goods-pick/work-facts';
 import { type RakutenCampaignState } from './sale-video/rakuten-campaign';
 
@@ -1216,16 +1217,18 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         `${name}推し必見！\nチェックしたい推しグッズ${n}選\nあなたはいくつ持ってる？`,
       );
       // 商品ごとの紹介文（登録した特徴 → 名前＋商品名に明記された語 → 種類。goods-pick/narration.ts）。
-      // 同じ文が続かないように選び、尺が24秒を超えるときは読みの長い商品から短い候補に替える（下の goodsChoices）
-      const usedTexts = new Set<string>();
+      // 全商品の組み合わせで選ぶ（goods-pick/narration-similarity.ts の chooseDistinctNarrations）: 同じ文・片方に含まれる文を続けない
+      // （CapCut の字幕漏れの原因）ことを先に、次に種類の名前だけの文を減らし、曲名・作品名・発売年・登録した特徴をできるだけ残す。
+      // 尺が24秒を超えるときは読みの長い商品から短い候補に替える（下の goodsChoices）
+      const optionLists = picks.map((p) => goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p)));
+      const chosen = chooseDistinctNarrations(optionLists);
       picks.forEach((p, i) => {
         const no = i + 1;
         const last = n > 1 && no === n;
         // 順番は画面の「01/05」で見せ、読み上げは商品の紹介に使う（5件を24秒に収めるため。最後だけ「最後は、」）
         const head = last ? { text: '最後は、', kana: 'さいごは、' } : { text: '', kana: '' };
-        const options = goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p));
-        const idx = Math.max(0, options.findIndex((o) => !usedTexts.has(o.text)));
-        usedTexts.add(options[idx].text);
+        const options = optionLists[i];
+        const idx = chosen[i];
         goodsChoices.push({ di: drafts.length, head, options, idx });
         drafts.push({ key: steps[i], label: p.title, text: `${head.text}${options[idx].text}`, kana: `${head.kana}${options[idx].kana}`, sub: p.category });
       });
@@ -1252,18 +1255,31 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
       ];
       // 商品ごとの紹介文（登録した特徴 → 名前＋商品名に明記された語 → 種類。goods-pick/narration.ts）。
       // 読み上げの長さの目安（GOODS_DISCOVERY_SPEECH）に入る、情報の多い文を選ぶ（短すぎると商品の画面の後半が無音、長すぎると次の画面にかかる）。
-      // 「激レア」「入手困難」など確認できないことは言わない。同じ文は続けない
-      const usedTexts = new Set<string>();
+      // 「激レア」「入手困難」など確認できないことは言わない。3件の組み合わせで選ぶ（chooseDistinctNarrations）:
+      // 同じ文は使わない・片方に含まれる文を続けない → 目安の短い方に届く → 種類の名前だけの文を減らす → 情報を残す
+      const sec = (kana: string) => estimateSiteSeconds(kana);
+      const allLists = picks.map((p) => goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p)));
+      // 登録した特徴（公式ページで確認した文）は、目安より1秒長くても使う（画面は読み上げに合わせて少し延びる。上限24秒は変えない）。
+      // 目安に入る文が無いときは、従来どおり目安を超える長さが一番少ない（短い）文
+      const over = (i: number, o: GoodsNarrationOption) => Math.max(0, sec(`${heads[i].kana}${o.kana}`) - (GOODS_DISCOVERY_SPEECH.max + (o.level === 3 ? 1.0 : 0)));
+      const chosen = chooseDistinctNarrations(allLists, (i, o) => [over(i, o), sec(`${heads[i].kana}${o.kana}`) >= GOODS_DISCOVERY_SPEECH.min ? 0 : 1]);
+      const bodies = chosen.map((j, i) => allLists[i][j]);
+      // 同じ紹介文になる商品があれば作らない（同じ文を2回読む台本にしない）。確認できた情報が足りない商品と、その理由を出す
+      const dups = duplicateNarrationPairs(bodies);
+      if (dups.length > 0) {
+        const short = (t: string) => (t.length > 32 ? `${t.slice(0, 32)}…` : t);
+        for (const [a, b] of dups) {
+          missing.push(
+            `${a + 1}件目「${short(picks[a].title)}」と${b + 1}件目「${short(picks[b].title)}」は、` +
+              `確認できた情報（登録した商品の特徴・商品名に明記された語・作品データ）で作れる紹介文では区別できず、どちらも「${bodies[a].text}」になります。` +
+              'どちらかを別の種類の商品に替えるか、商品の特徴（公式ページで確認した内容）を登録してください',
+          );
+        }
+        break;
+      }
       picks.forEach((p, i) => {
-        const options = goodsNarrationOptions(p, goodsWhoOf(p), goodsExtrasOf(p))
-          .filter((o) => !usedTexts.has(o.text))
-          .map((o) => ({ text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, body: o.text, level: o.level }));
-        const sec = (o: { kana: string }) => estimateSiteSeconds(o.kana);
-        // 登録した特徴（公式ページで確認した文）は、目安より1秒長くても使う（画面は読み上げに合わせて少し延びる。上限24秒は変えない）
-        const fits = options.filter((o) => sec(o) <= GOODS_DISCOVERY_SPEECH.max + (o.level === 3 ? 1.0 : 0));
-        const use = fits.find((o) => sec(o) >= GOODS_DISCOVERY_SPEECH.min) ?? fits[0] ?? options[options.length - 1];
-        usedTexts.add(use.body);
-        drafts.push({ key: steps[i], label: p.title, text: use.text, kana: use.kana, sub: p.category });
+        const o = bodies[i];
+        drafts.push({ key: steps[i], label: p.title, text: `${heads[i].text}${o.text}`, kana: `${heads[i].kana}${o.kana}`, sub: p.category });
       });
       break;
     }
@@ -1355,9 +1371,20 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
     while (total() > siteMaxSecondsFor(templateId) + 1e-9) {
       // 替える順（情報が減らない替え方から）: 名前を外す・同じ情報量の短い文（例「目黒蓮出演の映画」）→ 情報量が1段下がる文 →
       // 種類の名前だけにするのは最後。同じなら読みの長い商品から
+      // 次の候補は、前後の商品の今の文と似ておらず、他の商品と同じ文でない最初の短い候補（無ければ従来どおり1つ次の候補）
+      const nextIdx = (x: (typeof goodsChoices)[number]) => {
+        const pos = goodsChoices.indexOf(x);
+        const neighbors = [goodsChoices[pos - 1], goodsChoices[pos + 1]].filter((y) => !!y).map((y) => y.options[y.idx]);
+        const otherTexts = goodsChoices.filter((y) => y !== x).map((y) => y.options[y.idx].text);
+        for (let j = x.idx + 1; j < x.options.length; j++) {
+          const o = x.options[j];
+          if (!otherTexts.includes(o.text) && !neighbors.some((y) => isSimilarNarration(o, y))) return j;
+        }
+        return x.idx + 1;
+      };
       const cost = (x: (typeof goodsChoices)[number]) => {
         const cur = x.options[x.idx];
-        const next = x.options[x.idx + 1];
+        const next = x.options[nextIdx(x)];
         if (next.level === 1 && !next.who) return 100 + (3 - cur.level);
         if (cur.who && !next.who && next.level === cur.level) return 0;
         return next.level === cur.level ? 1 : 10 * (cur.level - next.level);
@@ -1366,7 +1393,7 @@ export function buildSitePlan(opts: { templateId: SiteTemplateId; target: SiteTa
         .filter((x) => x.idx < x.options.length - 1)
         .sort((a, b) => cost(a) - cost(b) || estimateSiteSeconds(drafts[b.di].kana) - estimateSiteSeconds(drafts[a.di].kana))[0];
       if (!c) break;
-      c.idx++;
+      c.idx = nextIdx(c);
       drafts[c.di] = { ...drafts[c.di], text: `${c.head.text}${c.options[c.idx].text}`, kana: `${c.head.kana}${c.options[c.idx].kana}` };
     }
   }

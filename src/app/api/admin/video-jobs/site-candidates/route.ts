@@ -79,7 +79,8 @@ export async function GET(req: NextRequest) {
         const mode = q.get('mode');
         const r = await loadGoodsCandidatesConfirmed(target, name, mode === 'discovery' ? 'discovery' : mode === 'supersale' ? 'supersale' : 'pick');
         if (!r) return NextResponse.json({ error: `登録されていない人物・グループです: ${name}` }, { status: 404 });
-        return NextResponse.json({ candidates: r.candidates, autoIds: r.auto.map((c) => c.id) });
+        // 自動選定が上限に満たないときは理由（shortfall）も返す（管理画面に表示。選定の条件は変えない）
+        return NextResponse.json({ candidates: r.candidates, autoIds: r.auto.map((c) => c.id), shortfall: r.shortfall });
       }
       default:
         return NextResponse.json({ error: '不正な指定です' }, { status: 400 });

@@ -26,9 +26,9 @@ import { LIVE_PERFORMANCES, type LiveEdition, type LiveFormat } from '@/lib/live
 
 import { GOODS_CATEGORY_PRIORITY, GOODS_PICK_MAX, GOODS_PICK_MIN, type GoodsCategory } from './labels';
 export { GOODS_CATEGORY_PRIORITY, GOODS_PICK_MAX, GOODS_PICK_MIN, GOODS_CATEGORY_KANA, type GoodsCategory } from './labels';
-const GOODS_PICK_MAX_PER_CATEGORY = 2;
+export const GOODS_PICK_MAX_PER_CATEGORY = 2;
 /** グループが対象のとき、メンバー個人の商品は合計この件数まで（1人1件） */
-const GOODS_PICK_MAX_MEMBER_ITEMS = 2;
+export const GOODS_PICK_MAX_MEMBER_ITEMS = 2;
 /** 管理画面で選べる候補の数（自動選定の外も含めて、手動で差し替えられるように） */
 export const GOODS_PICK_CANDIDATES_MAX = 15;
 
