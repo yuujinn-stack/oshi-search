@@ -8152,3 +8152,9 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - テスト（推しアドと同じ形のコードが通る・違うドメインや rk 不一致は通らない）
   - 追加後は管理画面で買取王子の ASP を AccessTrade にして、承認後に素材を登録すれば、グッズ買取比較ページとマガジンの両方に表示される
 - 残り：Preview（Vercel 認証つき）での確認、本番反映（release/magazine → PR）、テストデータの削除（開発用DBの mz_test_ad と test-external-ads-check）
+
+### Task 250 追記：Preview 確認用に push（2026-12-25）
+
+- main に別の Task 248（推しグッズの紹介文・対応付けの診断）が入ったため、feat/magazine を origin/main 64da3e6 に付け替え、マガジンの本番反映の記録を Task 249、本タスクを Task 250 に振り直した（付け替え前のコミットはローカルブランチ backup/magazine-task250-pre-rebase）。付け替え後も型チェック・全テスト（253ファイル・3,792件）が成功
+- 修正：`src/components/magazine/ArticleRenderer.tsx` で、表示部品（クライアント）にはそのブロックで使う広告タグ1つだけを渡すようにした。修正前は、サービスの全タグ（テキスト・バナー）がダミー表示のときもページのデータに含まれていた（画像・リンクとしては読み込まれていない）
+- Preview（dpl_JAMTcU3XXbrd6C73ahqKWj4FDVi8・開発用DB）：テスト記事は 200・`x-robots-tag: noindex`・robots meta noindex・マガジンのサイトマップに含まれない。広告は4形式とダミーの推しアドのみ（JUSTY・駿河屋は非表示）、HTML に a8.net の文字列なし
