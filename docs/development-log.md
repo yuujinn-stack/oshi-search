@@ -8033,3 +8033,63 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - ビルド：worktree で `next build --webpack` 成功（`/admin/x-post` を含む）、tsc OK、テスト11件 PASS
 - 本番：origin/main 1a50cf4..8806012（fast-forward）→ Vercel `dpl_7HLRg8wcvL5Apu77DWxK3TdTsqH1`（Ready・oshi-search.jp）。ロールバック先は `oshi-search-tjju-d8kucrntt`（1a50cf4）、またはコードは `git revert 8806012`
 - 本番確認（管理画面にログインして Playwright）：/admin/instagram の既存カード（投稿作成・予約・ストーリーズ作成・セール告知）と「X投稿を作成」カード → /admin/x-post へ遷移、本番データの候補表示・生成・コピー、切り替えタブから /admin/instagram-post（表示のみ・生成や投稿の操作はしていない）、/admin/instagram-schedule・/admin/story-maker が 200、コンソールエラーなし
+
+## Task 248：推しグッズ5選・発見3選の似た紹介文の回避／CapCut 音声の対応付け失敗の詳細表示／選定数が上限未満の理由表示（2026-12-24・worktree `~/dev/oshi-search-goods-diag`・ブランチ feat/goods-narration-diagnostics／Worker は `~/dev/oshi-video-maker-goods-diag`・ブランチ feat/goods-align-diagnostics・未commit・本番反映なし）
+
+**きっかけ：** なにわ男子「推しグッズ4選」の CapCut 保存済み音声（ジョブ 61ee27c8）が STEP3 で停止。台本が「なにわ男子のBlu-ray付きのCD」→「Blu-ray付きのCD」と続き、CapCut の自動字幕が2回目の「付きのシーディー」（音声 9.60〜10.96秒）を書き起こさず、03-second の一致度が 0.38（基準0.5）。区切り位置・対応付け処理は正しかった。4選になったのは、購入確認済みで自動選定の対象が CD 7件・映像作品 2件しかなく、同じ種類は2件までのため（既存の条件どおり）。
+
+**目的：** 改善案1（似た文を続けない）・3（照合失敗の詳細表示）・4（選定数が上限未満の理由表示）。改善案2（手動承認）は実装しない。
+
+**変更ファイル（推しサーチ）：**
+- `src/lib/goods-pick/narration-similarity.ts`（新規・純粋関数）：`isSimilarNarration`（同じ表記・同じ読み・片方の読みがもう片方に含まれる（4文字以上）・読みの近さ（1−編集距離÷長い方）0.75以上）、`pickDistinctNarration`（似ていない最初の候補。無ければ従来どおり表記が同じでない最初の候補）
+- `src/lib/video-site-reel.ts`：推しグッズ5選の紹介文の選択と、尺が上限を超えたときの短い候補への差し替え（次の候補は他の文と似ていないもの。無ければ従来どおり1つ次）、発見3選の候補の絞り込み（似ていない候補が無ければ従来の完全一致の除外）を上の関数に置き換え。候補（goodsNarrationOptions＝確認済みの情報で作った文）の中身は変えず、選ぶ順だけ
+- `src/lib/goods-pick/shortfall.ts`（新規・純粋関数）：`goodsPickShortfall`（自動選定が上限未満のときの理由: 対象になる商品数と種類・同じ種類の上限・メンバー個人の商品の上限・販売状況で除外した件数と内訳・自動選定の対象外の件数と理由）。選定・販売状況の判定は変えない
+- `src/lib/goods-pick/core.ts`：`GOODS_PICK_MAX_PER_CATEGORY`・`GOODS_PICK_MAX_MEMBER_ITEMS` を export するだけ（値は同じ）
+- `src/server/video-jobs/goods-target.ts`：`goodsShortfallOf` を追加、`loadGoodsCandidatesConfirmed` が `shortfall` を返す
+- `src/app/api/admin/video-jobs/site-candidates/route.ts`：kind=goodsCandidates に `shortfall` を追加
+- `src/app/admin/video-maker/SiteReelPicker.tsx`：商品の一覧の上に「自動選定で選べた商品はN件です（上限M件）。理由：…」を表示（上限まで選べたときは出ない）
+- `src/lib/video-capcut-align-diagnostics.ts`（新規）：Worker が送る照合失敗の情報の検証（`parseAlignDiagnostics`）
+- `src/app/api/worker/video-jobs/[id]/fail/route.ts`・`src/server/video-jobs/job-store.ts`：失敗報告の `errorDetail.alignDiagnostics` を検証して、失敗したジョブの `result.alignDiagnostics` に保存（DB の列は増やさない。古い Worker は送らない＝従来どおり）
+- `src/app/admin/video-maker/AlignDiagnosticsPanel.tsx`（新規）・`VideoMakerClient.tsx`：失敗したジョブの詳細に、区分ごとの台本（表示用・読み）・対応付けた SRT 字幕の原文・字幕番号・時刻・一致度（基準未満は赤）と、字幕漏れが疑われる時間帯を表で表示
+- テスト：`src/lib/__tests__/goods-narration-similarity.test.ts`（10件）、`src/lib/__tests__/video-capcut-align-diagnostics.test.ts`（4件）
+
+**変更ファイル（Worker）：**
+- `src/lib/capcutMixedReference.ts`：`matchCuesByTotalEdits` の不合格の結果に、編集回数が最小の区切り方 `partition` を追加（表示用。判定は不変）。`MIN_SIMILARITY` を export（値0.5のまま）。合格時の結果の形は同じ
+- `src/lib/capcutAlignDiagnostics.ts`（新規・純粋関数）：`findMissingCaptionSpans`（発話区間のうち字幕の無い0.5秒以上の時間帯）、`buildAlignDiagnostics`、`formatAlignDiagnosticsSummary`（失敗の原因の末尾に付ける短い説明）
+- `scripts/sonkamo/sonkamoNarration.ts`：対応付けに失敗して throw するときだけ、確認用の情報を付けて原因に説明を足す（合格の経路は不変）
+- `scripts/siteProduce.ts`：STEP3 の失敗時に出力フォルダへ `align-diagnostics.json` を保存してログに区分ごとの詳細を出す（失敗のまま止める）
+- `scripts/worker/videoWorker.ts`・`scripts/worker/searchApiClient.ts`：失敗時に `align-diagnostics.json` があれば失敗報告に `errorDetail.alignDiagnostics` として付ける
+- テスト：`src/lib/__tests__/capcutAlignDiagnostics.test.ts`（4件・字幕は 61ee27c8 の実物 `fixtures/capcut-goods-pick-naniwa.srt`）
+
+**変えていないもの：** 一致度の基準0.5・区切り方・音声処理・対応付けの合格判定・商品選定の条件・販売状況の判定・定期/自動更新の設定・他のテンプレート（楽天スーパーSALE の紹介文の選び方も従来のまま）。
+
+**回帰テスト：**
+- 推しサーチ：tsc 0件、vitest 252ファイル・3,762件 PASS、`next build --webpack` 成功
+- Worker：tsc 0件、tsx --test 471件 PASS（既存467＋新規4）
+- 対応付け（実データ）：過去の CapCut 音声付きジョブ 54件（推しグッズ5選・ライブDVD・Blu-ray紹介・損してるかも？・総合メディア紹介・登録グループ紹介ほか16テンプレート）を旧コード（main e56430a）と新コードで照合し直し、方式・区切りの時刻・一致度・警告が54件すべて一致。なにわ男子 61ee27c8 は従来どおり不合格（基準0.5）で、原因に「03-second: 台本「Blu-ray付きのCD」／字幕「ブルーレイ」(8.80〜9.60秒)・一致度0.38 ／ 字幕漏れの疑い: 9.60〜10.96秒(03-second)」が付く（原因の文は501文字。上限2000）
+- 台本（本番DB読み取りのみ・販売状況の再確認はモックで呼ばない）：全グループ29・全人物の推しグッズ5選 435件は、作れる/作れないの結果が全件同じ、台本が同じ382件・変わった53件（すべて似た文が続いていた台本。例 なにわ男子「Blu-ray付きのCD」→「なにわ男子のCD・アルバム」、「最後は、…ドラマのDVD-BOX」→「最後は、なにわ男子全員出演、2020年のドラマ」）。似た文の組は120→63（残りは確認済みの情報が種類の名前しか無く、別の文を作れない台本。例「映像作品」「最後は、映像作品」。推測の情報は足さない）。発見3選 261件は同じ244件・変わった17件・結果の変化なし。長さは最大28秒以内（上限内）
+- 選定数の理由（本番DB）：なにわ男子 推しグッズ5選は「自動選定で選べた商品は4件（上限5件）」＋対象9件（CD 7・映像作品 2）・CD は同じ種類2件まで・販売状況で除外26件（未確認25・予約受付中1）・対象外14件（公式性を確認できない8・関連が弱い6）。Snow Man（5件）は表示なし
+
+**残っている課題（今回は変更していない）：**
+- 推しグッズ発見3選で、候補の文がすべて使用済みになる人物（日向坂46・乃木坂46のメンバー等 25件）は台本の生成で「Cannot read properties of undefined (reading 'body')」になる。旧コードでも同じ25件で発生（既存の不具合）
+- 種類の名前しか確認済みの情報が無い商品が2件あると、同じ文（例「映像作品」）が続く（63組）。商品の特徴の登録（GOODS_HIGHLIGHTS）や作品データとの結びつきが増えれば解消
+
+### Task 248 追加修正（2026-12-25・同じ worktree・未commit・本番反映なし）：紹介文の情報量の維持／推しグッズ発見3選の「reading 'body'」の根本修正
+
+**目的：** ①似た文を避けるときに、曲名・作品名・発売年・公式の特徴など具体的な情報をできるだけ残す（種類の名前への置き換えは最終手段） ②発見3選で25人が落ちていた不具合を根本から直し、作れない場合は理由を出す。
+
+**原因（②）：** 発見3選の紹介文は「前の商品で使った文と同じ文」を候補から除いてから選んでいた。特徴の登録が無い同じ種類の商品が2件並ぶと（例: 日向坂46・櫻坂46の冠番組の Blu-ray 2件、どちらも候補は「映像作品」だけ）、2件目の候補が空になり、`options[options.length - 1]`（undefined）の `.body` を読んで落ちていた。
+
+**変更ファイル：**
+- `src/lib/goods-pick/narration-similarity.ts`：`chooseDistinctNarrations`（全商品の組み合わせで紹介文を選ぶ。比べる順: 同じ文が出ない → 続く2文が強く似ていない（同じ読み・片方に含まれる＝CapCut の字幕漏れの原因）→ 呼び出し側の条件（発見3選の長さの目安）→ 種類の名前だけの文が少ない → 情報の多さ（level）→ 曲名・作品名（「」）の文が多い → 続く2文が読みのほとんど同じでない → 候補の順）、`isStrongSimilarNarration`、`duplicateNarrationPairs`。前回の `pickDistinctNarration`・`similarToAny`（先頭から順に決めるため、先の商品の汎用的な文が残り、後の商品の曲名つきの文が種類の名前に落ちていた）は削除
+- `src/lib/video-site-reel.ts`：推しグッズ5選・発見3選の紹介文を `chooseDistinctNarrations` で選ぶ。避けるのは「続く2文」（前回は全部の組）。尺の調整（goodsChoices）の次の候補も前後の商品と似ていない候補に。発見3選は候補を空にせず、同じ紹介文になる商品の組が避けられないときは台本を作らず、商品名と理由（確認できた情報で区別できない・別の種類の商品に替えるか特徴を登録する）を `missing` で返す。楽天スーパーSALE は変更なし
+- テスト：`src/lib/__tests__/goods-narration-similarity.test.ts`（17件。組み合わせの選び方・曲名を残す・発見3選の理由の表示）
+
+**変えていないもの：** 一致度の基準0.5・商品選定の条件・販売状況の判定・音声処理と対応付け（Worker は今回変更なし）・他のテンプレート・定期/自動更新の設定。紹介文の候補（確認済みの情報で作る文）も変えていない。
+
+**回帰テスト（追加修正後）：**
+- 推しサーチ：tsc 0件、vitest 252ファイル・3,769件 PASS、`next build --webpack` 成功。Worker は今回変更なし（前回の 471件 PASS・対応付け54件一致のまま）
+- 台本（本番DB読み取りのみ・販売状況の再確認はモック。旧コード＝main 相当 1a50cf4 と同じデータで同時に比較。全グループ・全人物 435件×2テンプレート）
+  - 推しグッズ5選：作れる/作れないの結果は全件同じ（作れる173・候補不足262）。同じ129・変わった44。続く2文の強く似た組（同じ読み・片方に含まれる）103→60、全体の同じ文の組 37→37（増えない）。曲名・作品名・発売年・出演などの具体的な文 136→136（失った文 0件）。種類の名前だけの文 337→380（「Xの Blu-ray付きのCD」→「Blu-ray付きのCD」のように片方に含まれる文が続く台本で、情報の少ない方を替えたもの）。最大28秒
+  - 発見3選：落ちていた25人はすべて「作れない理由」を返す（落ちる件数 25→0）。他は結果の変化なし（作れる148）。同じ133・変わった15。強く似た組 19→5、具体的な文 76→76
+- 25人の内訳：日向坂46の冠番組 Blu-ray 2件（10人）、櫻坂46「そこ曲がったら、櫻坂？」2件（10人）、ライブ映像2件（守屋茜・守屋麗奈・諸橋沙夏・彰・信人）、CD 2件（松本かれん）。どれも特徴の登録・商品名の語・作品データが無く、紹介文が同じ種類の名前になる
