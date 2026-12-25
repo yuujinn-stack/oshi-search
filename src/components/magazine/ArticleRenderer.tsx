@@ -285,10 +285,12 @@ export default function ArticleRenderer({
     const ad = placement ? resolveAdBlock(n.attrs, { preview, externalAds }) : null;
     if (!ad || !placement) return null;
     if (ad.kind === 'external') {
+      // 広告タグはこのブロックで使う1つ（html）だけをクライアントに渡す（ダミー表示のときは渡さない）
+      const { tags: _tags, ...info } = ad.info;
       return (
         <MagazineExternalAdBlock
           key={`n${i}`}
-          info={ad.info}
+          info={info}
           format={ad.format}
           placement={placement}
           articleSlug={articleSlug}
