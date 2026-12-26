@@ -22,7 +22,8 @@ import ShareButtons from '@/components/magazine/public/ShareButtons';
 import AuthorBox from '@/components/magazine/public/AuthorBox';
 import ArticleCard from '@/components/magazine/public/ArticleCard';
 import ArticleLinkTracker from '@/components/magazine/public/ArticleLinkTracker';
-import { affiliateDisplayMode, getAffiliateService } from '@/lib/magazine/affiliates';
+import { externalAdKeys, resolveAdBlock, type ExternalAdInfo } from '@/lib/magazine/affiliates';
+import { getPublicExternalAds } from '@/server/magazine/external-ads';
 import GuideCallout from '@/components/magazine/public/GuideCallout';
 
 // 推しサーチ MAGAZINE 記事ページ。本文はサーバーで HTML に描画する（検索エンジンがそのまま読める）。
@@ -73,13 +74,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 const cssString = (s: string) => `'${s.replace(/['"\\\n\r]/g, '')}'`;
 
-/** 記事に、この環境で表示される広告ブロックがあるか（PR 表記を出すかどうか） */
-function showsAffiliate(content: { type: string; attrs?: Record<string, unknown> }[]): boolean {
-  return content.some((n) => {
-    if (n.type !== 'mzAffiliate') return false;
-    const s = getAffiliateService(n.attrs?.service);
-    return s !== null && affiliateDisplayMode(s) !== null;
-  });
+/** 記事に、この環境で表示される広告ブロックがあるか（PR 表記を出すかどうか。表示しない DB の広告は数えない） */
+function showsAffiliate(
+  content: { type: string; attrs?: Record<string, unknown> }[],
+  externalAds: Readonly<Record<string, ExternalAdInfo>>,
+): boolean {
+  return content.some((n) => n.type === 'mzAffiliate' && resolveAdBlock(n.attrs, { externalAds }) !== null);
 }
 
 export default async function MagazineArticlePage({ params }: Props) {
@@ -108,7 +108,9 @@ export default async function MagazineArticlePage({ params }: Props) {
   ];
   const updated = isUpdatedOnDifferentDay(a.publishedAt, a.contentUpdatedAt);
   const isSupportAds = a.categorySlug === SUPPORT_ADS_CATEGORY_SLUG;
-  const hasPr = showsAffiliate(v.doc.content);
+  // 推し活サービスのアフィリエイト管理（DB）の広告：表示できるもの（承認済み・有効・安全確認済み）だけ。例外は投げない
+  const externalAds = await getPublicExternalAds(externalAdKeys(v.doc.content));
+  const hasPr = showsAffiliate(v.doc.content, externalAds);
 
   return (
     <>
@@ -167,7 +169,7 @@ export default async function MagazineArticlePage({ params }: Props) {
           {a.eyecatch && <Thumb eyecatch={a.eyecatch} label={a.categoryName} sizes="(max-width: 760px) 100vw, 720px" eager className="mz-post__eyecatch" />}
 
           <div data-mz-area="body" style={{ display: 'contents' }}>
-            <ArticleRenderer doc={v.doc} className="mz-post__body" articleSlug={a.slug} beforeFirstH2={<Toc entries={toc} />} />
+            <ArticleRenderer doc={v.doc} className="mz-post__body" articleSlug={a.slug} beforeFirstH2={<Toc entries={toc} />} externalAds={externalAds} />
           </div>
 
           {isSupportAds && (

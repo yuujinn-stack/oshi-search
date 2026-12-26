@@ -128,7 +128,11 @@ describe('本文の検証：広告ブロック・広告リンク', () => {
   });
 
   test('知らない広告・形式・長すぎる文言はエラー', () => {
-    expect(validateArticleContent(doc([{ type: 'mzAffiliate', attrs: { service: 'evil', format: 'card' } }])).ok).toBe(false);
+    // 推し活サービスのアフィリエイト管理（DB）のサービスキーの形（英小文字・数字・_）は、未登録でも保存できる（表示は DB で承認・有効なときだけ。
+    // magazine-external-ads.test.tsx）。それ以外の形はエラー
+    for (const service of ['Evil', 'evil<script>', 'x', 'javascript:alert(1)', '']) {
+      expect(validateArticleContent(doc([{ type: 'mzAffiliate', attrs: { service, format: 'card' } }])).ok).toBe(false);
+    }
     expect(validateArticleContent(doc([{ type: 'mzAffiliate', attrs: { service: 'oshi_ad', format: 'popup' } }])).ok).toBe(false);
     expect(validateArticleContent(doc([{ type: 'mzAffiliate', attrs: { service: 'oshi_ad', format: 'card', label: 'あ'.repeat(41) } }])).ok).toBe(false);
   });

@@ -16,6 +16,7 @@ import { MzImage } from './nodes/MzImage';
 import { MzBox } from './nodes/MzBox';
 import { MzBalloon } from './nodes/MzBalloon';
 import { MzAffiliate } from './nodes/MzAffiliate';
+import type { ExternalAdInfo } from '@/lib/magazine/affiliates';
 import { MzButton } from './nodes/MzButton';
 
 const CELL_CONTENT = '(paragraph|bulletList|orderedList)+';
@@ -58,7 +59,11 @@ const PaletteHighlight = Highlight.extend({
   },
 });
 
-export function magazineEditorExtensions() {
+/**
+ * @param opts.adCatalog 推し活サービスのアフィリエイト管理（DB）の広告（編集画面のサーバー側で読む。無ければ推しアドだけ）
+ * @param opts.adCatalogLoaded 一覧の読み込みに成功したか（失敗時は広告ブロックに「読み込めませんでした」と表示）
+ */
+export function magazineEditorExtensions(opts: { adCatalog?: readonly ExternalAdInfo[]; adCatalogLoaded?: boolean } = {}) {
   return [
     StarterKit.configure({
       heading: { levels: [2, 3, 4] },
@@ -88,7 +93,7 @@ export function magazineEditorExtensions() {
     MzImage,
     MzBox,
     MzBalloon,
-    MzAffiliate,
+    MzAffiliate.configure({ adCatalog: opts.adCatalog ?? [], adCatalogLoaded: opts.adCatalogLoaded ?? true }),
     MzButton,
     HeadingIds,
     CharacterCount,

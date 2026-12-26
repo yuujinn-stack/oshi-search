@@ -264,6 +264,9 @@
 .mz-article .mz-aff__creative { width: 300px; max-width: 100%; line-height: 0; }
 .mz-article .mz-aff__creative a { display: block; text-decoration: none; }
 .mz-article .mz-aff__creative img { display: block; max-width: 100%; height: auto; border: 0; }
+/* 推し活サービスの広告（DB）のバナー：画像の大きさのまま（幅320px以下のものだけを使う。縮小表示はしない） */
+.mz-article .mz-aff__creative--asis { width: auto; }
+.mz-article .mz-aff--card .mz-aff__cta:has(> .mz-aff__creative--asis) { padding-left: 0; padding-right: 0; }
 .mz-article .mz-aff__creative--mock {
   aspect-ratio: 300 / 250;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -337,6 +340,8 @@
 }
 
 /* コンパクトカード（小さな広告画像・サービス名・短い説明・CTA）。CTA ボタンは許可済みのサービスだけ（affiliates.ts の ctaButtonAllowed） */
+/* 管理画面のプレビューだけ：DB の広告が本番では表示されない理由（公開ページには出ない） */
+.mz-article .mz-aff__preview-warn { margin: 0 0 10px; padding: 6px 10px; border: 1.5px dashed #b91c1c; background: #fef2f2; color: #991b1b; font-size: 12.5px; font-weight: 700; line-height: 1.6; }
 .mz-article .mz-aff--compact {
   padding: 14px;
   background: #FFFFFF;

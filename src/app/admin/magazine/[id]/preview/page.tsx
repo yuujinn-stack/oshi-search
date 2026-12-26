@@ -3,6 +3,8 @@ import { getArticleAdmin, getPublishCheck, listAuthors, listCategoriesAdmin } fr
 import { extractHeadings, extractPlainText, readingMinutes, validateArticleContent } from '@/lib/magazine/content-schema';
 import { STATUS_LABEL, type ArticleStatus } from '@/lib/magazine/article-input';
 import ArticleRenderer from '@/components/magazine/ArticleRenderer';
+import { externalAdKeys } from '@/lib/magazine/affiliates';
+import { catalogByKey, getAdminExternalAdCatalog } from '@/server/magazine/external-ads';
 import '@/components/magazine/magazine-article.css';
 
 // 推しサーチ MAGAZINE：記事のプレビュー（保存済みの内容）。
@@ -22,6 +24,8 @@ export default async function MagazinePreviewPage({ params }: { params: Promise<
   if (!row) notFound();
   const [categories, authors, check] = await Promise.all([listCategoriesAdmin(), listAuthors(), getPublishCheck(row)]);
   const v = validateArticleContent(row.contentJson);
+  // 推し活サービスのアフィリエイト管理（DB）の広告：状態つきで渡し、本番で表示されないものは理由を添えてダミー表示する
+  const externalAds = v.ok && externalAdKeys(v.doc.content).length > 0 ? catalogByKey((await getAdminExternalAdCatalog()).ads) : {};
   const category = categories.find((c) => c.id === row.categoryId);
   const author = authors.find((a) => a.id === row.authorId);
   const toc = v.ok ? extractHeadings(v.doc) : [];
@@ -65,7 +69,7 @@ export default async function MagazinePreviewPage({ params }: { params: Promise<
             </ol>
           </nav>
         )}
-        {v.ok ? <ArticleRenderer doc={v.doc} articleSlug={row.slug} preview /> : <p className="text-red-700">本文を表示できません: {v.errors[0]}</p>}
+        {v.ok ? <ArticleRenderer doc={v.doc} articleSlug={row.slug} preview externalAds={externalAds} /> : <p className="text-red-700">本文を表示できません: {v.errors[0]}</p>}
       </article>
     </div>
   );

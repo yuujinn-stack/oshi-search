@@ -3,10 +3,12 @@
 import { useEditorState, type Editor } from '@tiptap/react';
 import { insertBlock } from './insert-block';
 import { BALLOON_PRESETS, BOX_VARIANTS, MARKER_COLORS, TEXT_COLORS, isAllowedLinkHref } from '@/lib/magazine/content-schema';
-import { AFFILIATE_FORMATS, MAGAZINE_AFFILIATES, isAffiliateUrl } from '@/lib/magazine/affiliates';
+import { AFFILIATE_FORMATS, EXTERNAL_AD_STATUS_LABEL, MAGAZINE_AFFILIATES, isAffiliateUrl, type ExternalAdInfo } from '@/lib/magazine/affiliates';
 
 interface Props {
   editor: Editor;
+  /** 推し活サービスのアフィリエイト管理（DB）の広告（未承認・停止中も選べる。状態を添えて表示） */
+  adCatalog?: readonly ExternalAdInfo[];
   onInsertImage: () => void;
   onImportMarkdown: () => void;
 }
@@ -32,7 +34,7 @@ function Btn({ active, disabled, onClick, label, children }: { active?: boolean;
 
 const Sep = () => <span className="w-px h-6 bg-slate-300 mx-1" aria-hidden="true" />;
 
-export default function Toolbar({ editor, onInsertImage, onImportMarkdown }: Props) {
+export default function Toolbar({ editor, adCatalog = [], onInsertImage, onImportMarkdown }: Props) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -190,6 +192,16 @@ export default function Toolbar({ editor, onInsertImage, onImportMarkdown }: Pro
         <option value="hr">区切り線</option>
         {MAGAZINE_AFFILIATES.map((svc) => (
           <optgroup key={svc.key} label={`広告（PR）：${svc.name}`}>
+            {AFFILIATE_FORMATS.map((f) => (
+              <option key={f.key} value={`aff:${svc.key}:${f.key}`}>{svc.name}｜{f.label}</option>
+            ))}
+          </optgroup>
+        ))}
+        {adCatalog.map((svc) => (
+          <optgroup
+            key={svc.key}
+            label={`広告（PR）：${svc.name}${svc.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[svc.status]}・本番では非表示）`}`}
+          >
             {AFFILIATE_FORMATS.map((f) => (
               <option key={f.key} value={`aff:${svc.key}:${f.key}`}>{svc.name}｜{f.label}</option>
             ))}

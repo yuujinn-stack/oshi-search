@@ -2,11 +2,76 @@
 // 広告ブロック（推しアドなど）。本文の最上位にだけ置ける。保存するのはサービスのキー・表示形式・ボタンの文言だけで、
 // リンクコードは保存しない（公開ページで src/lib/magazine/affiliates.ts の承認済みコードから表示する）。
 // エディターではダミーの見た目で表示し、広告サーバーには接続しない。
+// 推し活サービスのアフィリエイト管理（DB）の広告（買取王子・JUSTY など）も選べる。未承認・停止中も選べるが、
+// 本番で表示されない理由を警告として出す（拡張機能の options.adCatalog に、編集画面のサーバー側で読んだ一覧が入る）。
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, MAGAZINE_AFFILIATES, compactCtaButton, getAffiliateService, parseAccessTradeTextLink } from '@/lib/magazine/affiliates';
+import {
+  AFFILIATE_FORMATS,
+  AFFILIATE_LABEL_MAX,
+  EXTERNAL_AD_STATUS_LABEL,
+  MAGAZINE_AFFILIATES,
+  compactCtaButton,
+  externalAdProblem,
+  getAffiliateService,
+  isAffiliateFormat,
+  isExternalAdKey,
+  parseAccessTradeTextLink,
+  type ExternalAdInfo,
+} from '@/lib/magazine/affiliates';
 
-function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: ReactNodeViewProps) {
+export interface MzAffiliateOptions {
+  /** 推し活サービスのアフィリエイト管理（DB）に登録された広告（状態つき・広告タグなし） */
+  adCatalog: readonly ExternalAdInfo[];
+}
+
+/** 広告の選択肢（推しアドなど → DB の広告をジャンルごとに。状態が「掲載中」以外は状態を添える） */
+export function AdServiceOptions({ catalog, current }: { catalog: readonly ExternalAdInfo[]; current?: string }) {
+  const groups = new Map<string, ExternalAdInfo[]>();
+  for (const ad of catalog) {
+    const g = ad.categoryLabel || 'その他';
+    groups.set(g, [...(groups.get(g) ?? []), ad]);
+  }
+  const unknown = current && !getAffiliateService(current) && !catalog.some((c) => c.key === current) ? current : null;
+  return (
+    <>
+      {MAGAZINE_AFFILIATES.map((s) => (
+        <option key={s.key} value={s.key}>{s.name}（{s.aspName}）</option>
+      ))}
+      {[...groups].map(([g, ads]) => (
+        <optgroup key={g} label={`推し活サービス：${g}`}>
+          {ads.map((ad) => (
+            <option key={ad.key} value={ad.key}>
+              {ad.name}{ad.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[ad.status]}・本番では非表示）`}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+      {unknown && <option value={unknown}>{unknown}（未登録・本番では非表示）</option>}
+    </>
+  );
+}
+
+function ExternalAdNotes({ info, format, catalogLoaded }: { info: ExternalAdInfo | undefined; format: string; catalogLoaded: boolean }) {
+  if (!isAffiliateFormat(format)) return null;
+  const problem = catalogLoaded ? externalAdProblem(info, format) : '広告の登録状況を読み込めませんでした';
+  return (
+    <>
+      {problem && <p className="mz-editor-aff__warn">公開ページには表示されません：{problem}。承認・広告の有効化・素材の登録は「アフィリエイト管理 → 推し活サービス」で行います（表示できるようになると自動で表示されます）。</p>}
+      <p className="mz-editor-aff__info">
+        推し活サービスの広告は、管理画面で登録した ASP の広告タグを改変せずにそのまま表示します（文言の変更・ボタン化・バナーの縮小表示はしません）。
+        {format === 'compact' && ' コンパクトカードはテキスト素材だけを使います。'}
+        {format === 'card' && ' サービス紹介カードはバナー素材（無ければテキスト素材）を使います。'}
+      </p>
+    </>
+  );
+}
+
+function MzAffiliateView({ node, updateAttributes, selected, deleteNode, extension }: ReactNodeViewProps) {
   const a = node.attrs as { service: string; format: string; label: string | null };
+  const catalog = (extension.options as Partial<MzAffiliateOptions>).adCatalog ?? [];
+  const catalogLoaded = (extension.options as { adCatalogLoaded?: boolean }).adCatalogLoaded !== false;
+  const external = isExternalAdKey(a.service);
+  const externalInfo = external ? catalog.find((c) => c.key === a.service) : undefined;
   const service = getAffiliateService(a.service);
   const textLink = parseAccessTradeTextLink(service?.textLinkHtml ?? null);
   const labelEditable = a.format === 'button' && !!textLink && !!service?.textLinkCustomLabelAllowed;
@@ -23,9 +88,7 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
         <label>
           <span>広告</span>
           <select value={a.service} onChange={(e) => updateAttributes({ service: e.target.value })}>
-            {MAGAZINE_AFFILIATES.map((s) => (
-              <option key={s.key} value={s.key}>{s.name}（{s.aspName}）</option>
-            ))}
+            <AdServiceOptions catalog={catalog} current={a.service} />
           </select>
         </label>
         <label>
@@ -48,7 +111,7 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
             />
           </label>
         )}
-        {isCompact && (
+        {isCompact && !external && (
           <label className="mz-editor-aff__label">
             <span>ボタンの文言（{AFFILIATE_LABEL_MAX}文字まで・空なら「{service?.defaultButtonLabel}」）</span>
             <input
@@ -61,7 +124,8 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
           </label>
         )}
       </div>
-      {isCompact && !ctaButton && (
+      {external && <ExternalAdNotes info={externalInfo} format={a.format} catalogLoaded={catalogLoaded} />}
+      {isCompact && service && !ctaButton && (
         <p className="mz-editor-aff__info">
           {service?.name} は、広告の文言の変更・ボタン装飾の許可を ASP・広告主の規約で確認するまで、ボタンの代わりに承認済みのテキストリンク
           「{textLink?.text ?? '（未登録）'}」を装飾なしで表示します。ボタンの文言は保存され、許可の設定後にボタンとして表示されます。
@@ -72,12 +136,12 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
           {service.name} は、バナーの縮小表示の許可を ASP・広告主の規約で確認するまで、コンパクトカードに広告画像を表示しません（サービス名・説明・リンクだけで表示します）。
         </p>
       )}
-      {a.format === 'button' && textLink && !labelEditable && (
+      {service && a.format === 'button' && textLink && !labelEditable && (
         <p className="mz-editor-aff__info">
           テキストリンクは広告素材の文言「{textLink.text}」のまま表示します（文言の変更・装飾は規約の確認が取れるまで行いません）。
         </p>
       )}
-      {a.format === 'button' && !textLink && (
+      {service && a.format === 'button' && !textLink && (
         <p className="mz-editor-aff__warn">{service?.name} はテキストリンクの広告コードが未登録のため、承認済みのバナーを表示します。</p>
       )}
       <button type="button" onClick={() => deleteNode()} className="mz-editor-aff__remove">広告ブロックを削除</button>
@@ -85,8 +149,11 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode }: React
   );
 }
 
-export const MzAffiliate = Node.create({
+export const MzAffiliate = Node.create<MzAffiliateOptions & { adCatalogLoaded: boolean }>({
   name: 'mzAffiliate',
+  addOptions() {
+    return { adCatalog: [], adCatalogLoaded: true };
+  },
   group: 'block',
   atom: true,
   draggable: true,

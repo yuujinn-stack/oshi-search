@@ -20,8 +20,9 @@ import {
   type MzMark,
   type MzNode,
 } from '@/lib/magazine/content-schema';
-import { affiliateDisplayMode, affiliatePlacements, getAffiliateService, isAffiliateFormat, isAffiliateHost } from '@/lib/magazine/affiliates';
+import { affiliatePlacements, isAffiliateHost, resolveAdBlock, type ExternalAdInfo } from '@/lib/magazine/affiliates';
 import MagazineAffiliateBlock from './MagazineAffiliateBlock';
+import MagazineExternalAdBlock from './MagazineExternalAdBlock';
 
 /** 外部リンクの rel。広告（ASP）のリンク（本文には直接貼れないが、念のため）には sponsored を付ける */
 export function linkRel(href: string): string | undefined {
@@ -259,6 +260,8 @@ function renderNode(n: MzNode, key: string): ReactNode {
  * @param beforeFirstH2 最初の H2 の直前に差し込む要素（目次など）。H2 が無ければ本文の末尾に置く
  * @param articleSlug 広告ブロックのクリック計測（GA4 の article_slug）に使う
  * @param preview 管理画面のプレビュー（広告はダミー表示にして、広告サーバーに接続しない）
+ * @param externalAds 推し活サービスのアフィリエイト管理（DB）に登録された広告の情報（サーバー側で用意する。
+ *   公開ページは表示できるものだけ・管理画面のプレビューは状態つきの全件。無い広告のブロックは表示しない）
  */
 export default function ArticleRenderer({
   doc,
@@ -266,31 +269,46 @@ export default function ArticleRenderer({
   beforeFirstH2,
   articleSlug = '',
   preview = false,
+  externalAds,
 }: {
   doc: MzDoc;
   className?: string;
   beforeFirstH2?: ReactNode;
   articleSlug?: string;
   preview?: boolean;
+  externalAds?: Readonly<Record<string, ExternalAdInfo>>;
 }) {
   const placements = affiliatePlacements(doc.content);
   const nodes = doc.content.map((n, i) => {
     if (n.type !== 'mzAffiliate') return renderNode(n, `n${i}`);
-    const service = getAffiliateService(n.attrs?.service);
-    const format = n.attrs?.format;
     const placement = placements.get(i);
-    if (!service || !isAffiliateFormat(format) || !placement) return null;
-    const mode = affiliateDisplayMode(service, { preview });
-    if (!mode) return null;
+    const ad = placement ? resolveAdBlock(n.attrs, { preview, externalAds }) : null;
+    if (!ad || !placement) return null;
+    if (ad.kind === 'external') {
+      // 広告タグはこのブロックで使う1つ（html）だけをクライアントに渡す（ダミー表示のときは渡さない）
+      const { tags: _tags, ...info } = ad.info;
+      return (
+        <MagazineExternalAdBlock
+          key={`n${i}`}
+          info={info}
+          format={ad.format}
+          placement={placement}
+          articleSlug={articleSlug}
+          mode={ad.mode}
+          html={ad.html}
+          problem={ad.problem}
+        />
+      );
+    }
     return (
       <MagazineAffiliateBlock
         key={`n${i}`}
-        serviceKey={service.key}
-        format={format}
+        serviceKey={ad.service.key}
+        format={ad.format}
         label={typeof n.attrs?.label === 'string' ? n.attrs.label : null}
         placement={placement}
         articleSlug={articleSlug}
-        mode={mode}
+        mode={ad.mode}
       />
     );
   });

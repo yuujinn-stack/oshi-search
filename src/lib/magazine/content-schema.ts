@@ -9,7 +9,7 @@
 // 公開ページ・プレビューは、この検証を通った JSON を React で描画する（HTML 文字列を差し込まない）。
 // ノードを増やすとき（推しアドのボタン・人物カード等）は NODE_SPECS と BLOCK_TYPES に追加し、レンダラーとエディターにも足す。
 // - 広告（ASP）のリンクは本文に直接貼れない。広告ブロック（mzAffiliate・src/lib/magazine/affiliates.ts の一覧のみ）で入れる
-import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, getAffiliateService, isAffiliateUrl } from './affiliates';
+import { AFFILIATE_FORMATS, AFFILIATE_LABEL_MAX, getAffiliateService, isAffiliateUrl, isExternalAdKey } from './affiliates';
 
 export const CONTENT_SCHEMA_VERSION = 1;
 
@@ -299,9 +299,12 @@ const NODE_SPECS: Record<string, NodeSpec> = {
     },
   },
   // 広告ブロック（本文の最上位にだけ置ける。リンクコードは保存せず、サービスのキーだけを保存する）
+  // サービスは推しアドなどコードで管理する広告か、推し活サービスのアフィリエイト管理（DB）のサービスキー。
+  // DB の登録・承認の有無はここでは見ない（未承認・停止中も保存できる。公開ページでは表示できるものだけ出し、公開前チェックで警告する）
   mzAffiliate: {
     attrs: (a, errors, path) => {
-      const service = getAffiliateService(a.service);
+      const builtin = getAffiliateService(a.service);
+      const service = builtin ? { key: builtin.key } : isExternalAdKey(a.service) ? { key: a.service } : null;
       if (!service) errors.push(`${path}.service: 登録されていない広告です`);
       const format = AFFILIATE_FORMATS.find((f) => f.key === a.format)?.key;
       if (!format) errors.push(`${path}.format: 広告の表示形式が不正です`);

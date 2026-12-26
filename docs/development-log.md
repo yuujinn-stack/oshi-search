@@ -8099,3 +8099,62 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 推しサーチ：main 521f38d → 0ba8253（機能）＋54a5ba5（開発ログ）。本番 dpl_H9SwEKvAUifDgm9M4ujj3jpsxVVB（oshi-search-tjju-5f387xfye）
 - 確認：トップ 200・管理画面はログインへ 307・管理API 401（認証あり）。Worker は再起動後エラー0件で待機。字幕照合は本番の Worker コードで過去54件が旧コードと完全一致、なにわ男子 61ee27c8 は基準0.5のまま不合格で詳細つき。台本（本番DB読み取りのみ）はなにわ男子・Snow Man・Number_i・伊藤かりん・白石麻衣で想定どおり、正源司陽子（発見3選）は作れない理由を表示、なにわ男子の選定数の理由も表示
 - ロールバック：推しサーチは Vercel で oshi-search-tjju-bskdd7emt（521f38d）へ。Worker は `git reset --hard backup/pre-task248-worker` 後に待機中 kickstart（新しい Worker は古い推しサーチでも動く＝errorDetail は無視される）
+
+## Task 249：推しサーチ MAGAZINE — Task 231・232（スマホ UI 改善）の本番反映（2026-12-17）
+
+- 目的：Task 231（表・目次・コンパクト広告カード・リンクボタン）と Task 232（バナー縮小表示の保留）を本番に反映し、確認結果を記録する
+- 反映の流れ
+  - ユーザーが iPhone の実機で Preview を確認（デザイン・目次の折りたたみ・コンパクト広告カード・リンクボタンは問題なし）
+  - release/magazine を d2969db まで fast-forward → PR #4（release/magazine → main・16ファイル：マガジン関連15＋本ログ）をユーザーが作成・マージ → マージコミット 0138c6a
+  - 本番デプロイ：oshi-search-tjju の dpl_4J7Vn1D3A9qqqrLQuXs6xjeXhbHS（Branch: main・Commit: 0138c6a・2026-12-17 10:38 JST 完了・ビルドエラーなし）。oshi-search.jp がこのデプロイを向いていることを確認
+  - ロールバック先：dpl_FVe5yKTq7XVL13pUN9xAd49bsGCv（Task 230 の公開時のデプロイ・Instant Rollback）
+- PR #4 のチェックで出た「Vercel – shi-search-v2：失敗」について
+  - oshi-search.jp につながっているのは oshi-search-tjju だけ（Vercel のドメイン情報で確認）。shi-search-v2 は独自ドメインなし
+  - shi-search-v2 には DATABASE_URL が無く、ビルドは毎回失敗している（一覧の20件すべて Error。2026-12-14 に本番と同じ 5b1accd をビルドしたときも neon() の接続文字列なしで失敗。今回は next.config.ts のマガジンのビルドガードで中止）。本番とは無関係で、設定変更は不要（ユーザー確認済み）。今後の PR でも失敗表示は出る
+  - PR のファイル数は 16 で正しい（事前に「17」と伝えたのは数え間違い。漏れ・混入なし）
+- 本番の確認（2026-12-17・読み取りのみ。HTML の取得と、広告・GA・API・外部ホストを遮断した Playwright での表示確認。クリックなし）
+  - 公開済みの記事2件（support-ad-solo・senil-ad-birthday-schedule）：200。WebKit と Chromium の 375/390/430px でページの横はみ出し0、表（いずれも2列）は画面内に収まり横スクロールの案内なし・nowrap なし、目次は H2 の9項目で番号1つ（list-style: none）・初期は折りたたみ（aria-expanded=false）・押すと開く・見出しへの移動はヘッダー下 96px。1280px は目次が初期表示で開く
+  - 反映前と後の画面上の文字の差分：senil-ad-birthday-schedule の目次に「9項目」が付き、2列の表から「表は横にスクロールできます」が消えた（予定どおり）。それ以外の差分なし
+  - 承認済みアフィリエイトコード：バナー rk=0100q6rn00ovvr・テキストリンク rk=0100q70q00ovvr が HTML にそのまま。記事冒頭と各広告ブロックの PR 表記あり。ダミー表示 0
+  - 計測：GA4 は src/components/site/AnalyticsGate.tsx（G-TCGDBSQBNN・本番ホストのみ）がブラウザ側で読み込む（今回の変更なし）
+  - SEO：タイトル・canonical（記事の URL）・OG タグ10個・JSON-LD（BlogPosting・BreadcrumbList など）あり、noindex なし。robots.txt は反映前と同一（Sitemap 2件）。/magazine/sitemap.xml は4件（/magazine・カテゴリー support-ads・記事2件）で反映前と同じ。/sitemap.xml は 16,185件
+  - 既存サイト：トップ・/support-ads・/magazine・人物ページ・検索結果はすべて 200 で、画面上の文字の差分なし（トップと /support-ads は HTML が約220〜260バイト増。ビルドの識別子などによる差で文字の違いはない）。position: fixed の要素は記事・トップとも 0（デザイン確認用のパレットのボタンは本番で非表示）
+  - テスト記事：test-mobile-ux-check・test-support-ad-design-checklist・test-oshi-ad-first-guide・test-preview-ad-design-data-1218-v2・test-birthday-ad-when-to-start はすべて 404。/magazine の一覧・サイトマップにも出ない
+  - 管理画面：/admin/magazine・/admin/magazine/1 は未ログインでログイン画面へ転送（307）、/api/admin/magazine/articles は 401。リンクボタン・コンパクトカードはこのデプロイのコードに含まれる
+- 残っている確認事項（ユーザー）
+  - 本番の管理画面のエディターで「＋ ブロックを追加」に「リンクボタン」と「推しアド｜コンパクトカード」が出ること（保存しなければ記事は変わらない）
+  - iPhone 実機での本番の表示、GA4 のリアルタイム計測（広告はクリックしない）
+  - 公開中の2記事はリンクボタン・コンパクトカードを未使用のため、本番の記事ページでの表示は、記事で使ったときに確認する
+  - 推しアドの ctaButtonAllowed（CTA のボタン化）と bannerThumbAllowed（バナーの縮小表示）は、ASP・広告主の規約で許可を確認できるまで false のまま
+  - Task 230 からの残り：スマホ実機での広告表示、OGP（LINE・X）、実際の affiliate_click（自己クリックはしない）、Preview 用の環境変数の整理、関数リージョンの比較
+- 本ログの追記は、開発ログだけの本番反映は行わない方針（ユーザー判断 2026-12-17）のため、次回の PR に含める
+- 番号について：当初 Task 233 として記録したが、main の別タスク（推し紹介ショートV1）と重なったため Task 248 に、さらに main の Task 248（推しグッズの紹介文・対応付けの診断）と重なったため Task 249 に振り直した（2026-12-24・2026-12-25）
+
+## Task 250：推しサーチ MAGAZINE — 広告ブロックで推し活サービスのアフィリエイト管理（DB）の広告を使えるように（買取王子・JUSTY・推しトク・駿河屋など）（2026-12-24・ブランチ feat/magazine・2026-12-25 Preview 確認用に push・本番反映なし）
+
+- 目的：マガジンの広告（PR）ブロックで、推しアド以外の広告（グッズ買取・グッズ制作・ファッションレンタルのサービス）も入れられるようにする。広告の登録情報は既存の「推し活サービスのアフィリエイト管理」（/admin/affiliates?tab=oshikatsu・oshikatsu_affiliate_services / oshikatsu_affiliate_creatives）を共通で使い、マガジン側に別の登録は作らない
+- ユーザー判断（2026-12-24）：表示できないときはブロックごと非表示／未承認・停止中も警告付きでエディターから選べる／表示するのは承認済み・有効・安全確認済みだけ／推しアドの設定・許可フラグは変えない／推しトク・駿河屋の停止は維持／グッズ買取比較ページの仕様は変えない／広告タグは改変しない／GA4 の affiliate_click に対応／本番の提携状況は開発用DBの情報で書き換えない
+- 仕組み
+  - 記事の JSON に保存するのはサービスキー（例 justy）と表示形式だけ（推しアドと同じ mzAffiliate。DB のスキーマ変更なし）。保存時の検証は「推しアド、または DB のサービスキーの形（SERVICE_KEY_RE と同じ）」。登録・承認の有無は保存時には見ない
+  - 公開ページ（src/app/magazine/[slug]/page.tsx）：記事で使われているキーだけ src/server/magazine/external-ads.ts の getPublicExternalAds で読む（1分キャッシュ・例外を投げない）。中で store.ts に追加した getPublicOshikatsuAdsByKind を使い、既存と同じ条件（承認済み・広告有効・checkAdTag OK・OSHIKATSU_AD_BLOCKED でない）で、素材の種類（テキスト・バナー）ごとに1件選ぶ。表示できない広告は結果に入らず、ブロックを出さない。PR 表記も実際に表示されるブロックだけで判定
+  - 表示形式と素材：テキストリンク＝テキスト／バナー＝バナー／サービス紹介カード＝バナー→テキスト／コンパクトカード＝テキストだけ。タグは1文字も変えずに埋め込む（MagazineExternalAdBlock.tsx）。文言変更・ボタン化・バナーの縮小表示はしない
+  - バナーの縮小表示をしないため、マガジンで使うバナーはタグの画像の幅（width 属性）が 300px 以下のものだけ（EXTERNAL_BANNER_MAX_WIDTH。読み取るだけでタグは変えない）。DB のバナーは推しアド用の幅300px の枠に合わせず画像の大きさのまま表示し、サービス紹介カードでは左右の余白をなくした（幅375px で枠の内側：バナー 305px・カード 303px）。375px 未満の画面では、はみ出し防止のため画面幅に合わせて縮む（推しアドのバナーと同じ）
+  - カードの名前・説明は比較ページのデータ（goods-buyback.ts の summary・fashion-rental.ts の summary・goods-making.ts の catchCopy）、比較ページへのサイト内リンク（例「グッズ買取サービスを比較する →」）を付ける
+  - GA4：affiliate_click（affiliate_name＝サービスキー・page_type='magazine'・placement・article_slug・ad_format）。タグの外側の onClick で受け取る（推しアドと同じ）。magazine_link_click からは除外（既存の .mz-aff__creative / .mz-aff__textlink の除外）
+  - 管理画面：編集画面のサーバー側で全サービスを状態つきで読み（getAdminExternalAdCatalog・広告タグは渡さない）、広告パネル・「＋ブロックを追加」・広告ブロックの選択肢に「推し活サービス：ジャンル」ごとに表示。状態は 停止中 → 未承認（審査中・未申請・ASPなし など）→ 広告無効 → 素材なし の順で判定し、掲載中以外は「（状態・本番では非表示）」と警告。管理画面のプレビューはダミー表示＋「本番では表示されません：理由」。公開前チェックに警告（公開は止めない）
+  - Preview・開発環境は、本番で表示される条件を満たすときだけダミー表示（広告サーバーへ接続しない）
+- 変更ファイル：src/lib/magazine/affiliates.ts（DB の広告の型・resolveAdBlock・externalAdProblem・externalAdWarnings・バナー幅）、src/lib/magazine/content-schema.ts（サービスキーの検証）、src/lib/oshikatsu-affiliate/store.ts（getPublicOshikatsuAdsByKind を追加のみ。既存関数は変更なし）、src/server/magazine/external-ads.ts（新規）、src/components/magazine/MagazineExternalAdBlock.tsx（新規）・ArticleRenderer.tsx・magazine-article.css、src/app/magazine/[slug]/page.tsx、src/app/admin/magazine/[id]/page.tsx・[id]/preview/page.tsx、src/lib/magazine/admin-store.ts（公開前チェックの警告）、src/components/admin/magazine-editor/ArticleEditor.tsx・Toolbar.tsx・extensions.ts・nodes/MzAffiliate.tsx、テスト src/lib/__tests__/magazine-external-ads.test.tsx（新規・23件。pglite の分離DBで管理API→表示まで）・magazine-phase1c.test.ts（未登録キーの扱いの変更に合わせた）
+- 変えていないもの：推しアドの定義・承認済みコード・3つの許可フラグ、src/lib/oshikatsu-affiliate/ の core.ts・ad-tag.ts・constants.ts（OSHIKATSU_AD_BLOCKED 含む）、既存の getPublicOshikatsuAds、グッズ制作・グッズ買取・ファッションレンタルの比較ページ、DB スキーマ、本番DB
+- 確認：tsc・vitest 251ファイル/3770件・next build。開発用DBに確認用のテスト用サービス mz_test_ad（架空の A8.net 形式のタグ・承認済み・有効。どの比較ページにも出ないキー）とテスト記事 test-external-ads-check（ID 18・noindex）を追加し、ローカルの本番モード（next start）で確認：4形式とも表示・タグが1文字も同じ・PR 表記・はみ出しなし（WebKit/Chromium・375/390/430/1280px）、審査中の JUSTY・停止中の駿河屋のブロックは出ない、クリックで affiliate_click が1回（oshi-search.jp をローカルに向けて dataLayer で確認・外部への通信は遮断）、エディター・プレビュー・公開前チェックの警告、既存のテスト記事・比較ページ・サイトマップは 200
+- アクセストレード（買取王子で検討中）について：マガジン側は ASP に依存しない作りのため追加の変更は不要。ただし推し活サービスのアフィリエイト管理が A8.net のタグしか登録できないため、次の変更が別途必要（未実施）
+  - constants.ts の OSHIKATSU_ASPS に accesstrade を追加
+  - ad-tag.ts の ASP_TAG_RULES に AccessTrade のルール（リンク・画像とも h.accesstrade.net、a の referrerpolicy 属性（no-referrer-when-downgrade）を許可、表示計測はリンク内の rr?rk= 画像で、クリック用の cc?rk= と rk が同じこと）。現在の安全確認は referrerpolicy 属性と「リンクの外の1×1画像」が前提のため、AccessTrade のコードはそのままでは通らない
+  - テスト（推しアドと同じ形のコードが通る・違うドメインや rk 不一致は通らない）
+  - 追加後は管理画面で買取王子の ASP を AccessTrade にして、承認後に素材を登録すれば、グッズ買取比較ページとマガジンの両方に表示される
+- 残り：Preview（Vercel 認証つき）での確認、本番反映（release/magazine → PR）、テストデータの削除（開発用DBの mz_test_ad と test-external-ads-check）
+
+### Task 250 追記：Preview 確認用に push（2026-12-25）
+
+- main に別の Task 248（推しグッズの紹介文・対応付けの診断）が入ったため、feat/magazine を origin/main 64da3e6 に付け替え、マガジンの本番反映の記録を Task 249、本タスクを Task 250 に振り直した（付け替え前のコミットはローカルブランチ backup/magazine-task250-pre-rebase）。付け替え後も型チェック・全テスト（253ファイル・3,792件）が成功
+- 修正：`src/components/magazine/ArticleRenderer.tsx` で、表示部品（クライアント）にはそのブロックで使う広告タグ1つだけを渡すようにした。修正前は、サービスの全タグ（テキスト・バナー）がダミー表示のときもページのデータに含まれていた（画像・リンクとしては読み込まれていない）
+- Preview（dpl_JAMTcU3XXbrd6C73ahqKWj4FDVi8・開発用DB）：テスト記事は 200・`x-robots-tag: noindex`・robots meta noindex・マガジンのサイトマップに含まれない。広告は4形式とダミーの推しアドのみ（JUSTY・駿河屋は非表示）、HTML に a8.net の文字列なし
