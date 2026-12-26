@@ -8158,3 +8158,16 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - main に別の Task 248（推しグッズの紹介文・対応付けの診断）が入ったため、feat/magazine を origin/main 64da3e6 に付け替え、マガジンの本番反映の記録を Task 249、本タスクを Task 250 に振り直した（付け替え前のコミットはローカルブランチ backup/magazine-task250-pre-rebase）。付け替え後も型チェック・全テスト（253ファイル・3,792件）が成功
 - 修正：`src/components/magazine/ArticleRenderer.tsx` で、表示部品（クライアント）にはそのブロックで使う広告タグ1つだけを渡すようにした。修正前は、サービスの全タグ（テキスト・バナー）がダミー表示のときもページのデータに含まれていた（画像・リンクとしては読み込まれていない）
 - Preview（dpl_JAMTcU3XXbrd6C73ahqKWj4FDVi8・開発用DB）：テスト記事は 200・`x-robots-tag: noindex`・robots meta noindex・マガジンのサイトマップに含まれない。広告は4形式とダミーの推しアドのみ（JUSTY・駿河屋は非表示）、HTML に a8.net の文字列なし
+
+## Task 251：推しサーチ MAGAZINE — Task 250（DB の広告の広告ブロック）の本番反映（2026-12-26）
+
+- 目的：Task 250 を本番に反映し、確認結果を記録
+- 経緯：2026-12-25 Preview（開発用DB）で公開ページを WebKit・Chromium の 320〜1280px で確認 → 開発用DBのテストデータ（サービス mz_test_ad・記事 test-external-ads-check）を削除 → release/magazine を 24b1b3a に進めて PR #5 → ユーザーがマージ（main 4b95a50）
+- 本番デプロイ：dpl_FeE64H8P65mAbwV1YeSnaA5dS3Hr（oshi-search.jp に反映・新しい広告ブロックのコードが配信されていることを確認）。ロールバック先 dpl_7aYzmbCNJ9mG6S4bJdU7SqLGH6cT
+- 確認（読み取りのみ。本番DB・広告設定・環境変数は変更なし）：
+  - 公開記事4件（senil-ad-birthday-schedule・support-ad-solo・support-ad-locations・oshi-ad-budget）は 200。推しアドのブロック・広告タグ・PR 表記は反映前と同じ（2件は反映前の HTML と広告ブロック・本文が完全一致）
+  - グッズ買取・グッズ制作・ファッションレンタルの比較ページは 200。広告タグ・SEO のタグは反映前と同じ
+  - robots.txt・マガジンのサイトマップは反映前と同一。サイトマップ全体は URL 16,207件が同一で、違いはデータ更新による lastmod だけ。各ページの canonical・robots・title・description・og:url は反映前と同じ
+  - 本番DB：テスト用サービス 0件、テスト記事 0件（テスト記事の URL は 404）。記事の広告ブロックはすべて推しアド（DB の広告を使う記事はまだない）
+  - 本番の推し活サービスの状態：承認済み・有効はメチャカリ・エアクロ・チェリッシュパレット（いずれもテキスト素材のみ）。買取王子・推しトク・駿河屋は未申請・ASPなし、JUSTY・しまうまプラスは審査中 → 買取の4サービスはマガジンでも表示されない
+- 管理画面（2026-12-27 ユーザーが本番で確認）：エディターの広告サービスの選択肢・ジャンル別の分類・未承認・停止中の警告表示は正常。Task 250 の本番動作確認はこれで完了
