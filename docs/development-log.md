@@ -8171,3 +8171,26 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
   - 本番DB：テスト用サービス 0件、テスト記事 0件（テスト記事の URL は 404）。記事の広告ブロックはすべて推しアド（DB の広告を使う記事はまだない）
   - 本番の推し活サービスの状態：承認済み・有効はメチャカリ・エアクロ・チェリッシュパレット（いずれもテキスト素材のみ）。買取王子・推しトク・駿河屋は未申請・ASPなし、JUSTY・しまうまプラスは審査中 → 買取の4サービスはマガジンでも表示されない
 - 管理画面（2026-12-27 ユーザーが本番で確認）：エディターの広告サービスの選択肢・ジャンル別の分類・未承認・停止中の警告表示は正常。Task 250 の本番動作確認はこれで完了
+
+## Task 252：推し活サービスのアフィリエイト管理にアクセストレードを追加（買取王子など）（2026-12-27・ブランチ feat/magazine・未 push・本番反映なし）
+
+- 目的：アクセストレードの広告素材（SSLリンクコード）を登録できるようにし、比較ページとマガジンの両方で使えるようにする。今後のASPもルールを1つ足すだけで追加できる共通の形にする
+- 変更ファイル：
+  - `src/lib/oshikatsu-affiliate/constants.ts`：ASP の一覧に `accesstrade`（アクセストレード）を追加。初期案件（買取王子は ASP なし・未申請）は変えていない
+  - `src/lib/oshikatsu-affiliate/ad-tag.ts`：安全確認を ASP ごとのルール（`AspTagRule`）に。ASPごとに「追加で許す属性と値」「URL の形」「表示計測の確認方法」を決める。全ASP共通の決まり（要素は a/img/br だけ、on*・style 属性・script・コメント・文字参照で URL を隠す書き方の禁止、https・許可ドメインのみ）はそのまま
+    - A8.net：従来と同じ（referrerpolicy 不可、計測用 1×1 画像がリンクの外に必須）
+    - アクセストレード：リンクは `https://h.accesstrade.net/sp/cc?rk=…`、画像は `https://h.accesstrade.net/sp/rr?rk=…` だけ（クエリは `rk=英数字` だけ、# 不可）。a の `referrerpolicy` は `no-referrer-when-downgrade` だけ許可。表示計測用の画像（rr）が必須（リンクの中・外どちらでも可）で、すべてのリンク・画像の rk が同じであること
+    - `aspTagRule()`（管理画面用）、結果に `hasImpressionTag` を追加（`hasTrackingPixel` は従来どおり）
+  - `src/app/admin/affiliates/OshikatsuAffiliateManager.tsx`：貼り付け欄の案内・例・安全確認OKの表示を ASP ごとに（アクセストレードは「SSLリンクコード」「表示計測用の画像」）。素材があるサービスで ASP を変えようとすると「登録済みの素材は新しいASPの安全確認に通らないため表示されなくなる」と警告（保存は止めない）
+  - `src/lib/__tests__/oshikatsu-affiliate-accesstrade.test.tsx`（新規・44件）
+- 変えていないもの：表示の判定（core.ts・store.ts）、比較ページ・マガジンの表示部品、GA4（`affiliate_click` は ASP に関係なく送られる）、推しアド（oshi-ad-link.ts・許可フラグ）、推しトク・駿河屋の停止、DB スキーマ（asp_id は文字列）・環境変数
+- テスト：
+  - 型チェック OK／全テスト 254ファイル・3,836件 OK／`next build --webpack` OK
+  - A8.net の判定が変わらないこと：変更前の ad-tag.ts と、A8.net・ASPなし・未対応のASPで 2,496 通りのタグ（正しいタグ・壊したタグ）の結果が完全に一致
+  - 推しアドの承認済みコード2つがアクセストレードのルールに通る（参照のみ）
+  - 開発用DB（ユーザー許可）で買取王子を一時的に「アクセストレード・承認済み・有効・架空の rk の素材（テキスト・300×250 バナー）」にし、テスト記事（4形式＋JUSTY・駿河屋・推しアド）を作ってローカルの本番モードで確認：比較ページのカードとマガジンの4形式にタグがそのまま表示（innerHTML が完全一致）、PR 表記あり、JUSTY・駿河屋は非表示、WebKit・Chromium の 320〜1280px ではみ出しなし。GA4 は比較ページで `oshikatsu_service_click`＋`affiliate_click`（page_type=oshikatsu_service）、マガジンで `affiliate_click`（page_type=magazine・ad_format text/compact/banner/card）を各1回。h.accesstrade.net の画像は空の画像で返し、外部（ASP）への通信なし。管理画面：ASP の選択肢・案内・安全確認の表示・ASP 変更の警告を確認（保存なし）
+  - 確認後、テスト素材2件とテスト記事を削除し、買取王子の行を変更前（ASPなし・未申請・広告無効・素材0件）に復元（全列が変更前と一致）
+- 注意点：
+  - 開発用DBを直接変えた場合、比較ページ（ISR・revalidate 3600）はビルド時のデータキャッシュ（.next/cache）が残ると古いまま。管理画面からの変更は revalidatePath で即時に反映される
+  - アクセストレードのバナーで width が書かれていないコードは、マガジンのバナー形式には使わない（幅300px以下か確認できないため。比較ページ・テキスト形式には使える）
+  - rk 以外のパラメータが付いたコードは通さない。アクセストレードがコードの形を変えた場合はルールの見直しが必要
