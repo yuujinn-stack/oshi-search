@@ -658,7 +658,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
                   <li key={b.pos} className="flex items-center gap-2 px-2 py-1">
                     <span className="shrink-0 px-1.5 rounded bg-orange-100 text-orange-800 font-bold">{b.placement ? PLACEMENT_LABEL[b.placement] : '—'}</span>
                     <span className="min-w-0 truncate">
-                      {getAffiliateService(b.service)?.name ?? adCatalog.find((c) => c.key === b.service)?.name ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
+                      {getAffiliateService(b.service)?.name ?? (() => { const c = adCatalog.find((x) => x.key === b.service); return c?.adminLabel ?? c?.name; })() ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
                       {b.label && getAffiliateService(b.service) ? `｜「${b.label}」` : ''}
                       {isExternalAdKey(b.service) && isAffiliateFormat(b.format) && adCatalogLoaded && externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) && (
                         <span className="ml-1 px-1 rounded bg-red-100 text-red-700 font-bold" title={externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) ?? ''}>本番では非表示</span>
@@ -689,7 +689,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
               const problem = isAffiliateFormat(adFormat) ? externalAdProblem(info, adFormat) : null;
               return problem ? (
                 <p className="text-[11px] text-red-700">
-                  {info?.name ?? adService}（{info ? EXTERNAL_AD_STATUS_LABEL[info.status] : '未登録'}）：{problem}。追加はできますが、公開ページには表示されません。
+                  {info?.adminLabel ?? info?.name ?? adService}（{info ? EXTERNAL_AD_STATUS_LABEL[info.status] : '未登録'}）：{problem}。追加はできますが、公開ページには表示されません。
                 </p>
               ) : null;
             })()}

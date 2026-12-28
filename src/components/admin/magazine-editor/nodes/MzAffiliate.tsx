@@ -28,7 +28,7 @@ export interface MzAffiliateOptions {
 export function AdServiceOptions({ catalog, current }: { catalog: readonly ExternalAdInfo[]; current?: string }) {
   const groups = new Map<string, ExternalAdInfo[]>();
   for (const ad of catalog) {
-    const g = ad.categoryLabel || 'その他';
+    const g = ad.source === 'vod' ? `VOD配信：${ad.categoryLabel}` : `推し活サービス：${ad.categoryLabel || 'その他'}`;
     groups.set(g, [...(groups.get(g) ?? []), ad]);
   }
   const unknown = current && !getAffiliateService(current) && !catalog.some((c) => c.key === current) ? current : null;
@@ -38,10 +38,10 @@ export function AdServiceOptions({ catalog, current }: { catalog: readonly Exter
         <option key={s.key} value={s.key}>{s.name}（{s.aspName}）</option>
       ))}
       {[...groups].map(([g, ads]) => (
-        <optgroup key={g} label={`推し活サービス：${g}`}>
+        <optgroup key={g} label={g}>
           {ads.map((ad) => (
             <option key={ad.key} value={ad.key}>
-              {ad.name}{ad.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[ad.status]}・本番では非表示）`}
+              {ad.adminLabel ?? ad.name}{ad.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[ad.status]}・本番では非表示）`}
             </option>
           ))}
         </optgroup>

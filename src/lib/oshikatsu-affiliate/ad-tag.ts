@@ -13,6 +13,12 @@
 //     <a href="https://h.accesstrade.net/sp/cc?rk=…" rel="nofollow" referrerpolicy="no-referrer-when-downgrade">
 //       広告文言 または <img src="https://h.accesstrade.net/sp/rr?rk=…" …></a>
 //     （表示計測用の画像 rr はリンクの中・外のどちらでもよい。クリック用 cc と同じ rk であること）
+//   バリューコマース（MyLink のテキスト／バナー広告コード。VOD のアフィリエイト管理の素材をマガジンで使うときだけ・Task 254）:
+//     <a href="//ck.jp.ap.valuecommerce.com/servlet/referral?sid=…&pid=…" rel="nofollow">
+//       <img src="//ad.jp.ap.valuecommerce.com/servlet/gifbanner?sid=…&pid=…" height="1" width="1" border="0">広告文言</a>
+//     （バリューコマースが発行する「//」で始まる URL だけ、https として確認する。タグは「//」のまま変えない。
+//       リンク・画像はすべて同じ sid・pid で、表示計測用の画像 gifbanner が必須）
+//     推し活サービスの ASP の選択肢（OSHIKATSU_ASPS）には足さない（推し活サービスの登録・表示は変わらない）
 // - 要素は a / img / br だけ。script・iframe・style・コメント・on* 属性・style 属性などは不可（全ASP共通）
 // - リンク先・画像は https で、ASPごとに決めたドメイン（A8.net なら a8.net、アクセストレードなら h.accesstrade.net）だけ
 // - ASPごとに追加で許す属性は、決めた値だけ（アクセストレードの referrerpolicy="no-referrer-when-downgrade" など）
@@ -28,7 +34,7 @@ export const AD_TAG_MAX_LENGTH = 5000;
  * - a8_pixel: 計測用の1×1画像（width=1 height=1）がリンクの外にあること（A8.net）
  * - accesstrade_rk: 表示計測用の画像（/sp/rr?rk=X）があり、すべてのリンク（/sp/cc?rk=X）と同じ rk であること（アクセストレード）
  */
-type ImpressionCheck = 'a8_pixel' | 'accesstrade_rk';
+type ImpressionCheck = 'a8_pixel' | 'accesstrade_rk' | 'valuecommerce_ids';
 
 export interface AspTagRule {
   label: string;
@@ -42,6 +48,8 @@ export interface AspTagRule {
   /** 全ASP共通の属性に加えて、このASPだけ許す属性と、その属性に許す値 */
   extraAttrs?: { a?: Readonly<Record<string, readonly string[]>>; img?: Readonly<Record<string, readonly string[]>> };
   impression: ImpressionCheck;
+  /** 「//」で始まる URL（スキームの省略）を https として確認してよいか（バリューコマースだけ。タグ自体は変えない） */
+  allowSchemeRelative?: boolean;
   /** 管理画面の表示用：表示計測用の画像の呼び方 */
   impressionLabel: string;
   /** 管理画面の表示用：貼り付けるタグの説明 */
@@ -58,8 +66,22 @@ function accessTradeRk(url: URL, path: '/sp/cc' | '/sp/rr'): string | null {
   return ACCESSTRADE_RK_RE.exec(url.search)?.[1] ?? null;
 }
 
+const VALUECOMMERCE_LINK_HOST = /^ck\.jp\.ap\.valuecommerce\.com$/;
+const VALUECOMMERCE_IMAGE_HOST = /^ad\.jp\.ap\.valuecommerce\.com$/;
+const VALUECOMMERCE_IDS_RE = /^\?sid=([0-9]{1,12})&pid=([0-9]{1,12})$/;
+
+/** バリューコマースのリンク・画像のURL（/servlet/referral・/servlet/gifbanner ?sid=…&pid=…）の「sid:pid」。形が違えば null */
+function valueCommerceIds(url: URL, path: '/servlet/referral' | '/servlet/gifbanner'): string | null {
+  if (url.pathname !== path || url.hash) return null;
+  const m = VALUECOMMERCE_IDS_RE.exec(url.search);
+  return m ? `${m[1]}:${m[2]}` : null;
+}
+
+/** 安全確認ルールのある ASP（推し活サービスで選べるのは OSHIKATSU_ASPS の a8・accesstrade だけ。valuecommerce は VOD の素材のマガジン表示用） */
+export type AdTagAspId = OshikatsuAspId | 'valuecommerce';
+
 // ルールの無いASP（none など）のタグは常に不可。
-export const ASP_TAG_RULES: Partial<Record<OshikatsuAspId, AspTagRule>> = {
+export const ASP_TAG_RULES: Partial<Record<AdTagAspId, AspTagRule>> = {
   a8: {
     label: 'A8.net',
     linkHost: A8_HOST,
@@ -79,7 +101,48 @@ export const ASP_TAG_RULES: Partial<Record<OshikatsuAspId, AspTagRule>> = {
     impressionLabel: '表示計測用の画像',
     tagHelp: 'アクセストレードの「SSLリンクコード」を、<a> から </a> まで（画像を含めて）そのまま全部貼り付け',
   },
+  valuecommerce: {
+    label: 'バリューコマース',
+    linkHost: VALUECOMMERCE_LINK_HOST,
+    imageHost: VALUECOMMERCE_IMAGE_HOST,
+    linkUrl: (u) => (valueCommerceIds(u, '/servlet/referral') ? null : 'バリューコマースのリンクは //ck.jp.ap.valuecommerce.com/servlet/referral?sid=…&pid=… の形だけ使えます'),
+    imageUrl: (u) => (valueCommerceIds(u, '/servlet/gifbanner') ? null : 'バリューコマースの画像は //ad.jp.ap.valuecommerce.com/servlet/gifbanner?sid=…&pid=… の形だけ使えます'),
+    impression: 'valuecommerce_ids',
+    allowSchemeRelative: true,
+    impressionLabel: '表示計測用の画像',
+    tagHelp: 'バリューコマースの広告コードを、<a> から </a> まで（画像を含めて）そのまま全部貼り付け',
+  },
 };
+
+/**
+ * どの ASP のタグかをルールで判定して安全確認する（VOD のアフィリエイト管理の素材は ASP 名が自由入力のため）。
+ * ルールのどれか1つに完全に通ったときだけ ok。通らなければ、リンク先のドメインが合う ASP のエラーを返す。
+ */
+export function checkAdTagAnyAsp(html: string): AdTagCheckResult & { aspId: AdTagAspId | null } {
+  const ids = Object.keys(ASP_TAG_RULES) as AdTagAspId[];
+  let first: (AdTagCheckResult & { aspId: AdTagAspId | null }) | null = null;
+  for (const id of ids) {
+    const r = checkAdTag(id, html);
+    if (r.ok) return { ...r, aspId: id };
+    const host = /<a\s[^>]*href\s*=\s*["']([^"']*)["']/i.exec(html)?.[1] ?? '';
+    let hostname = '';
+    try {
+      hostname = new URL(host, 'https://invalid.example').hostname;
+    } catch {
+      // 読み取れなければ下の既定のエラーにする
+    }
+    if (!first && ASP_TAG_RULES[id]?.linkHost.test(hostname)) first = { ...r, aspId: null };
+  }
+  return first ?? {
+    ok: false,
+    errors: ['対応している ASP（A8.net・アクセストレード・バリューコマース）の広告コードではありません'],
+    linkCount: 0,
+    imageCount: 0,
+    hasTrackingPixel: false,
+    hasImpressionTag: false,
+    aspId: null,
+  };
+}
 
 /** 管理画面の表示用：ASPのルール（無ければ null） */
 export function aspTagRule(aspId: string): AspTagRule | null {
@@ -140,8 +203,13 @@ function parseAttrs(raw: string, errors: string[], tag: string): Map<string, str
  * A8.net の画像URLはクエリに & をそのまま含む（aid=...&wid=...）ため、& は「?」より後ろだけ許可する。
  * 「?」より前（スキーム・ホスト・パス）の & と、数値文字参照（&#...）は不可（文字参照でドメインを隠す書き方を通さない）。
  */
-function checkUrl(value: string, host: RegExp, shape?: (url: URL) => string | null): URL | string {
+function checkUrl(value: string, host: RegExp, shape?: (url: URL) => string | null, allowSchemeRelative = false): URL | string {
   if (/[\s\u0000-\u001f\u007f]/.test(value)) return 'URLに空白や改行が含まれています';
+  // 「//host/…」はページと同じスキーム（推しサーチは https のみ）で読み込まれる。許可した ASP だけ https として確認する
+  if (allowSchemeRelative && value.startsWith('//')) {
+    if (!/^\/\/[a-z0-9]/i.test(value)) return 'URLの形式が正しくありません';
+    value = `https:${value}`;
+  }
   const q = value.indexOf('?');
   if ((q === -1 ? value : value.slice(0, q)).includes('&')) return 'URLのドメイン・パス部分に & が含まれています';
   if (value.includes('&#')) return 'URLに数値文字参照（&#...）が含まれています';
@@ -238,9 +306,10 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
           if (stack.includes('a')) { errors.push('<a> の中に <a> があります'); break; }
           const href = attrs.get('href');
           if (!href) { errors.push('<a> に href がありません'); break; }
-          const linkUrl = checkUrl(href, rule.linkHost, rule.linkUrl);
+          const linkUrl = checkUrl(href, rule.linkHost, rule.linkUrl, rule.allowSchemeRelative);
           if (typeof linkUrl === 'string') { errors.push(`リンク先: ${linkUrl}`); break; }
           if (rule.impression === 'accesstrade_rk') linkRks.add(accessTradeRk(linkUrl, '/sp/cc') ?? '');
+          if (rule.impression === 'valuecommerce_ids') linkRks.add(valueCommerceIds(linkUrl, '/servlet/referral') ?? '');
           const rel = attrs.get('rel');
           if (rel !== undefined && !rel.trim().split(/\s+/).every((t) => REL_TOKENS.has(t.toLowerCase()))) {
             errors.push('<a> の rel に許可されていない値があります'); break;
@@ -252,9 +321,10 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
         } else if (tag === 'img') {
           const src = attrs.get('src');
           if (!src) { errors.push('<img> に src がありません'); break; }
-          const imageUrl = checkUrl(src, rule.imageHost, rule.imageUrl);
+          const imageUrl = checkUrl(src, rule.imageHost, rule.imageUrl, rule.allowSchemeRelative);
           if (typeof imageUrl === 'string') { errors.push(`画像: ${imageUrl}`); break; }
           if (rule.impression === 'accesstrade_rk') imageRks.add(accessTradeRk(imageUrl, '/sp/rr') ?? '');
+          if (rule.impression === 'valuecommerce_ids') imageRks.add(valueCommerceIds(imageUrl, '/servlet/gifbanner') ?? '');
           for (const n of ['width', 'height', 'border'] as const) {
             const v = attrs.get(n);
             if (v !== undefined && !NUMERIC_RE.test(v)) { errors.push(`<img> の ${n} は数字だけ使えます`); break; }
@@ -290,6 +360,16 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
       errors.push('リンク（cc）と画像（rr）の rk が一致しません。1つの広告のコードだけを、そのまま貼り付けてください');
     } else if (imageRks.size === 0) {
       errors.push(`${rule.impressionLabel}（https://h.accesstrade.net/sp/rr?rk=…）がありません。${rule.label}で発行されたコードを、画像を含めて全部コピーして貼り付けてください`);
+    } else {
+      result.hasImpressionTag = true;
+    }
+  } else if (rule.impression === 'valuecommerce_ids' && errors.length === 0) {
+    // リンク・画像はすべて同じ sid・pid（別の広告のコードを混ぜない）。表示計測用の画像（gifbanner）は必須
+    const ids = new Set([...linkRks, ...imageRks]);
+    if (ids.size !== 1) {
+      errors.push('リンク（referral）と画像（gifbanner）の sid・pid が一致しません。1つの広告のコードだけを、そのまま貼り付けてください');
+    } else if (imageRks.size === 0) {
+      errors.push(`${rule.impressionLabel}（//ad.jp.ap.valuecommerce.com/servlet/gifbanner?sid=…&pid=…）がありません。${rule.label}で発行されたコードを、画像を含めて全部コピーして貼り付けてください`);
     } else {
       result.hasImpressionTag = true;
     }

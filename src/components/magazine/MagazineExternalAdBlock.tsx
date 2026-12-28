@@ -51,7 +51,7 @@ export default function MagazineExternalAdBlock({ info, format, placement, artic
     if (now - lastClickAtRef.current < 1000) return;
     lastClickAtRef.current = now;
     sendGaEvent('affiliate_click', {
-      affiliate_name: info.key,
+      affiliate_name: info.gaAffiliateName ?? info.key,
       page_type: 'magazine',
       placement,
       article_slug: articleSlug,

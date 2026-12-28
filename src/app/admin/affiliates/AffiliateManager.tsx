@@ -9,8 +9,9 @@ import type {
   AffiliateCreativeType,
   AffiliateDevice,
 } from '@/lib/affiliate-store';
-import { KNOWN_SLOT_KEYS } from '@/lib/affiliate-constants';
+import { KNOWN_SLOT_KEYS, MAGAZINE_ARTICLE_SLOT_KEY } from '@/lib/affiliate-constants';
 import { getBareAffiliateUrl } from '@/lib/affiliate-creative';
+import { checkAdTagAnyAsp } from '@/lib/oshikatsu-affiliate/ad-tag';
 
 const SLOT_LABELS: Record<string, string> = {
   work_provider: '作品詳細の配信サービス欄',
@@ -19,6 +20,7 @@ const SLOT_LABELS: Record<string, string> = {
   vod_bottom: 'VODサービスページ 下部',
   person_vod: '人物ページ VOD欄',
   oshi_vod_result: 'サブスク診断 結果画面',
+  [MAGAZINE_ARTICLE_SLOT_KEY]: 'マガジン記事の広告ブロック',
 };
 
 const STATUS_LABELS: Record<AffiliateProgramStatus, string> = {
@@ -83,11 +85,15 @@ function CreativePreview({ creative }: { creative: Creative }) {
 // ─── 掲載位置チェックボックス群 ────────────────────────────────────────────────
 function PlacementEditor({ creative, onChange }: { creative: Creative; onChange: (placements: AffiliatePlacement[]) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [slotError, setSlotError] = useState('');
   const slotKeys = Array.from(new Set([...KNOWN_SLOT_KEYS, ...creative.placements.map((p) => p.slotKey)]));
+  // マガジン記事に出せるのは、安全確認（ad-tag.ts）に通る ASP の広告コードだけ（ほかの掲載位置の表示には関係しない）
+  const magazineCheck = checkAdTagAnyAsp(creative.rawCode ?? '');
 
   async function toggleSlot(slotKey: string) {
     const existing = creative.placements.find((p) => p.slotKey === slotKey);
     setBusy(slotKey);
+    setSlotError('');
     try {
       if (existing) {
         await fetch(`/api/admin/affiliates/placements/${existing.id}`, { method: 'DELETE' });
@@ -101,6 +107,9 @@ function PlacementEditor({ creative, onChange }: { creative: Creative; onChange:
         if (res.ok) {
           const record = (await res.json()) as AffiliatePlacement;
           onChange([...creative.placements, record]);
+        } else {
+          const d = (await res.json().catch(() => ({}))) as { error?: string };
+          setSlotError(d.error ?? '掲載位置を追加できませんでした');
         }
       }
     } finally {
@@ -142,6 +151,14 @@ function PlacementEditor({ creative, onChange }: { creative: Creative; onChange:
               />
               {SLOT_LABELS[slotKey] ?? slotKey}
             </label>
+            {slotKey === MAGAZINE_ARTICLE_SLOT_KEY && (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded ${magazineCheck.ok ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}
+                title={magazineCheck.ok ? '' : magazineCheck.errors.join('\n')}
+              >
+                {magazineCheck.ok ? `安全確認OK（${magazineCheck.aspId === 'valuecommerce' ? 'バリューコマース' : magazineCheck.aspId === 'accesstrade' ? 'アクセストレード' : 'A8.net'}）` : '記事には使えないコード'}
+              </span>
+            )}
             {placement && (
               <button
                 type="button"
@@ -157,6 +174,7 @@ function PlacementEditor({ creative, onChange }: { creative: Creative; onChange:
           </div>
         );
       })}
+      {slotError && <p className="text-xs text-red-600 whitespace-pre-line">{slotError}</p>}
     </div>
   );
 }

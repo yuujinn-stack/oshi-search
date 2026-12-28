@@ -18,7 +18,9 @@ import { OSHIKATSU_SERVICE_LINKS } from '@/lib/oshikatsu-services/links';
 import { GOODS_MAKING_SERVICES } from '@/lib/oshikatsu-services/goods-making';
 import { BUYBACK_SERVICES } from '@/lib/oshikatsu-services/goods-buyback';
 import { FASHION_SERVICES } from '@/lib/oshikatsu-services/fashion-rental';
-import { bannerFitsMagazine, type ExternalAdInfo, type ExternalAdKind, type ExternalAdStatus } from '@/lib/magazine/affiliates';
+import { bannerFitsMagazine, isVodAdKey, vodCreativeIdFromKey, type ExternalAdInfo, type ExternalAdKind, type ExternalAdStatus } from '@/lib/magazine/affiliates';
+import { getAllAffiliateProgramsOrThrow } from '@/lib/affiliate-store';
+import { buildVodAdCatalog } from '@/lib/magazine/vod-ads';
 
 export const EXTERNAL_ADS_REVALIDATE_SECONDS = 60;
 
@@ -69,18 +71,48 @@ const cachedPublicExternalAds = unstable_cache(loadPublicExternalAds, ['magazine
   revalidate: EXTERNAL_ADS_REVALIDATE_SECONDS,
 });
 
+// ── VOD のアフィリエイト管理の素材（Task 254・判定は src/lib/magazine/vod-ads.ts）────────────────────────
+/** 公開ページ用：指定した素材のうち、表示できるもの（広告コードつき）だけ */
+async function loadPublicVodAds(creativeIds: number[]): Promise<Record<string, ExternalAdInfo>> {
+  const wanted = new Set(creativeIds);
+  const programs = await getAllAffiliateProgramsOrThrow();
+  const narrowed = programs.map((p) => ({ ...p, creatives: p.creatives.filter((c) => wanted.has(c.id)) }));
+  const out: Record<string, ExternalAdInfo> = {};
+  for (const info of buildVodAdCatalog(narrowed, { now: Date.now(), withTag: true })) {
+    if (info.status === 'live' && info.tags) out[info.key] = info;
+  }
+  return out;
+}
+
+const cachedPublicVodAds = unstable_cache(loadPublicVodAds, ['magazine-vod-ads-v1'], {
+  revalidate: EXTERNAL_ADS_REVALIDATE_SECONDS,
+});
+
 /**
  * 公開ページ用：記事で使われている DB の広告のうち、表示できるもの（承認済み・有効・安全確認済み・停止中でない）だけ。
  * 表示できない広告は結果に含めない（＝ブロックを出さない）。例外は投げない。
  */
 export async function getPublicExternalAds(keys: readonly string[]): Promise<Record<string, ExternalAdInfo>> {
   if (keys.length === 0) return {};
-  try {
-    return await cachedPublicExternalAds([...new Set(keys)].sort());
-  } catch (err) {
-    console.error('[magazine] getPublicExternalAds failed:', String(err));
-    return {};
-  }
+  const unique = [...new Set(keys)].sort();
+  const oshikatsuKeys = unique.filter((k) => !isVodAdKey(k));
+  const vodIds = unique.map(vodCreativeIdFromKey).filter((id): id is number => id !== null).sort((a, b) => a - b);
+  // 片方の DB 障害で、もう片方の広告まで消さない
+  const [oshikatsu, vod] = await Promise.all([
+    oshikatsuKeys.length === 0
+      ? {}
+      : cachedPublicExternalAds(oshikatsuKeys).catch((err) => {
+          console.error('[magazine] getPublicExternalAds failed:', String(err));
+          return {};
+        }),
+    vodIds.length === 0
+      ? {}
+      : cachedPublicVodAds(vodIds).catch((err) => {
+          console.error('[magazine] getPublicExternalAds (vod) failed:', String(err));
+          return {};
+        }),
+  ]);
+  return { ...oshikatsu, ...vod };
 }
 
 /** 管理画面（エディター・プレビュー・公開前チェック）用：登録されている全サービスを状態つきで（広告タグは含めない） */
@@ -114,6 +146,9 @@ export async function getAdminExternalAdCatalog(): Promise<{ ok: boolean; ads: E
         kinds: { text: usable('text'), banner: usable('banner') },
       };
     });
+    // VOD のアフィリエイト管理の素材（マガジンの掲載位置つきのもの。広告コードは渡さない）
+    const vodPrograms = await getAllAffiliateProgramsOrThrow();
+    ads.push(...buildVodAdCatalog(vodPrograms, { now: Date.now() }));
     return { ok: true, ads };
   } catch (err) {
     console.error('[magazine] getAdminExternalAdCatalog failed:', String(err));

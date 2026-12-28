@@ -200,10 +200,10 @@ export default function Toolbar({ editor, adCatalog = [], onInsertImage, onImpor
         {adCatalog.map((svc) => (
           <optgroup
             key={svc.key}
-            label={`広告（PR）：${svc.name}${svc.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[svc.status]}・本番では非表示）`}`}
+            label={`広告（PR）：${svc.adminLabel ?? svc.name}${svc.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[svc.status]}・本番では非表示）`}`}
           >
             {AFFILIATE_FORMATS.map((f) => (
-              <option key={f.key} value={`aff:${svc.key}:${f.key}`}>{svc.name}｜{f.label}</option>
+              <option key={f.key} value={`aff:${svc.key}:${f.key}`}>{svc.adminLabel ?? svc.name}｜{f.label}</option>
             ))}
           </optgroup>
         ))}
