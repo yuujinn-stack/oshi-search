@@ -243,9 +243,32 @@ export function affiliateDisplayMode(
 /** DB のサービスキーの形（src/lib/oshikatsu-affiliate/constants.ts の SERVICE_KEY_RE と同じ。データの大きいモジュールを読み込まないよう複製し、テストで一致を確認する） */
 export const EXTERNAL_AD_KEY_RE = /^[a-z][a-z0-9_]{1,49}$/;
 
-/** 推しアドなどコードで管理する広告ではなく、DB に登録された広告のキーか（形だけを確認。登録の有無は DB で確認する） */
+// ── VOD のアフィリエイト管理（affiliate_programs / affiliate_creatives）の素材（Task 254）──────────────
+// - 記事には素材（affiliate_creatives.id）を「vod-<素材ID>」のキーで保存する（同じ VOD サービスでも、記事用の素材を選べる）
+// - 選べる・表示するのは、掲載位置「マガジン記事の広告ブロック」（MAGAZINE_ARTICLE_SLOT_KEY）を付けた素材だけ
+//   （作品・人物ページなどの掲載位置の設定は読むだけで変えない）
+// - 広告コードは ad-tag.ts の安全確認（checkAdTagAnyAsp）に通るものだけ、改変せずにそのまま表示する
+// - 推し活サービスのキー（EXTERNAL_AD_KEY_RE：英小文字・数字・_）にはハイフンが無いため、キーが重ならない
+export const VOD_AD_KEY_RE = /^vod-([1-9][0-9]{0,9})$/;
+
+export function vodAdKey(creativeId: number): string {
+  return `vod-${creativeId}`;
+}
+
+/** VOD の素材のキーなら素材ID、そうでなければ null */
+export function vodCreativeIdFromKey(key: unknown): number | null {
+  if (typeof key !== 'string') return null;
+  const m = VOD_AD_KEY_RE.exec(key);
+  return m ? Number(m[1]) : null;
+}
+
+export function isVodAdKey(key: unknown): key is string {
+  return vodCreativeIdFromKey(key) !== null;
+}
+
+/** 推しアドなどコードで管理する広告ではなく、DB に登録された広告のキーか（推し活サービス・VOD の素材。形だけを確認。登録の有無は DB で確認する） */
 export function isExternalAdKey(key: unknown): key is string {
-  return typeof key === 'string' && getAffiliateService(key) === null && EXTERNAL_AD_KEY_RE.test(key);
+  return typeof key === 'string' && getAffiliateService(key) === null && (EXTERNAL_AD_KEY_RE.test(key) || VOD_AD_KEY_RE.test(key));
 }
 
 export type ExternalAdKind = 'text' | 'banner';
@@ -277,6 +300,12 @@ export const EXTERNAL_AD_STATUS_LABEL: Record<ExternalAdStatus, string> = {
 /** DB に登録された広告の、記事での表示に使う情報（サーバー側で作って ArticleRenderer に渡す） */
 export interface ExternalAdInfo {
   key: string;
+  /** どの管理画面の広告か（未指定は推し活サービス）。エディターの広告の一覧の見出し・警告文に使う */
+  source?: 'oshikatsu' | 'vod';
+  /** GA4 affiliate_click の affiliate_name（未指定ならキー）。VOD の素材は vod_<サービス> */
+  gaAffiliateName?: string;
+  /** 管理画面（エディターの広告の一覧）での表示名（未指定なら name）。VOD の素材は「サービス名｜素材名」 */
+  adminLabel?: string;
   /** サービス名（推し活サービスのページのデータ → 管理画面の登録名の順） */
   name: string;
   /** 短い説明（推し活サービスの比較ページの紹介文。無ければ空） */
@@ -332,12 +361,20 @@ const KIND_LABEL: Record<ExternalAdKind, string> = { text: 'テキスト', banne
 
 /** 公開ページに表示されない理由（表示される場合は null）。エディター・公開前チェック・プレビューの警告に使う */
 export function externalAdProblem(info: ExternalAdInfo | undefined, format: AffiliateFormat): string | null {
-  if (!info || info.status === 'missing') return '推し活サービスのアフィリエイト管理に登録されていない広告です';
+  if (!info || info.status === 'missing') {
+    return info?.source === 'vod'
+      ? 'VODのアフィリエイト管理に、掲載位置「マガジン記事の広告ブロック」の素材として登録されていません'
+      : 'アフィリエイト管理に登録されていない広告です';
+  }
   if (info.status === 'blocked') return `サイトの方針で広告を止めています${info.statusNote ? `（${info.statusNote}）` : ''}`;
-  if (info.status === 'disabled') return '管理画面で広告が無効になっています';
+  if (info.status === 'disabled') return `管理画面で広告が無効になっています${info.statusNote ? `（${info.statusNote}）` : ''}`;
   if (info.status === 'not_approved') return `ASP の提携が承認されていません${info.statusNote ? `（${info.statusNote}）` : ''}`;
   if (info.status === 'no_creative' || !externalAdKindFor(info, format)) {
     const need = EXTERNAL_AD_KINDS_FOR_FORMAT[format].map((k) => (k === 'banner' ? `バナー（幅${EXTERNAL_BANNER_MAX_WIDTH}px以下）` : KIND_LABEL[k])).join('または');
+    if (info.source === 'vod') {
+      // VOD の素材は1つの広告コード（テキスト or バナー）。形式が合わない・安全確認に通らないときは理由を添える
+      return `この表示形式に使える広告コード（${need}）ではありません${info.statusNote ? `（${info.statusNote}）` : ''}`;
+    }
     return `この表示形式に使える広告素材（${need}）が登録されていません`;
   }
   return null;
@@ -377,7 +414,7 @@ export function resolveAdBlock(
   const key = attrs?.service;
   if (!isExternalAdKey(key)) return null;
   const info = opts.externalAds?.[key];
-  const problem = externalAdProblem(info, format);
+  const problem = externalAdProblem(info ?? missingExternalAd(key), format);
   const mode = affiliateDisplayMode({ isEnabled: () => true }, opts);
   if (!mode) return null;
   if (mode === 'mock') {
@@ -396,6 +433,7 @@ export function resolveAdBlock(
 export function missingExternalAd(key: string): ExternalAdInfo {
   return {
     key,
+    source: isVodAdKey(key) ? 'vod' : 'oshikatsu',
     name: key,
     description: '',
     categoryLabel: '',
@@ -423,10 +461,10 @@ export function externalAdWarnings(content: readonly TopNode[], catalog: Readonl
     if (n.type !== 'mzAffiliate' || !isExternalAdKey(n.attrs?.service) || !isAffiliateFormat(n.attrs?.format)) continue;
     const key = n.attrs.service as string;
     const format = n.attrs.format as AffiliateFormat;
-    const problem = externalAdProblem(catalog[key], format);
+    const problem = externalAdProblem(catalog[key] ?? missingExternalAd(key), format);
     if (!problem) continue;
     const formatLabel = AFFILIATE_FORMATS.find((f) => f.key === format)?.label ?? format;
-    out.add(`広告ブロック「${catalog[key]?.name ?? key}｜${formatLabel}」は公開ページに表示されません：${problem}`);
+    out.add(`広告ブロック「${catalog[key]?.adminLabel ?? catalog[key]?.name ?? key}｜${formatLabel}」は公開ページに表示されません：${problem}`);
   }
   return [...out];
 }

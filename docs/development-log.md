@@ -8209,3 +8209,52 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - 本番反映の準備：main（4b95a50）との差分は Task 251・252 の5ファイルだけ（他の開発作業なし）。型チェック OK／全テスト 254ファイル・3,836件 OK／`next build --webpack` OK
 - release/magazine を feat/magazine に FF して push → main への PR（マージ・本番反映はユーザー）
 - 本番反映後も DB・環境変数の変更は不要。本番の買取王子は ASP なし・未申請・広告無効のまま（提携承認前のため広告は有効にしない。承認後にユーザーが本番の管理画面で ASP・承認状況・SSLリンクコードを登録して有効化する）
+
+## Task 253：Task 252（アクセストレード対応）の本番反映と確認（2026-12-28）
+
+- 目的：PR #6 の本番反映を確認し、記録する
+- 反映：PR #6（release/magazine 9a8b301 → main）をユーザーがマージ → main 7a2f24c → 本番 dpl_5qEg99xTLXzR5HpeP8ud7bPHQAPL（Ready・コミット 7a2f24c・oshi-search.jp）。ロールバック先 dpl_FeE64H8P65mAbwV1YeSnaA5dS3Hr（PR #5）。release/magazine の Preview は dpl_FAnHdKbwvCYsQVyNPhS9GSLzuVm1（Ready）
+- 確認（すべて読み取りのみ。本番DB・環境変数・広告設定は変更なし。広告のクリックなし、ASP・GA への通信は遮断）：
+  - 新しい判定が入るのは管理画面のファイルだけ（ログインが必要）のため、反映はデプロイのコミットで確認。公開ページの表示は変わらない想定どおり
+  - トップ・/magazine・既存記事4件・比較ページ3つ：すべて 200。canonical・robots・title・description・og:url は反映前（12/27・12/26 に保存した本番）と同一。robots.txt 同一。マガジンのサイトマップは同一（lastmod を除く・公開記事4件）、全体のサイトマップは 16,207 URL で増減なし。テスト記事・下書きは 404 でサイトマップにも無い
+  - 比較ページの A8.net の広告タグ（グッズ買取 0・グッズ制作 2・ファッションレンタル 4）と、記事の推しアドのブロック（各記事2つ）は反映前と完全に同じ文字列。WebKit 320・375／Chromium 320・390 で、ASP の画像を空の画像で返すと推しアド・A8.net の広告が表示され、記事・比較ページにはみ出しなし
+  - 本番DB：買取王子は ASP なし・未申請・広告無効・素材0件（更新日時 2026-11-06 のまま）。承認済み・有効はメチャカリ・エアクロ・チェリッシュパレット（A8.net）だけで、JUSTY・シマウマプラスは審査中・無効、推しトク・駿河屋は停止。アクセストレードの素材は0件。テスト用のサービス・素材・記事は0件（記事は公開4件＋下書き1件 draft-32eeb28aa3）。開発用DBもテストデータ0件
+- 既存の課題（今回の変更とは無関係・未対応）：トップページの「テーマ別」カード（`.theme-card`・globals.css）が幅320pxで右に約10〜30pxはみ出し、横スクロールが出る（WebKit・Chromium とも。375px以上では出ない）。PR #6 の差分（5ファイル）はトップページ・CSS を含まず、カードの HTML も反映前と同一
+
+## Task 254：推しサーチ MAGAZINE — VOD のアフィリエイト管理の広告素材を記事の広告ブロックで使えるように（2026-12-28・ブランチ feat/magazine・未コミット・本番反映なし）
+
+- 目的：既存の「アフィリエイト広告管理 → VOD配信」に登録した広告素材（U-NEXT・Hulu・Lemino など）を、マガジンの記事の広告ブロックから選んで入れられるようにする（管理機能は二重に作らない。U-NEXT 以外の VOD でも使える）
+- 仕組み：
+  - VOD の掲載位置に「マガジン記事の広告ブロック」（slotKey `magazine_article`）を追加。この掲載位置を付けた素材だけが記事で選べる。記事には素材を `vod-<素材ID>` のキーで保存する（同じ VOD でもマガジン専用の素材を追加・選択できる）。推し活サービスのキー（英小文字・数字・_）とは重ならない
+  - 記事に表示するのは「案件が稼働中・有効／素材が有効・掲載期間内／マガジンの掲載位置が掲載中／広告コードが ad-tag.ts の安全確認に通る」素材だけ。広告コードは改変しない。広告画像（1×1 以外）があればバナー（幅300px以下だけ）、無ければテキスト扱い。表示できないときはブロックごと出さない（PR 表記も出ない）
+  - 安全確認にバリューコマースのルールを追加（ck.jp.ap.valuecommerce.com/servlet/referral・ad.jp.ap.valuecommerce.com/servlet/gifbanner の `?sid=数字&pid=数字` だけ、リンクと画像の sid・pid が一致、表示計測用の画像が必須、「//」で始まる URL は https として確認しタグは「//」のまま）。VOD の素材は ASP 名が自由入力のため、A8.net・アクセストレード・バリューコマースのどれかのルールに完全に通るかで判定（checkAdTagAnyAsp）
+  - 安全確認に通らない素材には、マガジンの掲載位置を API で付けられない（400）。ほかの掲載位置は今までどおり（VOD の素材の登録・作品/人物ページの表示は変えない）
+- 変更ファイル：
+  - `src/lib/affiliate-constants.ts`：MAGAZINE_ARTICLE_SLOT_KEY を KNOWN_SLOT_KEYS に追加
+  - `src/lib/oshikatsu-affiliate/ad-tag.ts`：バリューコマースのルール（allowSchemeRelative・valuecommerce_ids）、checkAdTagAnyAsp。推し活サービスの ASP の選択肢（OSHIKATSU_ASPS）は変えない。A8.net・アクセストレードのルールも不変
+  - `src/lib/magazine/vod-ads.ts`（新規）：素材 → 記事用の情報（buildVodAdInfo / buildVodAdCatalog・純粋関数）
+  - `src/lib/magazine/affiliates.ts`：vod-<ID> のキー（VOD_AD_KEY_RE・vodAdKey・isVodAdKey）、isExternalAdKey が VOD のキーも受け付ける、ExternalAdInfo に source・gaAffiliateName・adminLabel、表示されない理由の文言
+  - `src/server/magazine/external-ads.ts`：公開用（getPublicExternalAds）・管理用（getAdminExternalAdCatalog）に VOD の素材を追加（既存の getAllAffiliateProgramsOrThrow を使用。公開用は1分キャッシュ、片方の DB 障害でもう片方を消さない）
+  - `src/components/magazine/MagazineExternalAdBlock.tsx`：GA4 affiliate_click の affiliate_name に gaAffiliateName（VOD は `vod_<サービス>`）
+  - `src/components/admin/magazine-editor/Toolbar.tsx`・`nodes/MzAffiliate.tsx`・`ArticleEditor.tsx`：広告の一覧に「VOD配信：動画配信」のグループ、表示名は「サービス名｜素材名」
+  - `src/app/admin/affiliates/AffiliateManager.tsx`：掲載位置「マガジン記事の広告ブロック」と安全確認の結果の表示、掲載位置を追加できなかったときのエラー表示
+  - `src/app/api/admin/affiliates/creatives/[id]/placements/route.ts`：magazine_article は安全確認に通る素材だけ
+  - `src/lib/__tests__/magazine-vod-ads.test.tsx`（新規・17件）
+- 確認：型チェック OK／全テスト 255ファイル・3,853件 OK（新規17件を含む）／`next build --webpack` OK。ローカルの本番ビルド（next start・開発用DB）で、テスト記事の広告ブロック（テキストリンク・カード）に架空のバリューコマースのコードが1文字も変わらずに入り、記事上部の PR 表記が出ること、崩れたコードの素材のブロックは出ないことを確認。U-NEXT の作品ページは既存の素材のまま（マガジン専用の素材は出ない）
+- 注意点：
+  - 既存の U-NEXT の素材（作品・人物ページ・サブスク診断用）は変更していない。記事用の正しい広告コードは、ASP から再取得したものを新しい素材として登録し、掲載位置「マガジン記事の広告ブロック」だけを付ける
+  - バリューコマースの vc_url（ディープリンク）付きのコードは通さない（必要になったらルールを見直す）
+  - 本番反映後に DB の変更は不要（新しいテーブル・列なし。掲載位置は文字列）
+
+### Task 254 追記：ローカルの管理画面での確認（2026-12-28）
+
+- ユーザーがローカル（next start・開発用DB）の管理画面にログインして確認
+- VOD配信：U-NEXT の素材に掲載位置「マガジン記事の広告ブロック」と安全確認の結果（OK：バリューコマース／記事には使えないコード）が表示される。テスト素材で掲載位置を外す→付け直すことができ、崩れたコードの素材は付けようとするとエラー（理由つき）で付かない。既存の U-NEXT の素材（U-NEXT自由テキスト）は「記事には使えないコード」と表示されるが、掲載位置・コードは変更していない
+- 記事の編集画面：「＋ブロックを追加」と広告の一覧に、マガジンの掲載位置を付けた素材だけが「U-NEXT｜素材名」（グループ「VOD配信：動画配信」）で出る。挿入→下書き保存→再読み込みで保持、プレビューは PR つきのダミー表示（警告なし）。記事上部の PR 表記は公開ページで表示（HTML で確認）
+- 既存の広告設定：Hulu・Lemino・U-NEXT の既存素材は掲載位置・コード・更新日時とも変化なし
+- 確認後、テスト用の素材2件・記事2件（ID 20・21）と保存履歴を開発用DBから削除。ローカルサーバーは停止
+
+### Task 254 追記：広告ブロックの説明文（2026-12-28）
+
+- エディターの広告ブロックの説明文・警告文を、推し活サービスと動画配信サービス（VOD）の両方に合う表現に変更（`nodes/MzAffiliate.tsx`・`ArticleEditor.tsx`。コメントのみ `Toolbar.tsx`・`extensions.ts`）。表示されないときの設定先は、VOD の素材なら「アフィリエイト管理 → VOD配信」（掲載位置「マガジン記事の広告ブロック」）、推し活サービスなら「アフィリエイト管理 → 推し活サービス」を案内する
+- 確認：型チェック OK／全テスト 255ファイル・3,853件 OK／`next build --webpack` OK

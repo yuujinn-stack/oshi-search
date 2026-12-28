@@ -60,7 +60,7 @@ const PaletteHighlight = Highlight.extend({
 });
 
 /**
- * @param opts.adCatalog 推し活サービスのアフィリエイト管理（DB）の広告（編集画面のサーバー側で読む。無ければ推しアドだけ）
+ * @param opts.adCatalog アフィリエイト管理（DB：推し活サービス・VOD配信）の広告（編集画面のサーバー側で読む。無ければ推しアドだけ）
  * @param opts.adCatalogLoaded 一覧の読み込みに成功したか（失敗時は広告ブロックに「読み込めませんでした」と表示）
  */
 export function magazineEditorExtensions(opts: { adCatalog?: readonly ExternalAdInfo[]; adCatalogLoaded?: boolean } = {}) {

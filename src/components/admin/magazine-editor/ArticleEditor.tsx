@@ -60,7 +60,7 @@ interface Option {
 }
 
 interface Props {
-  /** 推し活サービスのアフィリエイト管理（DB）の広告（状態つき・広告タグなし） */
+  /** アフィリエイト管理（DB：推し活サービス・VOD配信）の広告（状態つき・広告タグなし） */
   adCatalog?: readonly ExternalAdInfo[];
   /** 一覧の読み込みに成功したか */
   adCatalogLoaded?: boolean;
@@ -658,7 +658,7 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
                   <li key={b.pos} className="flex items-center gap-2 px-2 py-1">
                     <span className="shrink-0 px-1.5 rounded bg-orange-100 text-orange-800 font-bold">{b.placement ? PLACEMENT_LABEL[b.placement] : '—'}</span>
                     <span className="min-w-0 truncate">
-                      {getAffiliateService(b.service)?.name ?? adCatalog.find((c) => c.key === b.service)?.name ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
+                      {getAffiliateService(b.service)?.name ?? (() => { const c = adCatalog.find((x) => x.key === b.service); return c?.adminLabel ?? c?.name; })() ?? b.service}｜{AFFILIATE_FORMATS.find((f) => f.key === b.format)?.label ?? b.format}
                       {b.label && getAffiliateService(b.service) ? `｜「${b.label}」` : ''}
                       {isExternalAdKey(b.service) && isAffiliateFormat(b.format) && adCatalogLoaded && externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) && (
                         <span className="ml-1 px-1 rounded bg-red-100 text-red-700 font-bold" title={externalAdProblem(adCatalog.find((c) => c.key === b.service), b.format) ?? ''}>本番では非表示</span>
@@ -689,12 +689,12 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
               const problem = isAffiliateFormat(adFormat) ? externalAdProblem(info, adFormat) : null;
               return problem ? (
                 <p className="text-[11px] text-red-700">
-                  {info?.name ?? adService}（{info ? EXTERNAL_AD_STATUS_LABEL[info.status] : '未登録'}）：{problem}。追加はできますが、公開ページには表示されません。
+                  {info?.adminLabel ?? info?.name ?? adService}（{info ? EXTERNAL_AD_STATUS_LABEL[info.status] : '未登録'}）：{problem}。追加はできますが、公開ページには表示されません。
                 </p>
               ) : null;
             })()}
-            {!adCatalogLoaded && <p className="text-[11px] text-red-700">推し活サービスの広告の一覧を読み込めませんでした（推しアドだけ選べます）。</p>}
-            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます（推しアドのコンパクトカードのみ）。推し活サービスの広告の登録・承認は「アフィリエイト管理 → 推し活サービス」で行います。</p>
+            {!adCatalogLoaded && <p className="text-[11px] text-red-700">推し活サービス・動画配信サービスの広告の一覧を読み込めませんでした（推しアドだけ選べます）。</p>}
+            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます（推しアドのコンパクトカードのみ）。広告の登録は「アフィリエイト管理」で行います（推し活サービス：「推し活サービス」タブで承認・有効化・素材の登録／動画配信サービス：「VOD配信」タブで素材に掲載位置「マガジン記事の広告ブロック」を付ける）。</p>
           </section>
 
           <section className="p-3 border border-slate-300 rounded bg-white space-y-3">

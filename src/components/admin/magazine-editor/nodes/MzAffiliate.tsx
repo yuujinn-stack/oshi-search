@@ -15,12 +15,14 @@ import {
   getAffiliateService,
   isAffiliateFormat,
   isExternalAdKey,
+  isVodAdKey,
+  missingExternalAd,
   parseAccessTradeTextLink,
   type ExternalAdInfo,
 } from '@/lib/magazine/affiliates';
 
 export interface MzAffiliateOptions {
-  /** 推し活サービスのアフィリエイト管理（DB）に登録された広告（状態つき・広告タグなし） */
+  /** アフィリエイト管理（DB：推し活サービス・VOD配信）に登録された広告（状態つき・広告タグなし） */
   adCatalog: readonly ExternalAdInfo[];
 }
 
@@ -28,7 +30,7 @@ export interface MzAffiliateOptions {
 export function AdServiceOptions({ catalog, current }: { catalog: readonly ExternalAdInfo[]; current?: string }) {
   const groups = new Map<string, ExternalAdInfo[]>();
   for (const ad of catalog) {
-    const g = ad.categoryLabel || 'その他';
+    const g = ad.source === 'vod' ? `VOD配信：${ad.categoryLabel}` : `推し活サービス：${ad.categoryLabel || 'その他'}`;
     groups.set(g, [...(groups.get(g) ?? []), ad]);
   }
   const unknown = current && !getAffiliateService(current) && !catalog.some((c) => c.key === current) ? current : null;
@@ -38,10 +40,10 @@ export function AdServiceOptions({ catalog, current }: { catalog: readonly Exter
         <option key={s.key} value={s.key}>{s.name}（{s.aspName}）</option>
       ))}
       {[...groups].map(([g, ads]) => (
-        <optgroup key={g} label={`推し活サービス：${g}`}>
+        <optgroup key={g} label={g}>
           {ads.map((ad) => (
             <option key={ad.key} value={ad.key}>
-              {ad.name}{ad.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[ad.status]}・本番では非表示）`}
+              {ad.adminLabel ?? ad.name}{ad.status === 'live' ? '' : `（${EXTERNAL_AD_STATUS_LABEL[ad.status]}・本番では非表示）`}
             </option>
           ))}
         </optgroup>
@@ -51,16 +53,26 @@ export function AdServiceOptions({ catalog, current }: { catalog: readonly Exter
   );
 }
 
-function ExternalAdNotes({ info, format, catalogLoaded }: { info: ExternalAdInfo | undefined; format: string; catalogLoaded: boolean }) {
+function ExternalAdNotes({ service, info, format, catalogLoaded }: { service: string; info: ExternalAdInfo | undefined; format: string; catalogLoaded: boolean }) {
   if (!isAffiliateFormat(format)) return null;
-  const problem = catalogLoaded ? externalAdProblem(info, format) : '広告の登録状況を読み込めませんでした';
+  const vod = isVodAdKey(service);
+  const problem = catalogLoaded ? externalAdProblem(info ?? (vod ? missingExternalAd(service) : undefined), format) : '広告の登録状況を読み込めませんでした';
+  // 推し活サービス（グッズ制作・買取など）と動画配信サービス（VOD）で、登録・設定する管理画面が違う
+  const where = vod
+    ? '「アフィリエイト管理 → VOD配信」の素材（掲載位置「マガジン記事の広告ブロック」）'
+    : '「アフィリエイト管理 → 推し活サービス」（承認・広告の有効化・素材の登録）';
   return (
     <>
-      {problem && <p className="mz-editor-aff__warn">公開ページには表示されません：{problem}。承認・広告の有効化・素材の登録は「アフィリエイト管理 → 推し活サービス」で行います（表示できるようになると自動で表示されます）。</p>}
+      {problem && <p className="mz-editor-aff__warn">公開ページには表示されません：{problem}。設定は{where}で行います（表示できるようになると自動で表示されます）。</p>}
       <p className="mz-editor-aff__info">
-        推し活サービスの広告は、管理画面で登録した ASP の広告タグを改変せずにそのまま表示します（文言の変更・ボタン化・バナーの縮小表示はしません）。
-        {format === 'compact' && ' コンパクトカードはテキスト素材だけを使います。'}
-        {format === 'card' && ' サービス紹介カードはバナー素材（無ければテキスト素材）を使います。'}
+        推し活サービス・動画配信サービスの広告は、アフィリエイト管理で登録し安全確認に通った ASP の広告コードを、改変せずにそのまま表示します（文言の変更・ボタン化・バナーの縮小表示はしません）。
+        {vod
+          ? ' 動画配信サービスの広告は、選んだ素材の広告コード（テキストリンクまたはバナー）を、表示形式に合う場合だけ使います。'
+          : format === 'compact'
+            ? ' コンパクトカードはテキスト素材だけを使います。'
+            : format === 'card'
+              ? ' サービス紹介カードはバナー素材（無ければテキスト素材）を使います。'
+              : ''}
       </p>
     </>
   );
@@ -124,7 +136,7 @@ function MzAffiliateView({ node, updateAttributes, selected, deleteNode, extensi
           </label>
         )}
       </div>
-      {external && <ExternalAdNotes info={externalInfo} format={a.format} catalogLoaded={catalogLoaded} />}
+      {external && <ExternalAdNotes service={a.service} info={externalInfo} format={a.format} catalogLoaded={catalogLoaded} />}
       {isCompact && service && !ctaButton && (
         <p className="mz-editor-aff__info">
           {service?.name} は、広告の文言の変更・ボタン装飾の許可を ASP・広告主の規約で確認するまで、ボタンの代わりに承認済みのテキストリンク

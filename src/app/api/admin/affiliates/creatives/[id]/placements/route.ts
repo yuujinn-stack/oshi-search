@@ -5,6 +5,8 @@ import {
   addAffiliatePlacement,
 } from '@/lib/affiliate-store';
 import { revalidateAffiliateVodService } from '@/lib/affiliate-revalidate';
+import { MAGAZINE_ARTICLE_SLOT_KEY } from '@/lib/affiliate-constants';
+import { checkAdTagAnyAsp } from '@/lib/oshikatsu-affiliate/ad-tag';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +27,17 @@ export async function POST(
     const body = (await req.json()) as { slotKey?: string };
     if (!body.slotKey?.trim()) {
       return NextResponse.json({ error: 'slotKeyは必須です' }, { status: 400 });
+    }
+
+    // マガジン記事の広告ブロックには、安全確認に通る ASP の広告コード（改変しないでそのまま表示できる形）だけを使う
+    if (body.slotKey.trim() === MAGAZINE_ARTICLE_SLOT_KEY) {
+      const check = checkAdTagAnyAsp(creative.rawCode ?? '');
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: `この素材はマガジン記事に使えません（広告コードの安全確認に通りません）\n${check.errors.join('\n')}` },
+          { status: 400 },
+        );
+      }
     }
 
     const record = await addAffiliatePlacement(creativeId, body.slotKey.trim());
