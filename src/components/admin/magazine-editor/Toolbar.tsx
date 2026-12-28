@@ -7,7 +7,7 @@ import { AFFILIATE_FORMATS, EXTERNAL_AD_STATUS_LABEL, MAGAZINE_AFFILIATES, isAff
 
 interface Props {
   editor: Editor;
-  /** 推し活サービスのアフィリエイト管理（DB）の広告（未承認・停止中も選べる。状態を添えて表示） */
+  /** アフィリエイト管理（DB：推し活サービス・VOD配信）の広告（未承認・停止中も選べる。状態を添えて表示） */
   adCatalog?: readonly ExternalAdInfo[];
   onInsertImage: () => void;
   onImportMarkdown: () => void;

@@ -60,7 +60,7 @@ interface Option {
 }
 
 interface Props {
-  /** 推し活サービスのアフィリエイト管理（DB）の広告（状態つき・広告タグなし） */
+  /** アフィリエイト管理（DB：推し活サービス・VOD配信）の広告（状態つき・広告タグなし） */
   adCatalog?: readonly ExternalAdInfo[];
   /** 一覧の読み込みに成功したか */
   adCatalogLoaded?: boolean;
@@ -693,8 +693,8 @@ export default function ArticleEditor({ initial, initialCheck, categories, autho
                 </p>
               ) : null;
             })()}
-            {!adCatalogLoaded && <p className="text-[11px] text-red-700">推し活サービスの広告の一覧を読み込めませんでした（推しアドだけ選べます）。</p>}
-            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます（推しアドのコンパクトカードのみ）。推し活サービスの広告の登録・承認は「アフィリエイト管理 → 推し活サービス」で行います。</p>
+            {!adCatalogLoaded && <p className="text-[11px] text-red-700">推し活サービス・動画配信サービスの広告の一覧を読み込めませんでした（推しアドだけ選べます）。</p>}
+            <p className="text-[11px] text-slate-400">ボタンの文言は、本文の広告ブロックの欄で記事ごとに変えられます（推しアドのコンパクトカードのみ）。広告の登録は「アフィリエイト管理」で行います（推し活サービス：「推し活サービス」タブで承認・有効化・素材の登録／動画配信サービス：「VOD配信」タブで素材に掲載位置「マガジン記事の広告ブロック」を付ける）。</p>
           </section>
 
           <section className="p-3 border border-slate-300 rounded bg-white space-y-3">
