@@ -8158,3 +8158,54 @@ A案・B案の紹介文が「映画のDVD」「DVD付きのCD」で止まらな�
 - main に別の Task 248（推しグッズの紹介文・対応付けの診断）が入ったため、feat/magazine を origin/main 64da3e6 に付け替え、マガジンの本番反映の記録を Task 249、本タスクを Task 250 に振り直した（付け替え前のコミットはローカルブランチ backup/magazine-task250-pre-rebase）。付け替え後も型チェック・全テスト（253ファイル・3,792件）が成功
 - 修正：`src/components/magazine/ArticleRenderer.tsx` で、表示部品（クライアント）にはそのブロックで使う広告タグ1つだけを渡すようにした。修正前は、サービスの全タグ（テキスト・バナー）がダミー表示のときもページのデータに含まれていた（画像・リンクとしては読み込まれていない）
 - Preview（dpl_JAMTcU3XXbrd6C73ahqKWj4FDVi8・開発用DB）：テスト記事は 200・`x-robots-tag: noindex`・robots meta noindex・マガジンのサイトマップに含まれない。広告は4形式とダミーの推しアドのみ（JUSTY・駿河屋は非表示）、HTML に a8.net の文字列なし
+
+## Task 251：推しサーチ MAGAZINE — Task 250（DB の広告の広告ブロック）の本番反映（2026-12-26）
+
+- 目的：Task 250 を本番に反映し、確認結果を記録
+- 経緯：2026-12-25 Preview（開発用DB）で公開ページを WebKit・Chromium の 320〜1280px で確認 → 開発用DBのテストデータ（サービス mz_test_ad・記事 test-external-ads-check）を削除 → release/magazine を 24b1b3a に進めて PR #5 → ユーザーがマージ（main 4b95a50）
+- 本番デプロイ：dpl_FeE64H8P65mAbwV1YeSnaA5dS3Hr（oshi-search.jp に反映・新しい広告ブロックのコードが配信されていることを確認）。ロールバック先 dpl_7aYzmbCNJ9mG6S4bJdU7SqLGH6cT
+- 確認（読み取りのみ。本番DB・広告設定・環境変数は変更なし）：
+  - 公開記事4件（senil-ad-birthday-schedule・support-ad-solo・support-ad-locations・oshi-ad-budget）は 200。推しアドのブロック・広告タグ・PR 表記は反映前と同じ（2件は反映前の HTML と広告ブロック・本文が完全一致）
+  - グッズ買取・グッズ制作・ファッションレンタルの比較ページは 200。広告タグ・SEO のタグは反映前と同じ
+  - robots.txt・マガジンのサイトマップは反映前と同一。サイトマップ全体は URL 16,207件が同一で、違いはデータ更新による lastmod だけ。各ページの canonical・robots・title・description・og:url は反映前と同じ
+  - 本番DB：テスト用サービス 0件、テスト記事 0件（テスト記事の URL は 404）。記事の広告ブロックはすべて推しアド（DB の広告を使う記事はまだない）
+  - 本番の推し活サービスの状態：承認済み・有効はメチャカリ・エアクロ・チェリッシュパレット（いずれもテキスト素材のみ）。買取王子・推しトク・駿河屋は未申請・ASPなし、JUSTY・しまうまプラスは審査中 → 買取の4サービスはマガジンでも表示されない
+- 管理画面（2026-12-27 ユーザーが本番で確認）：エディターの広告サービスの選択肢・ジャンル別の分類・未承認・停止中の警告表示は正常。Task 250 の本番動作確認はこれで完了
+
+## Task 252：推し活サービスのアフィリエイト管理にアクセストレードを追加（買取王子など）（2026-12-27・ブランチ feat/magazine・未 push・本番反映なし）
+
+- 目的：アクセストレードの広告素材（SSLリンクコード）を登録できるようにし、比較ページとマガジンの両方で使えるようにする。今後のASPもルールを1つ足すだけで追加できる共通の形にする
+- 変更ファイル：
+  - `src/lib/oshikatsu-affiliate/constants.ts`：ASP の一覧に `accesstrade`（アクセストレード）を追加。初期案件（買取王子は ASP なし・未申請）は変えていない
+  - `src/lib/oshikatsu-affiliate/ad-tag.ts`：安全確認を ASP ごとのルール（`AspTagRule`）に。ASPごとに「追加で許す属性と値」「URL の形」「表示計測の確認方法」を決める。全ASP共通の決まり（要素は a/img/br だけ、on*・style 属性・script・コメント・文字参照で URL を隠す書き方の禁止、https・許可ドメインのみ）はそのまま
+    - A8.net：従来と同じ（referrerpolicy 不可、計測用 1×1 画像がリンクの外に必須）
+    - アクセストレード：リンクは `https://h.accesstrade.net/sp/cc?rk=…`、画像は `https://h.accesstrade.net/sp/rr?rk=…` だけ（クエリは `rk=英数字` だけ、# 不可）。a の `referrerpolicy` は `no-referrer-when-downgrade` だけ許可。表示計測用の画像（rr）が必須（リンクの中・外どちらでも可）で、すべてのリンク・画像の rk が同じであること
+    - `aspTagRule()`（管理画面用）、結果に `hasImpressionTag` を追加（`hasTrackingPixel` は従来どおり）
+  - `src/app/admin/affiliates/OshikatsuAffiliateManager.tsx`：貼り付け欄の案内・例・安全確認OKの表示を ASP ごとに（アクセストレードは「SSLリンクコード」「表示計測用の画像」）。素材があるサービスで ASP を変えようとすると「登録済みの素材は新しいASPの安全確認に通らないため表示されなくなる」と警告（保存は止めない）
+  - `src/lib/__tests__/oshikatsu-affiliate-accesstrade.test.tsx`（新規・44件）
+- 変えていないもの：表示の判定（core.ts・store.ts）、比較ページ・マガジンの表示部品、GA4（`affiliate_click` は ASP に関係なく送られる）、推しアド（oshi-ad-link.ts・許可フラグ）、推しトク・駿河屋の停止、DB スキーマ（asp_id は文字列）・環境変数
+- テスト：
+  - 型チェック OK／全テスト 254ファイル・3,836件 OK／`next build --webpack` OK
+  - A8.net の判定が変わらないこと：変更前の ad-tag.ts と、A8.net・ASPなし・未対応のASPで 2,496 通りのタグ（正しいタグ・壊したタグ）の結果が完全に一致
+  - 推しアドの承認済みコード2つがアクセストレードのルールに通る（参照のみ）
+  - 開発用DB（ユーザー許可）で買取王子を一時的に「アクセストレード・承認済み・有効・架空の rk の素材（テキスト・300×250 バナー）」にし、テスト記事（4形式＋JUSTY・駿河屋・推しアド）を作ってローカルの本番モードで確認：比較ページのカードとマガジンの4形式にタグがそのまま表示（innerHTML が完全一致）、PR 表記あり、JUSTY・駿河屋は非表示、WebKit・Chromium の 320〜1280px ではみ出しなし。GA4 は比較ページで `oshikatsu_service_click`＋`affiliate_click`（page_type=oshikatsu_service）、マガジンで `affiliate_click`（page_type=magazine・ad_format text/compact/banner/card）を各1回。h.accesstrade.net の画像は空の画像で返し、外部（ASP）への通信なし。管理画面：ASP の選択肢・案内・安全確認の表示・ASP 変更の警告を確認（保存なし）
+  - 確認後、テスト素材2件とテスト記事を削除し、買取王子の行を変更前（ASPなし・未申請・広告無効・素材0件）に復元（全列が変更前と一致）
+- 注意点：
+  - 開発用DBを直接変えた場合、比較ページ（ISR・revalidate 3600）はビルド時のデータキャッシュ（.next/cache）が残ると古いまま。管理画面からの変更は revalidatePath で即時に反映される
+  - アクセストレードのバナーで width が書かれていないコードは、マガジンのバナー形式には使わない（幅300px以下か確認できないため。比較ページ・テキスト形式には使える）
+  - rk 以外のパラメータが付いたコードは通さない。アクセストレードがコードの形を変えた場合はルールの見直しが必要
+
+### Task 252 追記：Preview での確認（2026-12-27）
+
+- feat/magazine（af2e164）を push → Preview dpl_DQ3wqZt9FS7ZXLQiezrj1R87Srsi（開発用DB）でビルド成功。main との差分は Task 251・252 の5ファイルだけ（他の開発作業なし）
+- 比較ページ3つ・トップ・/magazine：canonical・robots・title・description・og:url と robots.txt は本番と同一。比較ページの広告タグ（A8.net）も本番と同一の文字列（グッズ買取 0・グッズ制作 2・ファッションレンタル 4）
+- WebKit 320px で5回、WebKit 375・Chromium 320・390 で各1回、マガジンの既存記事4件・一覧・比較ページ3つを表示：すべて 200、ページのエラー・はみ出しなし（ローカルで1回出た DB 接続の一時エラーは再現せず）。推しアドはダミー表示。テスト記事の URL は 404。ブラウザが読み込もうとした A8.net の画像（比較ページの広告タグ）は遮断して ASP へは通信していない（1回だけナビゲーションのタイムアウト→再試行で正常）
+- 開発用DB：テスト用のサービス・素材・記事は0件、買取王子は変更前（ASPなし・未申請・広告無効）のまま
+- 管理画面（ASP の選択肢・安全確認の表示）は管理パスワードを Claude が読まない方針のため、ユーザーが Preview で確認する
+
+### Task 252 追記：管理画面の確認と本番反映の準備（2026-12-28）
+
+- ユーザーが Preview の管理画面で確認：買取王子の ASP の選択肢にアクセストレードがある／メチャカリの既存の A8.net 広告素材はそのまま／ASP をアクセストレードに切り替えると既存素材の警告が出る
+- 本番反映の準備：main（4b95a50）との差分は Task 251・252 の5ファイルだけ（他の開発作業なし）。型チェック OK／全テスト 254ファイル・3,836件 OK／`next build --webpack` OK
+- release/magazine を feat/magazine に FF して push → main への PR（マージ・本番反映はユーザー）
+- 本番反映後も DB・環境変数の変更は不要。本番の買取王子は ASP なし・未申請・広告無効のまま（提携承認前のため広告は有効にしない。承認後にユーザーが本番の管理画面で ASP・承認状況・SSLリンクコードを登録して有効化する）

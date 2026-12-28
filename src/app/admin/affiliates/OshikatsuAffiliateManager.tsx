@@ -19,7 +19,7 @@ import {
   type CreativeKind,
   type PartnershipStatus,
 } from '@/lib/oshikatsu-affiliate/constants';
-import { checkAdTag } from '@/lib/oshikatsu-affiliate/ad-tag';
+import { aspTagRule, checkAdTag } from '@/lib/oshikatsu-affiliate/ad-tag';
 import { AD_STATUS_LABELS, getAdStatus, type AdStatus } from '@/lib/oshikatsu-affiliate/core';
 
 type Service = OshikatsuAffiliateServiceWithCreatives;
@@ -102,7 +102,7 @@ function TagCheck({ aspId, html }: { aspId: string; html: string }) {
   if (!html.trim()) return null;
   return r.ok ? (
     <p className="text-xs text-emerald-700">
-      ✓ 安全確認OK（広告リンク {r.linkCount}件・画像 {r.imageCount}件・計測用1×1画像あり）。このまま改変せずに保存・表示します。
+      ✓ 安全確認OK（広告リンク {r.linkCount}件・画像 {r.imageCount}件・{aspTagRule(aspId)?.impressionLabel ?? '計測用画像'}あり）。このまま改変せずに保存・表示します。
     </p>
   ) : (
     <ul className="text-xs text-red-600 list-disc pl-4">
@@ -110,6 +110,12 @@ function TagCheck({ aspId, html }: { aspId: string; html: string }) {
     </ul>
   );
 }
+
+// 貼り付け欄の例（値は伏せ字。実際のタグは ASP の管理画面からそのままコピーする）
+const TAG_PLACEHOLDER: Record<string, string> = {
+  a8: '<a href="https://px.a8.net/svt/ejp?a8mat=..." rel="nofollow">...</a>\n<img border="0" width="1" height="1" src="https://www??.a8.net/0.gif?a8mat=..." alt="">',
+  accesstrade: '<a href="https://h.accesstrade.net/sp/cc?rk=..." rel="nofollow" referrerpolicy="no-referrer-when-downgrade">...<img src="https://h.accesstrade.net/sp/rr?rk=..." ...></a>',
+};
 
 // ─── 広告素材フォーム（新規・編集共通） ─────────────────────────────────────────
 function CreativeForm({
@@ -160,9 +166,9 @@ function CreativeForm({
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
         </label>
       </div>
-      <label className="block text-xs font-semibold text-gray-600">ASPが発行した広告HTMLタグ（{label(OSHIKATSU_ASPS, aspId)}の「通常広告」タグを、そのまま全部貼り付け）
+      <label className="block text-xs font-semibold text-gray-600">ASPが発行した広告HTMLタグ（{aspTagRule(aspId)?.tagHelp ?? `${label(OSHIKATSU_ASPS, aspId)}のタグにはまだ対応していません`}）
         <textarea value={adHtml} onChange={(e) => setAdHtml(e.target.value)} required rows={8} spellCheck={false}
-          placeholder={'<a href="https://px.a8.net/svt/ejp?a8mat=..." rel="nofollow">...</a>\n<img border="0" width="1" height="1" src="https://www??.a8.net/0.gif?a8mat=..." alt="">'}
+          placeholder={TAG_PLACEHOLDER[aspId] ?? ''}
           className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 font-mono text-xs leading-relaxed" />
       </label>
       <TagCheck aspId={aspId} html={adHtml} />
@@ -200,10 +206,12 @@ function toPayload(v: ServiceFormValue): Record<string, unknown> {
 }
 
 function ServiceForm({
-  initial, isNew, onSubmit, onCancel,
+  initial, isNew, onSubmit, onCancel, creativeCount = 0,
 }: {
   initial: ServiceFormValue;
   isNew: boolean;
+  /** 登録済みの広告素材の数（ASPを変えるときの警告用） */
+  creativeCount?: number;
   onSubmit: (v: ServiceFormValue) => Promise<void>;
   onCancel?: () => void;
 }) {
@@ -264,6 +272,12 @@ function ServiceForm({
           <textarea value={v.note} onChange={set('note')} rows={3} maxLength={2000} className={input} />
         </label>
       </div>
+      {!isNew && creativeCount > 0 && v.aspId !== initial.aspId && (
+        <p className="text-xs font-semibold text-amber-700">
+          ASPを変えると、登録済みの広告素材（{creativeCount}件・{label(OSHIKATSU_ASPS, initial.aspId)}のタグ）は新しいASPの安全確認に通らないため、公開ページに表示されなくなります。
+          新しいASPのタグを登録し直してください。
+        </p>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
       {saved && !isNew && <p className="text-sm text-emerald-700">保存しました</p>}
       <div className="flex gap-2">
@@ -448,6 +462,7 @@ function ServiceEditor({ service, onChange, onClose }: { service: Service; onCha
         <h4 className="text-sm font-bold text-slate-700 mb-3">案件情報</h4>
         <ServiceForm
           isNew={false}
+          creativeCount={service.creatives.length}
           initial={{
             serviceKey: service.serviceKey, serviceName: service.serviceName, category: service.category, aspId: service.aspId,
             programId: service.programId ?? '', officialUrl: service.officialUrl, partnershipStatus: service.partnershipStatus, note: service.note ?? '',

@@ -5,11 +5,17 @@
 //   計測用1×1画像の削除・画像サイズやリンク先の変更をしない。A8.netの規約に合わせる）
 // - 1つでも許可外の記述があれば、保存も表示もしない（勝手に取り除いて表示することはしない）
 //
-// 許可する形（A8.netの「通常広告」タグの構造）:
-//   <a href="https://px.a8.net/..." rel="nofollow">広告文言 または <img ...></a>
-//   <img border="0" width="1" height="1" src="https://www??.a8.net/0.gif?a8mat=..." alt="">
-// - 要素は a / img / br だけ。script・iframe・style・コメント・on* 属性・style 属性などは不可
-// - リンク先・画像は https で、ASPごとに決めたドメイン（A8.net なら a8.net）だけ
+// 許可する形は ASP ごとに ASP_TAG_RULES で決める（全ASP共通の決まりは緩めず、ASPごとの決まりを足すだけ）:
+//   A8.net（「通常広告」タグ）:
+//     <a href="https://px.a8.net/..." rel="nofollow">広告文言 または <img ...></a>
+//     <img border="0" width="1" height="1" src="https://www??.a8.net/0.gif?a8mat=..." alt="">
+//   アクセストレード（SSLリンクコード）:
+//     <a href="https://h.accesstrade.net/sp/cc?rk=…" rel="nofollow" referrerpolicy="no-referrer-when-downgrade">
+//       広告文言 または <img src="https://h.accesstrade.net/sp/rr?rk=…" …></a>
+//     （表示計測用の画像 rr はリンクの中・外のどちらでもよい。クリック用 cc と同じ rk であること）
+// - 要素は a / img / br だけ。script・iframe・style・コメント・on* 属性・style 属性などは不可（全ASP共通）
+// - リンク先・画像は https で、ASPごとに決めたドメイン（A8.net なら a8.net、アクセストレードなら h.accesstrade.net）だけ
+// - ASPごとに追加で許す属性は、決めた値だけ（アクセストレードの referrerpolicy="no-referrer-when-downgrade" など）
 // - URLの「?」より前に & は不可、数値文字参照（&#106; など）は不可（文字参照でURLを隠す書き方を通さない）
 // 公開時にも同じ確認をもう一度行い、通らないタグは表示せず通常リンクに戻す（store.ts / core.ts）。
 
@@ -17,22 +23,68 @@ import type { OshikatsuAspId } from './constants';
 
 export const AD_TAG_MAX_LENGTH = 5000;
 
-interface AspTagRule {
+/**
+ * 表示計測の確認方法。
+ * - a8_pixel: 計測用の1×1画像（width=1 height=1）がリンクの外にあること（A8.net）
+ * - accesstrade_rk: 表示計測用の画像（/sp/rr?rk=X）があり、すべてのリンク（/sp/cc?rk=X）と同じ rk であること（アクセストレード）
+ */
+type ImpressionCheck = 'a8_pixel' | 'accesstrade_rk';
+
+export interface AspTagRule {
   label: string;
   /** a href に許可するホスト */
   linkHost: RegExp;
   /** img src に許可するホスト */
   imageHost: RegExp;
-  /** 計測用の1×1画像タグが必須か */
-  requiresTrackingPixel: boolean;
+  /** ホストに加えて、リンク先・画像のURLの形を確認する（エラー文言 or null） */
+  linkUrl?: (url: URL) => string | null;
+  imageUrl?: (url: URL) => string | null;
+  /** 全ASP共通の属性に加えて、このASPだけ許す属性と、その属性に許す値 */
+  extraAttrs?: { a?: Readonly<Record<string, readonly string[]>>; img?: Readonly<Record<string, readonly string[]>> };
+  impression: ImpressionCheck;
+  /** 管理画面の表示用：表示計測用の画像の呼び方 */
+  impressionLabel: string;
+  /** 管理画面の表示用：貼り付けるタグの説明 */
+  tagHelp: string;
 }
 
 const A8_HOST = /^(?:[a-z0-9-]+\.)*a8\.net$/;
+const ACCESSTRADE_HOST = /^h\.accesstrade\.net$/;
+const ACCESSTRADE_RK_RE = /^\?rk=([0-9a-z]{1,64})$/;
+
+/** アクセストレードのリンク・画像のURL（https://h.accesstrade.net/sp/cc?rk=… / /sp/rr?rk=…）の rk。形が違えば null */
+function accessTradeRk(url: URL, path: '/sp/cc' | '/sp/rr'): string | null {
+  if (url.pathname !== path || url.hash) return null;
+  return ACCESSTRADE_RK_RE.exec(url.search)?.[1] ?? null;
+}
 
 // ルールの無いASP（none など）のタグは常に不可。
 export const ASP_TAG_RULES: Partial<Record<OshikatsuAspId, AspTagRule>> = {
-  a8: { label: 'A8.net', linkHost: A8_HOST, imageHost: A8_HOST, requiresTrackingPixel: true },
+  a8: {
+    label: 'A8.net',
+    linkHost: A8_HOST,
+    imageHost: A8_HOST,
+    impression: 'a8_pixel',
+    impressionLabel: '計測用1×1画像',
+    tagHelp: 'A8.netの「通常広告」タグを、最後の <img> までそのまま全部貼り付け',
+  },
+  accesstrade: {
+    label: 'アクセストレード',
+    linkHost: ACCESSTRADE_HOST,
+    imageHost: ACCESSTRADE_HOST,
+    linkUrl: (u) => (accessTradeRk(u, '/sp/cc') ? null : 'アクセストレードのリンクは https://h.accesstrade.net/sp/cc?rk=… の形だけ使えます'),
+    imageUrl: (u) => (accessTradeRk(u, '/sp/rr') ? null : 'アクセストレードの画像は https://h.accesstrade.net/sp/rr?rk=… の形だけ使えます'),
+    extraAttrs: { a: { referrerpolicy: ['no-referrer-when-downgrade'] } },
+    impression: 'accesstrade_rk',
+    impressionLabel: '表示計測用の画像',
+    tagHelp: 'アクセストレードの「SSLリンクコード」を、<a> から </a> まで（画像を含めて）そのまま全部貼り付け',
+  },
 };
+
+/** 管理画面の表示用：ASPのルール（無ければ null） */
+export function aspTagRule(aspId: string): AspTagRule | null {
+  return (ASP_TAG_RULES as Record<string, AspTagRule | undefined>)[aspId] ?? null;
+}
 
 export interface AdTagCheckResult {
   ok: boolean;
@@ -41,6 +93,8 @@ export interface AdTagCheckResult {
   linkCount: number;
   imageCount: number;
   hasTrackingPixel: boolean;
+  /** ASPのルールで決めた表示計測用の画像があるか（A8.net は hasTrackingPixel と同じ） */
+  hasImpressionTag: boolean;
 }
 
 const ALLOWED_ATTRS: Record<string, ReadonlySet<string>> = {
@@ -86,7 +140,7 @@ function parseAttrs(raw: string, errors: string[], tag: string): Map<string, str
  * A8.net の画像URLはクエリに & をそのまま含む（aid=...&wid=...）ため、& は「?」より後ろだけ許可する。
  * 「?」より前（スキーム・ホスト・パス）の & と、数値文字参照（&#...）は不可（文字参照でドメインを隠す書き方を通さない）。
  */
-function checkUrl(value: string, host: RegExp): string | null {
+function checkUrl(value: string, host: RegExp, shape?: (url: URL) => string | null): URL | string {
   if (/[\s\u0000-\u001f\u007f]/.test(value)) return 'URLに空白や改行が含まれています';
   const q = value.indexOf('?');
   if ((q === -1 ? value : value.slice(0, q)).includes('&')) return 'URLのドメイン・パス部分に & が含まれています';
@@ -101,7 +155,9 @@ function checkUrl(value: string, host: RegExp): string | null {
   if (url.username || url.password) return 'URLにユーザー名・パスワードが含まれています';
   if (url.port) return 'URLにポート番号が含まれています';
   if (!host.test(url.hostname)) return `許可されていないドメイン（${url.hostname}）です`;
-  return null;
+  const shapeErr = shape?.(url);
+  if (shapeErr) return shapeErr;
+  return url;
 }
 
 /**
@@ -109,8 +165,8 @@ function checkUrl(value: string, host: RegExp): string | null {
  * aspId にルールが無い場合は常に不可。
  */
 export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
-  const result: AdTagCheckResult = { ok: false, errors: [], linkCount: 0, imageCount: 0, hasTrackingPixel: false };
-  const rule = (ASP_TAG_RULES as Record<string, AspTagRule | undefined>)[aspId];
+  const result: AdTagCheckResult = { ok: false, errors: [], linkCount: 0, imageCount: 0, hasTrackingPixel: false, hasImpressionTag: false };
+  const rule = aspTagRule(aspId);
   if (!rule) {
     result.errors.push('このASPの広告タグにはまだ対応していません（安全確認ルールが未設定）');
     return result;
@@ -130,6 +186,9 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
 
   const errors = result.errors;
   const stack: string[] = [];
+  // アクセストレード：リンク・画像の rk（すべて同じであること）
+  const linkRks = new Set<string>();
+  const imageRks = new Set<string>();
   let i = 0;
   while (i < html.length && errors.length === 0) {
     const ch = html[i];
@@ -160,9 +219,16 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
       } else {
         const attrs = parseAttrs(m[3], errors, tag);
         if (!attrs) break;
-        for (const name of attrs.keys()) {
-          if (!allowed.has(name)) {
+        const extra = (rule.extraAttrs as Record<string, Readonly<Record<string, readonly string[]>> | undefined> | undefined)?.[tag];
+        for (const [name, value] of attrs) {
+          if (allowed.has(name)) continue;
+          const values = extra && Object.prototype.hasOwnProperty.call(extra, name) ? extra[name] : undefined;
+          if (!values) {
             errors.push(`<${tag}> に許可されていない属性（${name}）があります`);
+            break;
+          }
+          if (!values.includes(value)) {
+            errors.push(`<${tag}> の ${name} に許可されていない値があります`);
             break;
           }
         }
@@ -172,8 +238,9 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
           if (stack.includes('a')) { errors.push('<a> の中に <a> があります'); break; }
           const href = attrs.get('href');
           if (!href) { errors.push('<a> に href がありません'); break; }
-          const urlErr = checkUrl(href, rule.linkHost);
-          if (urlErr) { errors.push(`リンク先: ${urlErr}`); break; }
+          const linkUrl = checkUrl(href, rule.linkHost, rule.linkUrl);
+          if (typeof linkUrl === 'string') { errors.push(`リンク先: ${linkUrl}`); break; }
+          if (rule.impression === 'accesstrade_rk') linkRks.add(accessTradeRk(linkUrl, '/sp/cc') ?? '');
           const rel = attrs.get('rel');
           if (rel !== undefined && !rel.trim().split(/\s+/).every((t) => REL_TOKENS.has(t.toLowerCase()))) {
             errors.push('<a> の rel に許可されていない値があります'); break;
@@ -185,8 +252,9 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
         } else if (tag === 'img') {
           const src = attrs.get('src');
           if (!src) { errors.push('<img> に src がありません'); break; }
-          const urlErr = checkUrl(src, rule.imageHost);
-          if (urlErr) { errors.push(`画像: ${urlErr}`); break; }
+          const imageUrl = checkUrl(src, rule.imageHost, rule.imageUrl);
+          if (typeof imageUrl === 'string') { errors.push(`画像: ${imageUrl}`); break; }
+          if (rule.impression === 'accesstrade_rk') imageRks.add(accessTradeRk(imageUrl, '/sp/rr') ?? '');
           for (const n of ['width', 'height', 'border'] as const) {
             const v = attrs.get(n);
             if (v !== undefined && !NUMERIC_RE.test(v)) { errors.push(`<img> の ${n} は数字だけ使えます`); break; }
@@ -210,8 +278,21 @@ export function checkAdTag(aspId: string, html: string): AdTagCheckResult {
 
   if (errors.length === 0 && stack.length > 0) errors.push(`<${stack[stack.length - 1]}> が閉じられていません`);
   if (errors.length === 0 && result.linkCount === 0) errors.push('広告リンク（<a>）がありません');
-  if (errors.length === 0 && rule.requiresTrackingPixel && !result.hasTrackingPixel) {
-    errors.push(`計測用の1×1画像タグがありません。${rule.label}で発行されたタグを、最後の <img> まで全部コピーして貼り付けてください`);
+  if (rule.impression === 'a8_pixel') {
+    result.hasImpressionTag = result.hasTrackingPixel;
+    if (errors.length === 0 && !result.hasTrackingPixel) {
+      errors.push(`計測用の1×1画像タグがありません。${rule.label}で発行されたタグを、最後の <img> まで全部コピーして貼り付けてください`);
+    }
+  } else if (rule.impression === 'accesstrade_rk' && errors.length === 0) {
+    // リンク・画像はすべて同じ rk（別の広告のコードを混ぜない）。表示計測用の画像（rr）は必須
+    const rks = new Set([...linkRks, ...imageRks]);
+    if (rks.size !== 1) {
+      errors.push('リンク（cc）と画像（rr）の rk が一致しません。1つの広告のコードだけを、そのまま貼り付けてください');
+    } else if (imageRks.size === 0) {
+      errors.push(`${rule.impressionLabel}（https://h.accesstrade.net/sp/rr?rk=…）がありません。${rule.label}で発行されたコードを、画像を含めて全部コピーして貼り付けてください`);
+    } else {
+      result.hasImpressionTag = true;
+    }
   }
   result.ok = errors.length === 0;
   return result;

@@ -47,9 +47,10 @@ export function isCreativeKind(v: unknown): v is CreativeKind {
  * 新しいASPを追加するときは、ここと ad-tag.ts の両方に追加する（ルールの無いASPのタグは保存しない）。
  */
 // none（ASPなし・未定）は案件情報だけを管理するためのもの。広告タグの安全確認ルールが無いため、タグは登録・表示できない。
-export type OshikatsuAspId = 'a8' | 'none';
+export type OshikatsuAspId = 'a8' | 'accesstrade' | 'none';
 export const OSHIKATSU_ASPS: { id: OshikatsuAspId; label: string }[] = [
   { id: 'a8', label: 'A8.net' },
+  { id: 'accesstrade', label: 'アクセストレード' },
   { id: 'none', label: 'ASPなし・未定' },
 ];
 export function isOshikatsuAspId(v: unknown): v is OshikatsuAspId {
